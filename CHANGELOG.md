@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A provider shut down before its queued `initialize()` started is no longer initialized afterwards.** A swap that
+  timed out while the SDK still held its provider's `initialize()` unstarted left that call queued. When the swap after
+  it failed, or succeeded, the provider was shut down first, by the library or by the SDK, and the queued call then
+  initialized it with nothing left to shut it down again. A shutdown now cancels such a call, which fails without
+  reaching the provider (#1055).
 - **A failed swap no longer leaves its provider running when a sibling's failed build on it was garbage-collected
   first.** When a swap and another client's build shared one `initialize()` that threw, the build left the shutdown to
   the swap, and the swap decided by the instances it could still see. Once the build's instance had been collected, the

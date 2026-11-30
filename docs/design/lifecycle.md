@@ -33,6 +33,7 @@ design are not listed.
 | A replaced provider is installed again only once the SDK's shutdown of it has run (bounded), not when the holder's `initialize()` returns; a timed-out rollback's failed provider is an orphan of the rollback's registration on an instance that owns its API, and is left to the SDK on a shared one | #728 | The SDK shuts the replaced provider down on its executor, after the return that the library observes; a guard keyed on the return has a window the SDK's own `shutDownOld` fills. |
 | A re-install or a build whose provider's own `shutdown()` is still running when the bounded wait ends is refused, not installed | #890, #930 | Installed, the provider was closed by that call's return while the status read `Ready`. A shutdown the SDK skipped never reaches the wrapper, so it is still waited out and the swap proceeds. A build never goes through admission, so it checks the same wrapper signal before it binds; the signal does not reset when an `initialize()` enters. |
 | Probe points and the interleaving grid; the TLA+ model, its mutants and trace validation; enforced and assumed preconditions told apart | #576, #582, #655 | Random timing finds races slowly and cannot replay them. The model's "assumed" preconditions were exactly the entry paths not yet under the lock. |
+| A shutdown cancels an `initialize()` the SDK was handed and has not started | #1055 | Both the orphan settle and the SDK's own shutdown of a replaced provider can reach it before its queued call; that call then initialized it after its shutdown, and nothing shut it down again. |
 | A provider whose `initialize()` may still run is remembered, so no path initializes it again | #619, #635, #669 | The SDK runs `initialize()` on its executor and never says when it returns. Four structures ended up answering the same question. |
 | The wait listens for the SDK's own `READY` to tell "failed" from "initialized, then reported an error"; a second handler for nameless providers; a reuse heuristic | #623, #629, #630 | An `ERROR` state has two causes the slot cannot tell apart. Each heuristic stood in for one unavailable fact: whether `initialize()` returned. |
 | Refusals after shutdown and after the scope close, checked under the swap lock | #631, #665, #671 | A refusal checked outside the lock, or set by only one of the owners, is a revival. |
@@ -60,7 +61,9 @@ object and observes all three.
 **`ManagedProvider`** is what the library registers with the SDK: one per user provider, delegating every
 `FeatureProvider` member. It counts `initialize()` calls in flight per binding and completes a promise when the call
 returns or throws, with the real exception; it delegates `shutdown()` once per initialization cycle, so a provider is
-shut down at most once by construction; and it forwards its delegate's events through one ordered lane, a thread that
+shut down at most once by construction; a shutdown that reaches it while the SDK holds an `initialize()` it has not
+started cancels that call, which then fails without reaching the provider, so a provider is never initialized after
+its shutdown; and it forwards its delegate's events through one ordered lane, a thread that
 emits and awaits each event in turn, so the slot's state writes follow the order in which the wrapper received them. The SDK's own `READY` and `ERROR` for an initialization still go
 through its pool and are not ordered with the wrapper's emissions. The registration's outcome does not depend on those
 events, but `settle` waits, until the init deadline, for the SDK to write the slot's state after `initialize()` returns,

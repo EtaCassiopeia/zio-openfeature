@@ -57,28 +57,13 @@ INVARIANT TraceNotDone
 
 
 def state(lines):
-    """The model's variables in a state TLC printed as `/\\ var = value` lines: whitespace dropped, which no value of
-    this model carries inside a string, and each record's fields sorted, which TLC prints in no fixed order."""
-    out, var = {}, None
-    for line in lines:
-        m = re.match(r"^/\\ (\w+) = (.*)$", line)
-        if m:
-            var = m.group(1)
-            out[var] = m.group(2)
-        elif var:
-            out[var] += line
-    def canonical(value):
-        value = re.sub(r"\s+", "", value)
-        return re.sub(r"\[([^\[\]]*)\]", lambda m: "[" + ",".join(sorted(m.group(1).split(","))) + "]", value)
-
-    return tuple(canonical(out[v]) for v in MODEL_VARS)
+    """Acquire's variables in a state TLC printed (tracecheck.state)."""
+    return tracecheck.state(lines, MODEL_VARS)
 
 
 def behaviour(output):
     """The states of the behaviour TLC printed for an accepted run."""
-    text = output.split("The behavior up to this point is:", 1)[-1]
-    blocks = re.split(r"^State \d+: .*$", text, flags=re.M)[1:]
-    return [state([ln for ln in b.splitlines() if ln.strip()]) for b in blocks]
+    return tracecheck.behaviour(output, MODEL_VARS)
 
 
 def transitions(tla_jar, owning, user_shuts, attempts):

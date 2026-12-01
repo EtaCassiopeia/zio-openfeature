@@ -12,6 +12,7 @@ accepted; an undecided trace does not fail it.
 import glob
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -107,3 +108,73 @@ def report(results):
     if count[ACCEPTED] == 0:
         print("No trace was accepted: nothing was checked.")
     return 1 if count[REJECTED] or count[TOOL] or count[ACCEPTED] == 0 else 0
+
+
+def state(lines, variables=None):
+    """A state TLC printed as `/\\ var = value` lines, as a tuple of `variables`' values (every variable printed, in
+    name order, when None): whitespace dropped, which no value of these models carries inside a string, and each flat
+    record's fields sorted, which TLC prints in no fixed order."""
+    out, var = {}, None
+    for line in lines:
+        m = re.match(r"^/\\ (\w+) = (.*)$", line)
+        if m:
+            var = m.group(1)
+            out[var] = m.group(2)
+        # A value TLC wraps continues on indented lines; anything else (its closing summary) ends the state.
+        elif var and line[:1].isspace():
+            out[var] += line
+        else:
+            var = None
+
+    def canonical(value):
+        value = re.sub(r"\s+", "", value)
+        return re.sub(r"\[([^\[\]]*)\]", lambda m: "[" + ",".join(sorted(m.group(1).split(","))) + "]", value)
+
+    names = variables if variables is not None else sorted(out)
+    return tuple(canonical(out[v]) for v in names)
+
+
+def states(output):
+    """The states of the behaviour TLC printed for an accepted run, each as {variable: value}."""
+    text = output.split("The behavior up to this point is:", 1)[-1]
+    blocks = re.split(r"^State \d+: .*$", text, flags=re.M)[1:]
+    result = []
+    for block in blocks:
+        lines = [ln for ln in block.splitlines() if ln.strip()]
+        names = [m.group(1) for m in (re.match(r"^/\\ (\w+) = ", ln) for ln in lines) if m]
+        result.append(dict(zip(names, state(lines, names))))
+    return result
+
+
+def behaviour(output, variables):
+    """The states of the behaviour TLC printed for an accepted run, each as a tuple of `variables`' values."""
+    return [tuple(s[v] for v in variables) for s in states(output)]
+
+
+def action_coverage(runs, actions, unreachable, uncredited=None):
+    """(exit status, report lines) for the model actions the accepted runs take. `runs` is one set of taken action
+    names per accepted run; `actions` every action of the model; `unreachable` {action: why no run can take it};
+    `uncredited` {action: why a run's taking it is not counted}, left out of the verdict. Fails when an action in
+    neither is taken by no run, when an `unreachable` entry is taken after all, when an entry of either names no action
+    of the model, or when no run was accepted."""
+    uncredited = uncredited or {}
+    counts = {a: sum(1 for taken in runs if a in taken) for a in sorted(set(actions) - set(uncredited))}
+    lines = [f"accepted runs taking each action (of {len(runs)}):"]
+    lines += [f"  {a:24} {n}" + (f"  (unreachable: {unreachable[a]})" if a in unreachable else "")
+              for a, n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))]
+    lines += [f"  {a:24} -  (not counted: {why})" for a, why in sorted(uncredited.items())]
+    never = sorted(a for a, n in counts.items() if n == 0 and a not in unreachable)
+    stale = sorted(a for a in unreachable if counts.get(a, 0) > 0)
+    unknown = sorted((set(unreachable) | set(uncredited)) - set(actions))
+    if never:
+        lines.append("NEVER TAKEN by an accepted run: " + ", ".join(never))
+    if stale:
+        lines.append("TAKEN although listed as unreachable (remove the entry): " + ", ".join(stale))
+    if unknown:
+        lines.append("listed as unreachable or not counted, but not an action of the model: " + ", ".join(unknown))
+    if not runs:
+        lines.append("No run was accepted: no action is covered.")
+    ok = not (never or stale or unknown) and runs
+    if ok:
+        lines.append("Every reachable action is taken by some accepted run.")
+    return (0 if ok else 1), lines

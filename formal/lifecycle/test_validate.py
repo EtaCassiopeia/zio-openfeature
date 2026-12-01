@@ -23,7 +23,7 @@ def run(*args):
 class ToolError(unittest.TestCase):
     def test_a_tlc_that_cannot_start_is_a_tool_error(self):
         actions = trace_labels.labels(trace_labels.read(os.path.join(here, "traces", "reject", "swap-inside-a-swap.ndjson")))
-        verdict, why = validate.check(missing, missing, actions)
+        verdict, why, _ = validate.check(missing, missing, actions)
         self.assertEqual(verdict, "tool error")
         self.assertTrue(why.startswith("TLC failed"), why)
         self.assertIn("tlc2.TLC", why)
@@ -33,7 +33,7 @@ class ToolError(unittest.TestCase):
         path = os.environ["PATH"]
         os.environ["PATH"] = ""
         try:
-            verdict, _ = validate.check(missing, missing, actions)
+            verdict, _, _ = validate.check(missing, missing, actions)
         finally:
             os.environ["PATH"] = path
         self.assertEqual(verdict, "tool error")
@@ -80,14 +80,77 @@ class DroppedDeliveries(unittest.TestCase):
 
 
 
-class ActionCounts(unittest.TestCase):
-    def test_counts_each_action_once_per_run_and_ignores_runs_not_modelled(self):
-        results = [
-            ("a", [{"action": "SwapStart"}, {"action": "SwapStart"}, {"action": "ScopeClose"}], "accepted", "", None),
-            ("b", [{"action": "ScopeClose"}], "accepted", "", None),
-            ("c", None, None, "not modelled", None),
-        ]
-        self.assertEqual(validate.action_counts(results), {"ScopeClose": 2, "SwapStart": 1})
+# The shape TLC prints for an accepted trace check: TraceValidation's history variable `took` names each step.
+BEHAVIOUR = """Error: Invariant TraceNotDone is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\\ i = 0
+/\\ took = ""
+State 2: <TraceStep line 166, col 5 to line 170, col 22 of module TraceValidation>
+/\\ i = 1
+/\\ took = "SwapStart"
+State 3: <TraceStep line 166, col 5 to line 170, col 22 of module TraceValidation>
+/\\ i = 2
+/\\ took = ""
+State 4: <TraceStep line 166, col 5 to line 170, col 22 of module TraceValidation>
+/\\ i = 2
+/\\ took = "SdkInitOk"
+18 states generated, 9 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 4.
+Finished in 00s at (2026-11-30 21:00:00)
+"""
+
+
+class ActionCoverage(unittest.TestCase):
+    """--actions fails on a reachable action no run takes, and on an allowlist entry that is stale or names nothing."""
+
+    def coverage(self, runs, unreachable=None):
+        return validate.tracecheck.action_coverage(
+            runs, {"SwapStart", "SdkInitOk", "Die"}, {"Die": "never generated"} if unreachable is None else unreachable)
+
+    def test_a_run_that_pins_init_outcomes_takes_the_sdk_steps_its_behaviour_names(self):
+        labels = [{"action": "SwapStart", "pinInits": True}, {"action": "InitOutcome"}]
+        self.assertEqual(validate.taken(BEHAVIOUR, labels), {"SwapStart", "SdkInitOk"})
+
+    def test_a_run_that_leaves_init_outcomes_free_is_not_credited_with_one(self):
+        labels = [{"action": "SwapStart", "pinInits": False}]
+        self.assertEqual(validate.taken(BEHAVIOUR, labels), {"SwapStart"})
+
+    def test_tlcs_closing_summary_is_not_part_of_the_last_state(self):
+        last = validate.tracecheck.states(BEHAVIOUR)[-1]
+        self.assertEqual(last, {"i": "2", "took": '"SdkInitOk"'})
+
+    def test_an_uncredited_action_is_left_out_of_the_verdict(self):
+        status, lines = validate.tracecheck.action_coverage(
+            [{"SwapStart"}], {"SwapStart", "Emit"}, {}, {"Emit": "placed by the search"})
+        self.assertEqual(status, 0, lines)
+        self.assertIn("  Emit                     -  (not counted: placed by the search)", lines)
+
+    def test_every_reachable_action_taken_passes(self):
+        status, lines = self.coverage([{"SwapStart"}, {"SdkInitOk"}])
+        self.assertEqual(status, 0, lines)
+
+    def test_removing_the_only_run_that_takes_an_action_fails_naming_it(self):
+        status, lines = self.coverage([{"SwapStart"}])
+        self.assertEqual(status, 1)
+        self.assertIn("NEVER TAKEN by an accepted run: SdkInitOk", lines)
+
+    def test_an_unreachable_entry_a_run_takes_is_stale(self):
+        status, lines = self.coverage([{"SwapStart", "SdkInitOk", "Die"}])
+        self.assertEqual(status, 1)
+        self.assertIn("TAKEN although listed as unreachable (remove the entry): Die", lines)
+
+    def test_an_unreachable_entry_that_names_no_action_fails(self):
+        status, lines = self.coverage([{"SwapStart", "SdkInitOk"}], {"Die": "x", "Gone": "renamed"})
+        self.assertEqual(status, 1)
+        self.assertIn("listed as unreachable or not counted, but not an action of the model: Gone", lines)
+
+    def test_no_accepted_run_fails(self):
+        status, _ = self.coverage([])
+        self.assertEqual(status, 1)
+
+    def test_the_allowlists_name_only_actions_of_the_model(self):
+        self.assertLessEqual(set(validate.UNREACHABLE) | set(validate.UNCREDITED), validate.model_actions())
 
 
 if __name__ == "__main__":

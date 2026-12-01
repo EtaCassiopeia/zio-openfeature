@@ -1,0 +1,22 @@
+[
+  {
+    "name": "no-swap-gate",
+    "source": "the model with the bug 'no swap gate' planted, which breaks NotReadyDuringSwap, where swap # None /\\ bound = swap.new",
+    "invariant": "NotReadyDuringSwap"
+  },
+  {
+    "name": "no-swap-gate-before-bind",
+    "source": "the model with the bug 'no swap gate' planted, which breaks NotReadyDuringSwap",
+    "invariant": "NotReadyDuringSwap"
+  },
+  {
+    "name": "swap-then-stale",
+    "source": "the model's shortest behaviour reaching swap = None /\\ installed # P0 /\\ status = \"Stale\" /\\ shuts[P0] > 0",
+    "invariant": null
+  },
+  {
+    "name": "timeout-then-late-init",
+    "source": "the model's shortest behaviour reaching swap = None /\\ installed # P0 /\\ ran[installed] /\\ status = \"Error\" /\\ shuts[P0] > 0",
+    "invariant": null
+  }
+]

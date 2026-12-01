@@ -10,6 +10,10 @@ simulation must fail, and its output must name the invariant (`model invariant: 
 bug as well is fine, this one must too. The source is restored after every mutant, whatever happens. Each mutant
 recompiles core, so this runs on main and on demand, not on pull requests.
 
+A mutant in `CHOREOGRAPHED` must also turn the choreography replay red with the same invariant named
+(`ChoreographyReplaySpec` in testkit): among its committed choreographies is the schedule TLC found for the same bug
+planted in the model (`choreography.py`), which reaches the bug in one forced run where the simulation has to find it.
+
 Not here: FinalNotReady's bug, a late event moving a shut-down instance's status. The simulation does shut instances down
 mid-run, but a shutdown stops the event bridge before it tears down (its `stopped` flag drops even a handler the SDK is
 already running), and between the shutdown's start and that, ShuttingDown is sticky, so no event moves the status after it:
@@ -43,13 +47,19 @@ MUTANTS = [
 ]
 
 
-def simulate(scale):
-    """The simulation's exit code and output; a run over TIMEOUT_SECS counts as not caught."""
+# The mutants whose bug a committed choreography reaches: the model mutant `no swap gate` is this code mutant's twin.
+CHOREOGRAPHED = {"bridge events move the status during a swap"}
+
+SIMULATION = "simulation/testOnly zio.openfeature.simulation.ConcurrentSimulationSpec"
+REPLAY = "testkit/testOnly zio.openfeature.testkit.ChoreographyReplaySpec"
+
+
+def run_spec(task, scale):
+    """The spec's exit code and output; a run over TIMEOUT_SECS counts as not caught."""
     env = dict(os.environ, ZOF_PBT_SCALE=str(scale))
     try:
         run = subprocess.run(
-            ["sbt", "-Dsbt.server.autostart=false",
-             "simulation/testOnly zio.openfeature.simulation.ConcurrentSimulationSpec"],
+            ["sbt", "-Dsbt.server.autostart=false", task],
             cwd=ROOT, env=env, capture_output=True, text=True, timeout=TIMEOUT_SECS)
     except subprocess.TimeoutExpired as e:
         out = (e.stdout or b"").decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
@@ -60,6 +70,9 @@ def simulate(scale):
 def main():
     if len(sys.argv) != 1:
         sys.exit(__doc__)
+    unknown = CHOREOGRAPHED - {name for name, _, _, _, _, _ in MUTANTS}
+    if unknown:
+        sys.exit(f"CHOREOGRAPHED names no mutant: {sorted(unknown)}")
     sources = sorted({file for _, _, file, _, _, _ in MUTANTS})
     # A run killed before its `finally` leaves a mutant in a file: refuse to start from anything but the committed one.
     for file in sources:
@@ -75,17 +88,20 @@ def main():
         try:
             with open(path, "w") as f:
                 f.write(original.replace(old, new))
-            code, out = simulate(scale)
+            runs = [("the simulation", run_spec(SIMULATION, scale))]
+            if name in CHOREOGRAPHED:
+                runs.append(("the choreography replay", run_spec(REPLAY, scale)))
         finally:
             with open(path, "w") as f:
                 f.write(original)
-        if "Compilation failed" in out:
-            sys.exit(f"{name}: the mutant does not compile:\n{out[-3000:]}")
-        if code != 0 and f"model invariant: {invariant}" in out:
-            print(f"{name}: caught by {invariant}")
-        else:
-            print(f"{name}: NOT CAUGHT by {invariant}; exit {code}\n" + out[-3000:])
-            missed.append(name)
+        for oracle, (code, out) in runs:
+            if "Compilation failed" in out:
+                sys.exit(f"{name}: the mutant does not compile:\n{out[-3000:]}")
+            if code != 0 and f"model invariant: {invariant}" in out:
+                print(f"{name}: caught by {invariant} in {oracle}")
+            else:
+                print(f"{name}: NOT CAUGHT by {invariant} in {oracle}; exit {code}\n" + out[-3000:])
+                missed.append(f"{name} ({oracle})")
     sys.exit(1 if missed else 0)
 
 

@@ -1,0 +1,33 @@
+{
+  "name": "swap-then-stale",
+  "source": "the model's shortest behaviour reaching swap = None /\\ installed # P0 /\\ status = \"Stale\" /\\ shuts[P0] > 0",
+  "invariant": null,
+  "expect": {"status": "Stale", "installed": "p1"},
+  "holds": [
+    {"point": "SwapBind"},
+    {"point": "SdkBind"},
+    {"point": "GateDown"},
+    {"point": "SwapDone"},
+    {"point": "DeliverEvent"},
+    {"point": "InitOutcome"},
+    {"point": "ProviderShutDown", "caller": "openfeature-provider-thread-"},
+    {"point": "OrphanResolved"}
+  ],
+  "steps": [
+    {"drive": "SetProvider", "provider": "p1"},
+    {"await": "SwapBind"},
+    {"release": "SwapBind"},
+    {"await": "SdkBind"},
+    {"drive": "InitReturns", "provider": "p1"},
+    {"release": "InitOutcome", "provider": "p1"},
+    {"await": "DeliverEvent", "provider": "p1"},
+    {"release": "ProviderShutDown", "provider": "p0"},
+    {"settle": true},
+    {"release": "SdkBind"},
+    {"await": "GateDown"},
+    {"drive": "Emit", "provider": "p1", "event": "STALE"},
+    {"await": "DeliverEvent", "provider": "p1", "parked": 2},
+    {"release": "GateDown"},
+    {"release": "SwapDone"}
+  ]
+}

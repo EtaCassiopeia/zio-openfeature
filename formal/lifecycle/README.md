@@ -453,6 +453,13 @@ outcome).
   (`EmitStaleWhileStarting`), and holds such a provider to finishing its start: a provider that reports `READY` or
   `STALE` while starting and then fails, or is interrupted, leaves the provider it replaced unshut, and a rollback onto
   it would call `initialize()` again.
+- **A queued call against a running one.** The model counts an `initialize()` from the binding that hands it to the
+  SDK (`inits`), and does not tell a call the SDK has not started from one that runs. A shutdown that reaches the
+  provider before its queued call starts cancels that call, which then fails without reaching the provider: the code
+  takes `CallShutdown(p)` and then `SdkInitFail(p)`, both of which the model has (`QueuedCallCancelSpec`,
+  `QueuedInitSpec`). A shutdown does not say which registration it is for, so one the SDK decided for an earlier
+  registration and runs after a new binding handed the SDK a call cancels that call too; the model, with one
+  registration per provider at a time, has no such interleaving.
 - **The watcher's two-tick wait.** The orphan watcher acts on an `ERROR` only when it persists across two ticks, which
   gives the SDK's `PROVIDER_READY` time to arrive; the model reads whether `initialize()` returned directly.
 - **Time.** A timeout is an action enabled while `initialize()` runs; how long anything takes is not modelled. `SdkInitOk`

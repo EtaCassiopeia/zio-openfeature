@@ -14,6 +14,7 @@ import dev.openfeature.sdk.{
   TrackingEventDetails,
   Value
 }
+import dev.openfeature.sdk.exceptions.GeneralError
 import zio._
 
 /** The provider the library registers with the SDK in place of the user's: it observes the user's provider directly
@@ -28,7 +29,11 @@ import zio._
   *     such as the SDK's `shutDownOld` followed by `api.shutdown()`, returns without calling it. A cycle starts at the
   *     first `initialize()` after construction or after a shutdown, so a provider the SDK registers again after
   *     shutting it down initializes and shuts down afresh. A shutdown acts only on the cycle it ended, so one that
-  *     overlaps the next `initialize()` leaves the new cycle's lane and event attachment alone.
+  *     overlaps the next `initialize()` leaves the new cycle's lane and event attachment alone. A shutdown that finds
+  *     an `initialize()` a binding handed the SDK and the SDK has not started cancels it: the call then fails without
+  *     reaching the provider. A shutdown cannot tell which registration it is for, so one the SDK decided for an
+  *     earlier registration and runs after a new binding handed it a call cancels that call too, and the new
+  *     registration fails rather than serve a provider whose shutdown is still to come.
   *   - '''Events''': a provider that is an `EventProvider` is attached here, not by the SDK, and each event it emits is
   *     re-emitted through an [[OrderedEmitter]], so the slot's state follows the order in which the wrapper received
   *     the events. Not covered: two emissions the provider issues back to back without awaiting them, which its own
@@ -113,11 +118,13 @@ final private[openfeature] class ManagedProvider private (
   def initsInFlightAnywhere: Int = inFlight.values().stream().mapToInt(_.get()).sum()
 
   /** Whether a binding has handed the SDK an `initialize()` of this wrapper that has not entered it yet: the SDK binds
-    * first and runs the call on its executor, and a registration it binds in NOT_READY always leads to one.
+    * first and runs the call on its executor, and a registration it binds in NOT_READY always leads to one. A call a
+    * shutdown cancelled still reads as queued until it enters and fails. Marked right after the binding, so a shutdown
+    * in between finds nothing queued and does not cancel the call.
     */
   def initQueued: Boolean = { val a = attempt.get(); a.submitted && !a.entered }
 
-  /** Whether an `initialize()` of this wrapper runs, or the SDK holds one it is certain to start: a call counts from
+  /** Whether an `initialize()` of this wrapper runs, or the SDK holds one it is certain to enter: a call counts from
     * the binding that hands it to the SDK. The queued one is read first, and a call is counted in flight before it
     * enters its attempt, so a call read here is either still queued or already counted.
     */
@@ -214,10 +221,15 @@ final private[openfeature] class ManagedProvider private (
   }
 
   /** Reaches the provider once per cycle, then stops that cycle's lane and releases the event attachment, unless a new
-    * cycle took it over meanwhile.
+    * cycle took it over meanwhile. Cancels a call the SDK was handed and has not started, in every cycle: the provider
+    * is never initialized after its shutdown.
     */
   override def shutdown(): Unit = {
     val ended = cycleLock.synchronized {
+      // A call the SDK was handed but has not started would otherwise initialize the provider after this shutdown, and
+      // nothing would shut it down again. A wrapper already shut down cancels it too.
+      val queued = attempt.get()
+      if (queued.submitted && !queued.entered) queued.cancel()
       if (shutDown) None
       else {
         shutDown = true
@@ -251,18 +263,45 @@ final private[openfeature] class ManagedProvider private (
     val k = key(domain)
     // Counted before it enters its attempt, so a reader never sees it neither queued nor in flight.
     inFlight.computeIfAbsent(k, _ => new AtomicInteger(0)).incrementAndGet()
-    val current = cycleLock.synchronized {
-      startCycle()
+    val claim = cycleLock.synchronized {
       val armed = attempt.get()
-      // A second initialize() alongside a running one, or one after the last completed, gets an attempt of its own.
-      if (!armed.outcome.isDone && armed.enter()) armed
+      // Decided under the lock a shutdown cancels under: a call either entered first, or finds itself cancelled.
+      if (armed.cancelled && !armed.outcome.isDone && armed.enter()) Left(armed)
       else {
-        val fresh = new Attempt
-        fresh.enter(): Unit
-        attempt.set(fresh)
-        fresh
+        startCycle()
+        // A second initialize() alongside a running one, or one after the last completed, gets an attempt of its own.
+        if (!armed.outcome.isDone && armed.enter()) Right(armed)
+        else {
+          val fresh = new Attempt
+          fresh.enter(): Unit
+          attempt.set(fresh)
+          Right(fresh)
+        }
       }
     }
+    // A cancelled attempt has one caller: within an API the SDK makes one call per registration, and a second
+    // binding is refused while this one is unfinished.
+    claim match {
+      case Left(cancelled) => refuseCancelled(k, cancelled)
+      case Right(current)  => runAttempt(k, current)(body)
+    }
+  }
+
+  // A cancelled call starts no cycle and never reaches the provider. It is not counted as started or ended, so the
+  // provider does not read as initialized; it fails as a call that threw, which the SDK reports for the registration.
+  private def refuseCancelled(k: String, cancelled: Attempt): Unit = {
+    val target  = delegate
+    val failure = new ManagedProvider.ShutDownBeforeInitialize(target)
+    try at(LifecycleProbe.Point.InitOutcome(target, ok = false))
+    finally {
+      inFlight.get(k).decrementAndGet()
+      cancelled.outcome.completeExceptionally(failure)
+      at(LifecycleProbe.Point.InitReturned)
+    }
+    throw failure
+  }
+
+  private def runAttempt(k: String, current: Attempt)(body: => Unit): Unit = {
     started.incrementAndGet()
     val target = delegate
     at(LifecycleProbe.Point.InitEntered)
@@ -422,11 +461,29 @@ private[openfeature] object ManagedProvider {
       */
     def replacing: Boolean = replaced.get()
 
+    private val cancelledFlag = new AtomicBoolean(false)
+
+    /** Whether a shutdown reached the provider after a binding handed the SDK this attempt's call and before the call
+      * entered: the call then fails without reaching the provider. Never cleared.
+      */
+    def cancelled: Boolean = cancelledFlag.get()
+
+    private[ManagedProvider] def cancel(): Unit = cancelledFlag.set(true)
+
     private[internal] def submit(replacing: Boolean): Unit = {
       if (replacing) replaced.set(true)
       handed.set(true)
     }
   }
+
+  /** What a call the SDK was handed fails with when a shutdown reached the provider before the call entered: the call
+    * does not reach the provider, so the provider is never initialized after its shutdown.
+    */
+  final class ShutDownBeforeInitialize(provider: OFFeatureProvider)
+      extends GeneralError(
+        s"'${scala.util.Try(ProviderNames.of(provider)).getOrElse(zio.openfeature.FeatureFlags.UnknownProviderName)}' " +
+          "was shut down before its initialize() started"
+      )
 
   /** What [[ManagedProvider.arm]] hands a registration: its attempt and its cycle's shutdown signal. */
   final private[internal] class Armed(val attempt: Attempt, val shutDown: CompletableFuture[Unit])

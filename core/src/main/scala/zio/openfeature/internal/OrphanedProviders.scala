@@ -23,7 +23,8 @@ import zio._
   *     wrapper signals ([[ManagedProvider.shutDownSignal]]); one the SDK has not shut down within its own executor
   *     bound, because the slot was rebound meanwhile, is shut down here. A foreign previous provider is left to the
   *     SDK.
-  *   - it threw: the previous provider is shut down here.
+  *   - it threw: the previous provider is shut down here. A call the SDK had not started when the provider it
+  *     initializes was shut down fails this way too, without reaching that provider.
   *   - neither when the owner shuts down or its scope closes: the previous provider is shut down here. An
   *     `initialize()` that ignores the SDK's interrupt and succeeds after that gets it shut down by the SDK as well,
   *     which its wrapper turns into a no-op.

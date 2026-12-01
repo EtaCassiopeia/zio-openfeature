@@ -12,8 +12,8 @@ sealed abstract private[openfeature] class Bound {
   def managed: Option[ManagedProvider]
 
   /** Whether an `initialize()` of this registration is still running, or queued on the SDK's executor and certain to
-    * start. Unknown for a foreign provider, whose lifecycle the SDK owns: `false`, as before the library registered
-    * wrappers.
+    * enter (a call a shutdown cancelled enters only to fail). Unknown for a foreign provider, whose lifecycle the SDK
+    * owns: `false`, as before the library registered wrappers.
     */
   def initializing: Boolean = managed.exists(_.initUnfinished)
 

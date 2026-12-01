@@ -120,7 +120,8 @@ private[openfeature] object LifecycleProbe {
 
     /** A registered provider's `initialize()` ended with `ok` (it returned, or threw), recorded just before the outcome
       * is published to whoever waits on it, so that whoever observes the outcome records its next point after this one.
-      * Carries `provider`, the one that was initialized.
+      * Carries `provider`, the one the call was for; a call a shutdown cancelled before it started ends with
+      * `ok = false` without reaching it.
       */
     final case class InitOutcome(provider: OFFeatureProvider, ok: Boolean) extends Point
 

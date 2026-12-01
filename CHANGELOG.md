@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fails on an action no accepted run takes, or on a stale entry in its list of unreachable ones. CI counts the suites' runs and the simulation's together and
   writes each model's coverage to the job summary. Its first run found that no recorded run reached a swap the SDK
   refuses to bind; `LifecycleFaultSpec` now records one.
+- **A race the lifecycle model finds can be replayed on the real runtime** (#1049, test-only). A choreography holds
+  several lifecycle probe points at once and lets them go in a scripted order, so a schedule that needs two or three
+  steps in one order reproduces in a single run, SDK threads included. `formal/lifecycle/choreography.py` writes the
+  script from a TLC behaviour and refuses, by name, an action it cannot script. The counterexample of the model with
+  its swap gate removed is committed as a regression: it fails on the code with the same bug planted, naming
+  `NotReadyDuringSwap`, and `codemutants.py` requires that.
 
 ### Fixed
 

@@ -1,0 +1,27 @@
+{
+  "name": "no-swap-gate",
+  "source": "the model with the bug 'no swap gate' planted, which breaks NotReadyDuringSwap, where swap # None /\\ bound = swap.new",
+  "invariant": "NotReadyDuringSwap",
+  "expect": null,
+  "holds": [
+    {"point": "SwapBind"},
+    {"point": "SdkBind"},
+    {"point": "GateDown"},
+    {"point": "SwapDone"},
+    {"point": "DeliverEvent"},
+    {"point": "InitOutcome"},
+    {"point": "ProviderShutDown", "caller": "openfeature-provider-thread-"},
+    {"point": "OrphanResolved"}
+  ],
+  "steps": [
+    {"drive": "SetProvider", "provider": "p1"},
+    {"await": "SwapBind"},
+    {"release": "SwapBind"},
+    {"await": "SdkBind"},
+    {"drive": "InitReturns", "provider": "p1"},
+    {"release": "InitOutcome", "provider": "p1"},
+    {"await": "DeliverEvent", "provider": "p1"},
+    {"release": "DeliverEvent", "provider": "p1"},
+    {"settle": true}
+  ]
+}

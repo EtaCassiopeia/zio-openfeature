@@ -299,8 +299,8 @@ live checks do catch a shutdown that does not wait for a swap in flight (`OneLoc
 ## Trace validation
 
 The model is only worth what it says about the code, so runs of the code are checked against it. With `ZOF_TRACE=1`,
-`LifecycleModelSpec`, `LifecycleInterleavingSpec`, `LifecycleFaultSpec`, `OrphanedProviderSpec` and `ProviderNameSpec`
-record every lifecycle probe point each run passes, one ndjson file per run (`TraceProbe` and `TraceRecording` in
+`LifecycleModelSpec`, `LifecycleInterleavingSpec`, `LifecycleFaultSpec`, `OrphanedProviderSpec`, `ProviderNameSpec`
+and `ChoreographyReplaySpec` record every lifecycle probe point each run passes, one ndjson file per run (`TraceProbe` and `TraceRecording` in
 core's tests, which testkit's tests depend on; `ZOF_TRACE_DIR` sets the directory, `target/traces` by default). A run
 records only when it builds one instance through `FeatureFlagsFactories`, which takes the probe: runs that build
 through a public factory (`fromProvider`, `fromAcquireAsync`), whose build fails, or that build a second instance on
@@ -454,6 +454,58 @@ provider settled in while the code leaves the failed swap's `Error` until the re
 the same); and after a timed-out swap the code's reconcile picked up only a late `READY` or `STALE`, not a `FATAL` the
 provider reported under the gate, which `StatusFollowsSdk` requires (the code now reads the slot as after every other
 outcome).
+
+### Choreographies: a model behaviour forced on the real runtime
+
+A race TLC finds in the model, or a mutant of it, is a list of actions in one order. `choreography.py` turns such a
+behaviour into a script that forces the same order on a real instance, SDK threads included, with no simulated
+scheduler: several lifecycle probe points are held at once and let go one at a time. `Choreography` in testkit's tests
+is the probe and the runner; `LifecycleInterleavingSpec`'s probe is its one-hold case.
+
+```sh
+python3 choreography.py mutant tla2tools.jar CommunityModules-deps.jar "no swap gate" NotReadyDuringSwap no-swap-gate \
+  --where 'swap # None /\ bound = swap.new'
+python3 choreography.py reach tla2tools.jar CommunityModules-deps.jar 'swap = None /\ status = "Stale"' my-behaviour
+python3 choreography.py all        # convert the committed behaviours again, after a change to the table
+python3 -m unittest test_choreography
+```
+
+`mutant` plants one of `mutants.py`'s bugs and takes TLC's counterexample to the invariant; `reach` takes the shortest
+behaviour of the model as it is that reaches a state. Both start from the one initial state the replay builds, a
+synchronous instance that owns its API, and run TLC on `Generate.tla`, whose `act` names the action behind each state.
+The behaviour is written to `choreographies/<name>.ndjson` and the script to
+`testkit/src/test/resources/choreographies/<name>.json`. `test_choreography.py` converts every committed behaviour
+again and compares, so no script is edited by hand.
+
+A script is three kinds of step:
+
+| Step | Model actions | What it does |
+|:--|:--|:--|
+| `drive` | `SwapStart(p)`, `Emit(p, e)`, the return of a provider's `initialize()` (`SdkInitOk`) | The test acts: it starts `setProvider`, has a provider emit, or lets a hanging `initialize()` return. |
+| `release` | `SdkBind`, `SwapDone`, `SwapTimeout`, `SwapReconcile`, `SdkInitOk`, `SdkShutDownOld`, `Deliver` | The library or the SDK is parked at a probe point, and the step lets it go. It first waits, bounded, until the point is parked. |
+| `await` | every action above | The step is over once its next point is parked: the swap at `SwapBind`, `SdkBind` or `GateDown`, an event at the bridge. |
+
+The points in the script's `holds` are held at every visit, so the code takes none of those steps before the script
+does. A point not parked within the bound ends the run with the step's index, the points parked then and every point
+reached so far. A delivered event has no probe point after its status write, so a short `settle` follows it.
+
+An action the replay cannot take is refused by name, with the reason (`REFUSED` in `choreography.py`): a failing
+`initialize()` or registration and the rollbacks that follow one, an orphan's settle, a teardown, and the two actions
+the generator never takes. `test_choreography.py` fails when `Generate.tla` gains an action neither table has, or
+`trace_labels.py` a label that maps to none.
+
+`ChoreographyReplaySpec` (testkit) runs every committed script, and records its runs for the trace check like the
+other suites. A script from a `mutant` names the invariant its schedule broke in the model, which the code must keep
+while the holds are in place. A script from `reach` carries the model's last status and installed provider, which the
+instance must end in: that is what checks the table against the code.
+
+The committed regression is the pair the model's mutant `no swap gate` and `codemutants.py`'s "bridge events move the
+status during a swap" make. `codemutants.py` requires the replay to turn red for that mutant with
+`model invariant: NotReadyDuringSwap`: one forced run, where the simulation has to find the schedule. TLC's shortest
+counterexample (`no-swap-gate-before-bind`) is an event of the provider being replaced, delivered before the SDK binds
+the new one. The code drops that event for a second reason the model does not have, that it is not from the installed
+provider, so the schedule passes on the mutated code too. `no-swap-gate` is the shortest counterexample once the new
+provider is bound, its own `READY` delivered while the swap still waits, and that one fails on the mutated code.
 
 ## What is outside the model
 

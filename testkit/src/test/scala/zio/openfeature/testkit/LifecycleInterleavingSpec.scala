@@ -17,10 +17,6 @@ import dev.openfeature.sdk.{
   ProviderEventDetails
 }
 
-import java.util.concurrent.ConcurrentLinkedQueue
-import java.util.concurrent.atomic.AtomicBoolean
-import scala.jdk.CollectionConverters._
-
 /** Deterministic interleavings of the provider lifecycle.
   *
   * A primary action (a swap that succeeds, fails or times out; a shutdown; a provider event) runs with a probe that
@@ -41,50 +37,32 @@ object LifecycleInterleavingSpec extends ZIOSpecDefault {
 
   // The probe
 
-  /** Records the name of every point reached once armed, and holds the first hit of `holdAt` until `release`. Points
-    * reached before [[arm]] (the build's own READY) are recorded apart and never held.
+  /** Records the name of every point reached once armed, and holds the first hit of `holdAt` until `release`: the
+    * one-hold case of [[ChoreographyProbe]]. Points reached before [[arm]] (the build's own READY) are recorded apart
+    * and never held.
     */
-  final class TestProbe(
-    holdAt: Option[String],
-    armedAtStart: Boolean,
-    val held: Promise[Nothing, Unit],
-    val release: Promise[Nothing, Unit]
-  ) extends LifecycleProbe {
-    private val warmupQueue  = new ConcurrentLinkedQueue[String]()
-    private val reachedQueue = new ConcurrentLinkedQueue[String]()
-    private val armed        = new AtomicBoolean(armedAtStart)
-    private val taken        = new AtomicBoolean(false)
+  final class TestProbe(probe: ChoreographyProbe, holdAt: Option[String]) extends LifecycleProbe {
+    def at(point: Point): UIO[Unit] = probe.at(point)
 
-    def warmup: Set[String]  = warmupQueue.asScala.toSet
-    def reached: Set[String] = reachedQueue.asScala.toSet
-    def arm: UIO[Unit]       = ZIO.succeed(armed.set(true))
+    def warmup: Set[String]  = probe.warmup.map(_.point).toSet
+    def reached: Set[String] = probe.reached.map(_.point).toSet
+    def arm: UIO[Unit]       = probe.arm
 
-    def at(point: Point): UIO[Unit] =
-      ZIO.suspendSucceed {
-        if (!armed.get()) { warmupQueue.add(point.name); ZIO.unit }
-        else {
-          reachedQueue.add(point.name)
-          if (holdAt.contains(point.name) && taken.compareAndSet(false, true)) held.succeed(()) *> release.await
-          else ZIO.unit
-        }
-      }
+    /** Ends once the primary is held at its point; never, without one. */
+    def held: UIO[Unit] = holdAt.fold[UIO[Unit]](ZIO.never)(probe.awaitParked(_, None))
+
+    /** Let the held primary go; a point reached after this is not held. */
+    def release: UIO[Unit] = probe.releaseAll
 
     /** Arm once the build's READY has reached the bridge and been applied, so it is not what gets held. */
-    def armAfterBuild: UIO[Boolean] =
-      ZIO
-        .succeed(warmup)
-        .repeat(
-          Schedule.spaced(10.millis) && Schedule.recurWhile[Set[String]](w => !w("DeliverEvent") || !w("ApplySignal"))
-        )
-        .timeout(HoldWait)
-        .map(_.isDefined) <* arm
+    def armAfterBuild: UIO[Boolean] = probe.armAfterBuild(HoldWait)
   }
 
   object TestProbe {
     def make(holdAt: Option[String], armed: Boolean = false): UIO[TestProbe] =
-      (Promise.make[Nothing, Unit] <*> Promise.make[Nothing, Unit]).map { case (h, r) =>
-        new TestProbe(holdAt, armed, h, r)
-      }
+      ChoreographyProbe
+        .make(holdAt.map(point => Choreography.Hold(point, visit = Some(1))).toList, armed)
+        .map(new TestProbe(_, holdAt))
   }
 
   // Actions
@@ -341,7 +319,7 @@ object LifecycleInterleavingSpec extends ZIOSpecDefault {
     def run(trace: Option[TraceProbe]): URIO[Scope, (TestProbe, Set[String], Chunk[String], List[(String, Provider)])] =
       for {
         probe   <- TestProbe.make(holdAt)
-        _       <- ZIO.addFinalizer(probe.release.succeed(()))
+        _       <- ZIO.addFinalizer(probe.release)
         initial <- provider("p0")
         ff      <- FeatureFlagsFactories
           .build(
@@ -376,7 +354,7 @@ object LifecycleInterleavingSpec extends ZIOSpecDefault {
           case Primary.EventError => emit(initial, Action.EmitError(fatal = false), "primary")
         }
         primaryFiber <- primaryRun.fork
-        held         <- probe.held.await.timeout(HoldWait)
+        held         <- probe.held.timeout(HoldWait)
         unheld =
           if (holdAt.nonEmpty && held.isEmpty) Chunk(s"$where: the primary never reached its point") else Chunk.empty
         none = Chunk.empty[Either[FeatureFlagError, String]]
@@ -397,7 +375,7 @@ object LifecycleInterleavingSpec extends ZIOSpecDefault {
           expected <- heldStatus(primary, holdAt.getOrElse(""))
           if held.nonEmpty && heldNow != expected
         } yield s"$where: while held the status is $heldNow, not $expected").toList
-        _         <- probe.release.succeed(())
+        _         <- probe.release
         done      <- primaryFiber.await.timeout(Bound)
         evaluated <- ZIO.foreach(competing)(_.join.timeout(Bound)).map(_.flatten)
         _         <- ZIO.sleep(Settle)
@@ -486,7 +464,7 @@ object LifecycleInterleavingSpec extends ZIOSpecDefault {
   private def timedOutThenFails: UIO[(Set[String], Int, Option[ProviderStatus])] = {
     val run = for {
       probe   <- TestProbe.make(Some("SwapTimeout"))
-      _       <- ZIO.addFinalizer(probe.release.succeed(()))
+      _       <- ZIO.addFinalizer(probe.release)
       initial <- provider("p0")
       ff      <- FeatureFlagsFactories
         .build(
@@ -507,8 +485,8 @@ object LifecycleInterleavingSpec extends ZIOSpecDefault {
       _     <- probe.armAfterBuild
       _     <- outer.script(Op.Initialize, Fault.HangUntilReleased, Fault.Succeed)
       swap  <- ff.setProvider(outer).either.fork
-      _     <- probe.held.await.timeout(HoldWait)
-      _     <- probe.release.succeed(())
+      _     <- probe.held.timeout(HoldWait)
+      _     <- probe.release
       _     <- swap.await.timeout(Bound)
       _     <- outer.release
       // The previous provider is shut down once the timed-out swap's provider reports its failure.
@@ -533,7 +511,7 @@ object LifecycleInterleavingSpec extends ZIOSpecDefault {
   private def watchdogRacedByReady: UIO[(Set[String], ProviderStatus, Int)] = {
     val run = for {
       probe <- TestProbe.make(Some("Watchdog"), armed = true)
-      _     <- ZIO.addFinalizer(probe.release.succeed(()))
+      _     <- ZIO.addFinalizer(probe.release)
       p     <- provider("p0", Fault.HangUntilReleased, Fault.Succeed)
       ff    <- FeatureFlagsFactories
         .buildAsync(
@@ -548,12 +526,12 @@ object LifecycleInterleavingSpec extends ZIOSpecDefault {
           probe = probe
         )
         .orDie
-      _ <- probe.held.await.timeout(HoldWait)
+      _ <- probe.held.timeout(HoldWait)
       _ <- emit(p, Action.EmitReady, "competitor")
       _ <- ff.providerStatus
         .repeat(Schedule.spaced(10.millis) && Schedule.recurWhile(_ != ProviderStatus.Ready))
         .timeout(HoldWait)
-      _      <- probe.release.succeed(())
+      _      <- probe.release
       _      <- ZIO.sleep(Settle)
       status <- ff.providerStatus
       calls  <- p.calls(Op.Shutdown)

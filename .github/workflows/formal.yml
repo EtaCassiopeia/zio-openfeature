@@ -320,7 +320,7 @@ jobs:
           scripts/fetch-asset.sh "https://github.com/tlaplus/CommunityModules/releases/download/${COMMUNITY_MODULES_VERSION}/CommunityModules-deps.jar" "${COMMUNITY_MODULES_SHA256}" CommunityModules-deps.jar
       - name: Check that the checker reports a TLC that cannot run as a tool error, and the generator's never-generated rule
         working-directory: formal/lifecycle
-        run: python3 -m unittest test_validate test_generate
+        run: python3 -m unittest test_validate test_generate test_choreography
       - name: Check that the checker accepts and rejects its fixtures
         working-directory: formal/lifecycle
         # A long trace can take several minutes on a 2-core runner. A fixture left undecided fails this step, and a recorded
@@ -434,7 +434,7 @@ jobs:
           retention-days: 14
       # Each lifecycle bug the simulation's live invariant checks must catch, put into core (a recompile each), so on
       # main and by hand only (formal/lifecycle/README.md, "Checked on the live record").
-      - name: Check each code mutant of the lifecycle turns the simulation's invariant checks red
+      - name: Check each code mutant of the lifecycle turns the simulation's invariant checks red, and its choreography's
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         run: python3 formal/lifecycle/codemutants.py
 
@@ -465,7 +465,7 @@ jobs:
         run: >-
           sbt "testkit/testOnly zio.openfeature.testkit.LifecycleModelSpec zio.openfeature.testkit.LifecycleInterleavingSpec
           zio.openfeature.testkit.LifecycleFaultSpec zio.openfeature.testkit.OrphanedProviderSpec
-          zio.openfeature.testkit.ProviderNameSpec"
+          zio.openfeature.testkit.ProviderNameSpec zio.openfeature.testkit.ChoreographyReplaySpec"
       - name: Check every recorded run is a behaviour of the model
         working-directory: formal/lifecycle
         env:

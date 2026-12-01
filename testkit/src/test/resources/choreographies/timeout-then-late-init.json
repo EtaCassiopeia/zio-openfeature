@@ -1,0 +1,31 @@
+{
+  "name": "timeout-then-late-init",
+  "source": "the model's shortest behaviour reaching swap = None /\\ installed # P0 /\\ ran[installed] /\\ status = \"Error\" /\\ shuts[P0] > 0",
+  "invariant": null,
+  "expect": {"status": "Error", "installed": "p1"},
+  "holds": [
+    {"point": "SwapBind"},
+    {"point": "SdkBind"},
+    {"point": "GateDown"},
+    {"point": "SwapDone"},
+    {"point": "DeliverEvent"},
+    {"point": "InitOutcome"},
+    {"point": "ProviderShutDown", "caller": "openfeature-provider-thread-"},
+    {"point": "OrphanResolved"}
+  ],
+  "steps": [
+    {"drive": "SetProvider", "provider": "p1"},
+    {"await": "SwapBind"},
+    {"release": "SwapBind"},
+    {"await": "SdkBind"},
+    {"release": "SdkBind"},
+    {"await": "GateDown"},
+    {"release": "GateDown"},
+    {"release": "SwapDone"},
+    {"drive": "InitReturns", "provider": "p1"},
+    {"release": "InitOutcome", "provider": "p1"},
+    {"await": "DeliverEvent", "provider": "p1"},
+    {"release": "ProviderShutDown", "provider": "p0"},
+    {"settle": true}
+  ]
+}

@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **The lifecycle model's trace check fails when the recorded runs stop reaching one of its actions** (#1047,
+  test-only). `TraceValidation.tla` keeps a history variable that names the model action each step takes, the SDK's
+  steps included, which TLC's own output does not. `validate.py --actions` credits a run with the steps it forces and
+  fails on an action no accepted run takes, or on a stale entry in its list of unreachable ones. CI counts the suites' runs and the simulation's together and
+  writes each model's coverage to the job summary. Its first run found that no recorded run reached a swap the SDK
+  refuses to bind; `LifecycleFaultSpec` now records one.
+
 ### Fixed
 
 - **Vendored upstream's new `@spec-4.3.10` gherkin scenario** into both conformance runners, ahead of the spec tag that

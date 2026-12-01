@@ -470,7 +470,10 @@ jobs:
         working-directory: formal/lifecycle
         env:
           TRACE_TIMEOUT_SECS: '900'
-        run: python3 validate.py ../../tla2tools.jar ../../CommunityModules-deps.jar "${GITHUB_WORKSPACE}/traces"
+        # Its accepted runs' actions count towards the coverage check after the simulation's runs.
+        run: >-
+          python3 validate.py ../../tla2tools.jar ../../CommunityModules-deps.jar
+          --save-taken "${RUNNER_TEMP}/lifecycle-suites-taken.json" "${GITHUB_WORKSPACE}/traces"
       # The concurrent simulation's runs, each under its seeded schedule perturbation: the base budget on pull requests
       # and main, ten times it from a rotating seed nightly. Each trace is written beside its plan (.plan.json), which
       # replays a rejected run through the simulation's regression corpus.
@@ -482,12 +485,23 @@ jobs:
           ZOF_PBT_SEED: ${{ github.event_name == 'schedule' && github.run_id || '' }}
         run: sbt "simulation/testOnly zio.openfeature.simulation.ConcurrentSimulationSpec"
       # Also when a simulation case failed: a failed run's trace is evidence too.
-      - name: Check every simulation run is a behaviour of the model
+      # Then that the suites' and the simulation's accepted runs together take every action of the model, the SDK's
+      # steps included, but those validate.py lists as unreachable (formal/lifecycle/README.md, "Action coverage").
+      - name: Check every simulation run is a behaviour of the model, and that the runs take every action
         if: success() || failure()
         working-directory: formal/lifecycle
         env:
           TRACE_TIMEOUT_SECS: '900'
-        run: python3 validate.py ../../tla2tools.jar ../../CommunityModules-deps.jar --actions "${GITHUB_WORKSPACE}/traces/simulation"
+        # tee must not hide the validator's exit status.
+        run: |
+          set -o pipefail
+          python3 validate.py ../../tla2tools.jar ../../CommunityModules-deps.jar --actions \
+            --with-taken "${RUNNER_TEMP}/lifecycle-suites-taken.json" "${GITHUB_WORKSPACE}/traces/simulation" \
+            | tee "${RUNNER_TEMP}/lifecycle-coverage.txt"
+      - name: Report lifecycle action coverage
+        if: success() || failure()
+        run: |
+          scripts/formal-coverage-summary.sh "Lifecycle model: actions the recorded runs take" "${RUNNER_TEMP}/lifecycle-coverage.txt"
       - name: Keep the recorded runs
         if: failure()
         uses: actions/upload-artifact@v7
@@ -528,7 +542,15 @@ jobs:
         run: sbt "core/testOnly zio.openfeature.AcquireOwnershipSpec zio.openfeature.AcquireNoNotReadyWindowSpec"
       - name: Check every recorded run is a behaviour of the model, and that the runs take every action
         working-directory: formal/acquire
-        run: python3 validate.py ../../tla2tools.jar ../../CommunityModules-deps.jar "${GITHUB_WORKSPACE}/traces/acquire" --coverage
+        # tee must not hide the validator's exit status.
+        run: |
+          set -o pipefail
+          python3 validate.py ../../tla2tools.jar ../../CommunityModules-deps.jar "${GITHUB_WORKSPACE}/traces/acquire" \
+            --coverage | tee "${RUNNER_TEMP}/acquire-coverage.txt"
+      - name: Report acquire coverage
+        if: success() || failure()
+        run: |
+          scripts/formal-coverage-summary.sh "Acquire model: transitions the recorded runs take" "${RUNNER_TEMP}/acquire-coverage.txt"
       - name: Keep the recorded runs
         if: failure()
         uses: actions/upload-artifact@v7
@@ -572,7 +594,15 @@ jobs:
           "testkit/testOnly zio.openfeature.testkit.RegistryFaultSpec zio.openfeature.testkit.BoundDomainSpec"
       - name: Check every recorded run is a behaviour of the model, and that the runs take every action but Lookup
         working-directory: formal/registry
-        run: python3 validate.py ../../tla2tools.jar ../../CommunityModules-deps.jar "${GITHUB_WORKSPACE}/traces/registry" --reached
+        # tee must not hide the validator's exit status.
+        run: |
+          set -o pipefail
+          python3 validate.py ../../tla2tools.jar ../../CommunityModules-deps.jar "${GITHUB_WORKSPACE}/traces/registry" \
+            --reached | tee "${RUNNER_TEMP}/registry-coverage.txt"
+      - name: Report registry coverage
+        if: success() || failure()
+        run: |
+          scripts/formal-coverage-summary.sh "Registry model: actions the recorded runs take" "${RUNNER_TEMP}/registry-coverage.txt"
       # The shared-API and registry simulations' runs, each under its seeded schedule perturbation: the base budget on
       # pull requests and main, ten times it from a rotating seed nightly. Each trace is written beside its plan
       # (.plan.json), which replays a rejected run through the simulation's regression corpus (regressions/shared/ or

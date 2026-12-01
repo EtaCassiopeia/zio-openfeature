@@ -54,8 +54,8 @@ preconditions = [
      'ScopeClose ==\n    /\\ ~closed',
      "swap-without-outcome"),
     ("SdkBindFail", "~Step.seenBefore",
-     'Next1 = "SwapRollbackUnbound" /\\ Env(SdkBindFail /\\ Refusable)',
-     'Next1 = "SwapRollbackUnbound" /\\ Env(SdkBindFail)',
+     'Next1 = "SwapRollbackUnbound" /\\ Env("SdkBindFail", SdkBindFail /\\ Refusable)',
+     'Next1 = "SwapRollbackUnbound" /\\ Env("SdkBindFail", SdkBindFail)',
      "refused-swap-back-to-a-settled-provider", "TraceValidation.tla"),
 ]
 
@@ -70,7 +70,7 @@ def main():
             sys.exit(f"{action} {pre}: its text no longer occurs exactly once in {file}")
         actions = trace_labels.labels(trace_labels.read(os.path.join(here, "traces", "reject", fixture + ".ndjson")))
         validate.here = here
-        baseline, why = validate.check(tla_jar, cm_jar, actions)
+        baseline, why, _ = validate.check(tla_jar, cm_jar, actions)
         if baseline == validate.TOOL:
             sys.exit(f"reject/{fixture}: {why}")
         if baseline != validate.REJECTED:
@@ -81,7 +81,7 @@ def main():
             with open(os.path.join(d, file), "w") as f:
                 f.write(spec.replace(old, new))
             validate.here = d
-            verdict, why = validate.check(tla_jar, cm_jar, actions)
+            verdict, why, _ = validate.check(tla_jar, cm_jar, actions)
         if verdict == validate.TOOL:
             sys.exit(f"reject/{fixture} without {action} {pre}: {why}")
         ok = verdict == validate.ACCEPTED

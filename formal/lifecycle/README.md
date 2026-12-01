@@ -310,8 +310,21 @@ its seeded schedule perturbation, written as `concurrent-<schedule seed>-<id>.nd
 (`.plan.json`), which replays a rejected run through the simulation's regression corpus. Its runs reach swaps,
 rollbacks, events racing swaps, throwing shutdowns at scope close, explicit shutdowns mid-run, and timed-out swaps
 whose stalled `initialize()` settles later (`SwapTimeout`, `OrphanResolved`, `SwapFailNoRollback`), many times over;
-they do not reach `Watchdog`, which the suites above do. `validate.py --actions` prints how many
-runs take each action, so a source that stops reaching one shows.
+they do not reach `Watchdog`, which the suites above do.
+
+**Action coverage.** `TraceValidation.tla` keeps a history variable, `took`, that each step sets to the model action
+it takes (`Lib` for a library step, `Env` for an SDK step, `""` for the trace's own `InitOutcome` and `ShutDownOld`
+records), and its `VIEW TView` leaves `took` out of the fingerprint, so the search is no larger. The behaviour TLC
+prints for an accepted run therefore names every step, the SDK's included, which TLC's own state headers do not (they
+all read `TraceStep`). A run is credited only with the steps it forces: its library steps (its labels), an
+`initialize()` outcome when it pins outcomes, a queued shutdown when it pins those, and a refused binding. Where a run
+leaves an SDK step free, several behaviours can match it and which one TLC prints depends on its workers, so taking the
+step there is no evidence; the provider's own events (`Emit`, `EmitStaleWhileStarting`) are never pinned, so
+`UNCREDITED` leaves them out of the verdict. `validate.py --actions` fails when any other action of `LifecycleNext` is
+taken by no accepted run, unless `UNREACHABLE` lists it with a reason; an entry a run does take fails too, so the list
+cannot go stale. An undecided run counts for nothing, and the report says so when a check with one fails. CI saves the suites' accepted runs' actions (`--save-taken`) and counts them in with the simulation's
+(`--with-taken`), so one verdict spans both, and writes the report to the job summary with the acquire and registry
+models' coverage.
 `trace_labels.py` turns a run into the library actions above, with what the run recorded about each (a provider
 named only once it has initialized, such as a multi-provider, is `unknown` at `SwapStart`; its `InitOutcome` names it,
 fixture `accept/recorded-stale-from-a-provider-named-once-it-initialized`): a delivered

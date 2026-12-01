@@ -5,7 +5,7 @@ import java.util.concurrent.TimeoutException
 import zio._
 import zio.test._
 import zio.openfeature._
-import zio.openfeature.internal.FeatureFlagsFactories
+import zio.openfeature.internal.{FeatureFlagsFactories, ManagedProvider}
 import dev.openfeature.sdk.{FeatureProvider, OpenFeatureAPI}
 
 // The stuck-initialize, interrupted-swap and teardown scenarios, re-expressed with FaultyProvider.
@@ -162,6 +162,23 @@ object LifecycleFaultSpec extends ZIOSpecDefault {
             meta.name == "next",
             value
           )
+        }
+      },
+      test("a swap the SDK refuses to bind fails and leaves the previous provider serving") {
+        recorded("refused bind", "refused-bind") { trace =>
+          for {
+            ff   <- old.flatMap(buildIsolated(_, trace, timeout = 10.seconds))
+            next <- TestFeatureProvider.makeNamed("next", Map("x" -> true))
+            // Another API holds the wrapper the swap registers, so the SDK throws before it binds anything.
+            claim = ManagedProvider(next)
+            _ <- ZIO.acquireRelease(ZIO.succeed(dev.openfeature.sdk.ClaimedElsewhere.claim(claim)))(other =>
+              ZIO.succeed(dev.openfeature.sdk.ClaimedElsewhere.release(other, claim))
+            )
+            refused <- ff.setProvider(next).either
+            meta    <- ff.providerMetadata
+            status  <- ff.providerStatus
+            value   <- ff.boolean("x", true)
+          } yield assertTrue(refused.isLeft, meta.name == "old", status == ProviderStatus.Ready, !value)
         }
       }
     ),

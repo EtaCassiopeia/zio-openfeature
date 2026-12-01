@@ -30,6 +30,11 @@ VARIABLE seen
 \* take such a step only where the run recorded it.  A run that records none leaves those steps free.
 VARIABLES owed, called
 
+\* The model action the last step took, "" for the trace's own records (InitOutcome, ShutDownOld), which change no model
+\* variable: a history variable that names every step of an accepted behaviour, the SDK's included, so validate.py can
+\* tell which actions the recorded runs reach.  TView leaves it out of the fingerprint, so it does not grow the search.
+VARIABLE took
+
 Candidates == seen \cup (IF Providers \subseteq seen THEN {} ELSE {CHOOSE q \in Providers \ seen : TRUE})
 
 \* A run whose recorder records every initialize() outcome (it says so on Begin), or one that records some.
@@ -52,8 +57,9 @@ DeliveredLater(e) ==
 \* may read the state that event set.
 Dropped(e) == \E k \in DOMAIN Step.dropped : Step.dropped[k] = (IF e = "FATAL" THEN "ERROR" ELSE e)
 
-Lib(label, A) == Next1 = label /\ A /\ i' = i + 1
-Env(A) == A /\ UNCHANGED i
+Lib(label, A) == Next1 = label /\ A /\ i' = i + 1 /\ took' = label
+Env(name, A) == A /\ UNCHANGED i /\ took' = name
+Record(label, A) == Next1 = label /\ A /\ i' = i + 1 /\ took' = ""
 
 \* The status the run recorded the step as leaving (trace_labels.py), if it recorded one: the status the step's own
 \* update must write.
@@ -83,6 +89,7 @@ TInit ==
     /\ seen = {}
     /\ owed = [p \in All |-> [ok \in BOOLEAN |-> 0]]
     /\ called = [p \in All |-> 0]
+    /\ took = ""
 
 \* The SDK's steps happen only where the trace's next library step can need them: an initialize() outcome before the
 \* swap or watcher step that reads it, or before a delivery; an emitted event only before a delivery, and then only when
@@ -116,13 +123,13 @@ CalledOld(p) ==
     IF PinShuts THEN called[p] > 0 /\ called' = [called EXCEPT ![p] = @ - 1] ELSE UNCHANGED called
 
 InitNext ==
-    \/ \E p \in All : Lib("InitOutcome", Named(p, Step.provider) /\ owed' = [owed EXCEPT ![p][Step.ok] = @ + 1] /\ UNCHANGED vars)
+    \/ \E p \in All : Record("InitOutcome", Named(p, Step.provider) /\ owed' = [owed EXCEPT ![p][Step.ok] = @ + 1] /\ UNCHANGED vars)
     \/ /\ PinInits \/ NeedsInit
-       /\ \E p \in All : (Env(SdkInitOk(p)) /\ Took(p, TRUE)) \/ (Env(SdkInitFail(p)) /\ Took(p, FALSE))
+       /\ \E p \in All : (Env("SdkInitOk", SdkInitOk(p)) /\ Took(p, TRUE)) \/ (Env("SdkInitFail", SdkInitFail(p)) /\ Took(p, FALSE))
 
 ShutNext ==
-    \/ \E p \in All : Lib("ShutDownOld", Named(p, Step.provider) /\ called' = [called EXCEPT ![p] = @ + 1] /\ UNCHANGED vars)
-    \/ Next1 \in {"SwapStart", "OrphanResolved", "ShutdownDone", "ScopeClose"} /\ \E p \in All : Env(SdkShutDownOld(p)) /\ CalledOld(p)
+    \/ \E p \in All : Record("ShutDownOld", Named(p, Step.provider) /\ called' = [called EXCEPT ![p] = @ + 1] /\ UNCHANGED vars)
+    \/ Next1 \in {"SwapStart", "OrphanResolved", "ShutdownDone", "ScopeClose"} /\ \E p \in All : Env("SdkShutDownOld", SdkShutDownOld(p)) /\ CalledOld(p)
 
 \* A registration is refused when the provider is attached to another API, or another registration's initialize() of
 \* it is running.  A run cannot show either for a provider it has not named before the swap (or names not at all), so
@@ -135,11 +142,11 @@ PlainNext ==
     \/ Lib("SwapDone", SwapDone /\ sdk[swap.new] = Step.state)
     \/ Lib("SwapTimeout", SwapTimeout)
     \/ Lib("SwapFailNoRollback", SwapFailNoRollback)
-    \/ Next1 = "SwapRollbackUnbound" /\ Env(SdkBindFail /\ Refusable)
+    \/ Next1 = "SwapRollbackUnbound" /\ Env("SdkBindFail", SdkBindFail /\ Refusable)
     \/ Lib("SwapRollbackUnbound", SwapRollbackUnbound)
     \/ Lib("SwapReconcile", SwapReconcile /\ WroteStatus)
     \* No probe point records an interrupt of the caller, so the model's own steps for it are free.
-    \/ Env(CallerInterrupt)
+    \/ Env("CallerInterrupt", CallerInterrupt)
     \/ \E early \in BOOLEAN, r \in {"READY", "STALE", "ERROR", "FATAL"} :
          Lib("SwapRollback", (Step.ok => r = Step.state) /\ SwapRollback(Step.ok, r, early))
     \/ Lib("SwapRollbackRefused", SwapRollbackRefused)
@@ -148,18 +155,18 @@ PlainNext ==
     \/ Lib("ShutdownStart", ShutdownStart)
     \/ Lib("ShutdownDone", ShutdownDone /\ TornDown(~(shutDown \/ closed \/ ~owns)))
     \/ Lib("ScopeClose", ScopeClose /\ TornDown(~(shutDown \/ ~owns)))
-    \/ NeedsInit /\ \E p \in All : Env(EmitStaleWhileStarting(p))
+    \/ NeedsInit /\ \E p \in All : Env("EmitStaleWhileStarting", EmitStaleWhileStarting(p))
     \/ /\ Next1 = "Deliver" /\ ~\E ev \in events : ev.p = bound /\ Recorded(ev.e)
-       /\ \E e \in {"READY", "STALE", "ERROR", "FATAL"} : Recorded(e) /\ Env(Emit(bound, e))
+       /\ \E e \in {"READY", "STALE", "ERROR", "FATAL"} : Recorded(e) /\ Env("Emit", Emit(bound, e))
     \* A step that must write a given status reads the SDK's state, which an emit the run has not delivered yet may have
     \* set: the SDK sets the state in the emit task and runs the handlers on another pool, so a later emit can overtake
     \* an earlier event's handler.  A delivery's own kind may be emitted again even while one of it is pending; a
     \* delivery or a reconcile may also read an emit of a kind the run delivers later, and a reconcile one of a kind
     \* the swap's gate dropped.  Any emit at all would let the model write the status a wrong run recorded.
     \/ /\ Next1 = "Deliver" /\ Step.status # ""
-       /\ \E e \in {"READY", "STALE", "ERROR", "FATAL"} : (Recorded(e) \/ DeliveredLater(e)) /\ Env(Emit(bound, e))
+       /\ \E e \in {"READY", "STALE", "ERROR", "FATAL"} : (Recorded(e) \/ DeliveredLater(e)) /\ Env("Emit", Emit(bound, e))
     \/ /\ Next1 = "SwapReconcile" /\ Step.status # ""
-       /\ \E e \in {"READY", "STALE", "ERROR", "FATAL"} : (DeliveredLater(e) \/ Dropped(e)) /\ Env(Emit(bound, e))
+       /\ \E e \in {"READY", "STALE", "ERROR", "FATAL"} : (DeliveredLater(e) \/ Dropped(e)) /\ Env("Emit", Emit(bound, e))
 
 \* Recorded runs carry no evaluations (MaxEvals = 0).
 TraceStep ==
@@ -169,7 +176,10 @@ TraceStep ==
        \/ ShutNext /\ UNCHANGED << seen, owed >>
     /\ UNCHANGED evals
 
-TraceSpec == TInit /\ [][TraceStep]_<< vars, i, seen, owed, called >>
+TraceSpec == TInit /\ [][TraceStep]_<< vars, i, seen, owed, called, took >>
+
+\* Every variable but the history variable `took`: two states that differ only in the step that reached them are one.
+TView == << vars, i, seen, owed, called >>
 
 \* Violated exactly when some behaviour of the model matches the whole trace.
 TraceNotDone == i < Len(Trace)

@@ -19,8 +19,8 @@ The specification ships its own test scenarios as Gherkin feature files. This re
 and runs them on every build, twice: the `conformance` module runs them with Cucumber, and `conformance-zio-bdd` with
 [zio-bdd](https://github.com/EtaCassiopeia/zio-bdd).
 
-- `hooks.feature` comes from the specification's `main` branch (the scenario for requirement 4.4.8 is not in a release
-  yet), and `evaluation.feature` is deliberately not vendored. A weekly job opens an issue when the copies drift.
+- `hooks.feature` comes from the specification's `main` branch (the scenarios for requirements 4.3.10 and 4.4.8 are
+  not in a release yet), and `evaluation.feature` is deliberately not vendored. A weekly job opens an issue when the copies drift.
 - Three tags are skipped: `@deprecated` (superseded scenarios), `@async` (every evaluation is already a non-blocking
   effect, so there is no separate async API to test) and `@immutability` (`EvaluationContext` is an immutable value,
   but these scenarios have no step definitions yet).
@@ -54,6 +54,7 @@ and runs them on every build, twice: the `conformance` module runs them with Cuc
 | **Hooks (§4)** | |
 | Stages: before, after, error, finally | `FeatureHook`: `before`, `after`, `error`, `finallyAfter` |
 | Hook context and hints | `HookContext` (flag key, flag type, default value, evaluation context, client and provider metadata); `HookHints`, passed through `EvaluationOptions` |
+| Later hooks see a `before` hook's context (§4.3.10) | `after`, `error` and `finallyAfter` get a `HookContext` whose evaluation context includes what every `before` hook returned, merged in hook order |
 | Hook data (§4.6) | `HookData`, per hook and per evaluation, shared across its stages |
 | API, client, invocation and provider hooks | `FeatureFlagsAdmin.addZioApiHook`; `addHook`; `EvaluationOptions.empty.withHooks(...)`; the provider's own `getProviderHooks`. Java SDK hooks can be added with `FeatureFlagsAdmin.addApiHook`. |
 | Order | before: API, client, invocation, then, inside the SDK call, Java SDK API hooks, provider hooks; after, error and finally run in reverse |

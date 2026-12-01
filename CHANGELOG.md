@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Vendored upstream's new `@spec-4.3.10` gherkin scenario** into both conformance runners, ahead of the spec tag that
+  will carry it: context a `before` hook returns is visible to the `after`, `error` and `finally` hooks. The library
+  already did this; the runners gain the scenario's two steps (#1056).
 - **A provider shut down before its queued `initialize()` started is no longer initialized afterwards.** A swap that
   timed out while the SDK still held its provider's `initialize()` unstarted left that call queued. When the swap after
   it failed, or succeeded, the provider was shut down first, by the library or by the SDK, and the queued call then

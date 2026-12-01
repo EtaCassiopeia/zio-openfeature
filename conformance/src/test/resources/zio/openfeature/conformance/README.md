@@ -22,12 +22,17 @@ them. The two copies must stay byte-identical to each other.
 
 ## Ahead of the pin
 
-`hooks.feature` is taken from upstream `main` at commit `42fc47d` (spec PR #428, which adds requirement 4.4.8 and
-its `@spec-4.4.8` "Error in after hook" scenario), because no spec release carries it yet (#422). The pin line above
+`hooks.feature` is taken from upstream `main` at commit `f951ab9` (spec PR #459, which adds requirement 4.3.10 and its
+`@spec-4.3.10` "Context added by a before hook is visible to later hooks" scenario; it also carries spec PR #428's
+requirement 4.4.8 and its `@spec-4.4.8` "Error in after hook" scenario), because no spec release carries them yet
+(#422, #1056). The pin line above
 stays on the last tag. Until the next tag, `check-gherkin-drift.sh upstream` with no ref reports `hooks.feature` as
 drifted from the pin; that is expected, and CI never runs that form. Remove this section at the next tagged re-sync.
 
-The scenario's `the "after" hook returns an error` step makes the recording hook's `after` stage die. Hook stages
+The 4.3.10 scenario's `the "before" hook adds a context entry ...` step makes the recording hook's `before` return
+that entry, and its last step checks the evaluation context each named stage's hook context carried.
+
+The 4.4.8 scenario's `the "after" hook returns an error` step makes the recording hook's `after` stage die. Hook stages
 return `UIO`, so a failing hook is a defect; both runners bridge that defect into the resolution shape the gherkin
 asserts, as they already do for provider-status failures below.
 

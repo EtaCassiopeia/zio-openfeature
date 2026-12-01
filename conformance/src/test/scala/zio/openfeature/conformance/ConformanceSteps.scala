@@ -45,6 +45,9 @@ class ConformanceSteps extends ScalaDsl with EN {
   private val hookStages                       = new java.util.concurrent.ConcurrentLinkedQueue[String]()
   private var hookDetails: FlagResolution[Any] = null
   private val failingHookStages                = java.util.concurrent.ConcurrentHashMap.newKeySet[String]()
+  // What the recording hook's `before` returns, and the context each later stage's hook context carried.
+  private var hookAdds: Option[EvaluationContext] = None
+  private val hookStageContexts                   = new java.util.concurrent.ConcurrentHashMap[String, EvaluationContext]()
 
   // Context-merging state
   private var apiCtx: EvaluationContext                = EvaluationContext.empty
@@ -274,14 +277,20 @@ class ConformanceSteps extends ScalaDsl with EN {
 
   private def recordingHook: FeatureHook = new FeatureHook {
     override def before(c: HookContext, h: HookHints): UIO[Option[EvaluationContext]] =
-      ZIO.succeed(hookStages.add("before")).as(None)
+      ZIO.succeed(hookStages.add("before")).as(hookAdds)
     override def after[A](c: HookContext, d: FlagResolution[A], h: HookHints): UIO[Unit] =
-      ZIO.succeed { hookStages.add("after"); hookDetails = d.asInstanceOf[FlagResolution[Any]] } *>
+      ZIO.succeed {
+        hookStages.add("after"); hookStageContexts.put("after", c.evaluationContext)
+        hookDetails = d.asInstanceOf[FlagResolution[Any]]
+      } *>
         ZIO.when(failingHookStages.contains("after"))(ZIO.die(new HookStageFailure("after"))).unit
     override def error(c: HookContext, e: FeatureFlagError, h: HookHints): UIO[Unit] =
-      ZIO.succeed(hookStages.add("error")).unit
+      ZIO.succeed { hookStages.add("error"); hookStageContexts.put("error", c.evaluationContext) }.unit
     override def finallyAfter(c: HookContext, d: Option[FlagResolution[_]], h: HookHints): UIO[Unit] =
-      ZIO.succeed { hookStages.add("finally"); d.foreach(r => hookDetails = r.asInstanceOf[FlagResolution[Any]]) }
+      ZIO.succeed {
+        hookStages.add("finally"); hookStageContexts.put("finally", c.evaluationContext)
+        d.foreach(r => hookDetails = r.asInstanceOf[FlagResolution[Any]])
+      }
   }
 
   Given("""^a client with added hook$""") { () =>
@@ -292,6 +301,25 @@ class ConformanceSteps extends ScalaDsl with EN {
   Given("""^the "([^"]*)" hook returns an error$""") { (stage: String) =>
     check(stage == "after", s"only a failing 'after' stage is supported, got '$stage'")
     failingHookStages.add(stage)
+  }
+
+  // As above: the hook reads what to add when its `before` stage runs.
+  Given("""^the "([^"]*)" hook adds a context entry with key "([^"]*)" and value "([^"]*)"$""") {
+    (stage: String, key: String, value: String) =>
+      check(stage == "before", s"only a 'before' stage adds context, got '$stage'")
+      hookAdds = Some(hookAdds.getOrElse(EvaluationContext.empty).merge(entryCtx(key, value)))
+  }
+
+  Then("""^the "([^"]*)" hooks should be called with a context entry with key "([^"]*)" and value "([^"]*)"$""") {
+    (stagesCsv: String, key: String, value: String) =>
+      stagesCsv.split(",").map(_.trim).foreach { stage =>
+        val seen = Option(hookStageContexts.get(stage))
+        check(seen.isDefined, s"hook stage '$stage' not run")
+        check(
+          seen.flatMap(_.getString(key)).contains(value),
+          s"hook stage '$stage' context has $key=${seen.flatMap(_.get(key))}, expected '$value'"
+        )
+      }
   }
 
   Then("""^the "([^"]*)" hook should have been executed$""") { (stage: String) =>

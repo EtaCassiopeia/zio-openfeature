@@ -279,29 +279,41 @@ object ConformanceSpec extends ZIOSteps[Any, World] {
   private def recordingHook(
     stages: Ref[Chunk[String]],
     details: Ref[Option[FlagResolution[Any]]],
-    failing: Ref[Set[String]]
+    failing: Ref[Set[String]],
+    adds: Ref[Option[EvaluationContext]],
+    contexts: Ref[Map[String, EvaluationContext]]
   ): OFFeatureHook =
     new OFFeatureHook {
+      private def saw(stage: String, c: HookContext): UIO[Unit] =
+        stages.update(_ :+ stage) *> contexts.update(_ + (stage -> c.evaluationContext))
       override def before(c: HookContext, h: HookHints): UIO[Option[EvaluationContext]] =
-        stages.update(_ :+ "before").as(None)
+        stages.update(_ :+ "before") *> adds.get
       override def after[A](c: HookContext, d: FlagResolution[A], h: HookHints): UIO[Unit] =
-        stages.update(_ :+ "after") *> details.set(Some(d.asInstanceOf[FlagResolution[Any]])) *>
+        saw("after", c) *> details.set(Some(d.asInstanceOf[FlagResolution[Any]])) *>
           ZIO.whenZIO(failing.get.map(_.contains("after")))(ZIO.die(new HookStageFailure("after"))).unit
       override def error(c: HookContext, e: FeatureFlagError, h: HookHints): UIO[Unit] =
-        stages.update(_ :+ "error").unit
+        saw("error", c)
       override def finallyAfter(c: HookContext, d: Option[FlagResolution[_]], h: HookHints): UIO[Unit] =
-        stages.update(_ :+ "finally") *> details.update(prev => d.map(_.asInstanceOf[FlagResolution[Any]]).orElse(prev))
+        saw("finally", c) *> details.update(prev => d.map(_.asInstanceOf[FlagResolution[Any]]).orElse(prev))
     }
 
   Given("a client with added hook") {
     for {
       stages  <- Ref.make(Chunk.empty[String])
       details <- Ref.make(Option.empty[FlagResolution[Any]])
-      failing <- Ref.make(Set.empty[String])
-      w       <- ScenarioContext.get
-      _       <- w.flags.get.addHook(recordingHook(stages, details, failing))
+      failing  <- Ref.make(Set.empty[String])
+      adds     <- Ref.make(Option.empty[EvaluationContext])
+      contexts <- Ref.make(Map.empty[String, EvaluationContext])
+      w        <- ScenarioContext.get
+      _        <- w.flags.get.addHook(recordingHook(stages, details, failing, adds, contexts))
       _ <- ScenarioContext.update(
-        _.copy(hookStages = Some(stages), hookDetails = Some(details), failingHookStages = Some(failing))
+        _.copy(
+          hookStages = Some(stages),
+          hookDetails = Some(details),
+          failingHookStages = Some(failing),
+          hookAdds = Some(adds),
+          hookStageContexts = Some(contexts)
+        )
       )
     } yield ()
   }
@@ -312,6 +324,25 @@ object ConformanceSpec extends ZIOSteps[Any, World] {
       assertTrue(stage == "after", s"only a failing 'after' stage is supported, got '$stage'") *>
         w.failingHookStages.get.update(_ + stage)
     )
+  }
+
+  // As above: the hook reads what to add when its `before` stage runs.
+  Given("the " / string / " hook adds a context entry with key " / string / " and value " / string) {
+    (stage: String, key: String, value: String) =>
+      ScenarioContext.get.flatMap(w =>
+        assertTrue(stage == "before", s"only a 'before' stage adds context, got '$stage'") *>
+          w.hookAdds.get.update(prev => Some(prev.getOrElse(EvaluationContext.empty).merge(entryCtx(key, value))))
+      )
+  }
+
+  Then("the " / string / " hooks should be called with a context entry with key " / string / " and value " / string) {
+    (stagesCsv: String, key: String, value: String) =>
+      ScenarioContext.get.flatMap { w =>
+        w.hookStageContexts.get.get.flatMap { seen =>
+          val missing = stagesCsv.split(",").map(_.trim).toList.filterNot(s => seen.get(s).flatMap(_.getString(key)).contains(value))
+          assertTrue(missing.isEmpty, s"stages without $key=$value: $missing; contexts seen: $seen")
+        }
+      }
   }
 
   Then("the " / string / " hook should have been executed") { (stage: String) =>

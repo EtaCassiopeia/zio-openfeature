@@ -29,6 +29,8 @@ final case class World(
   hookStages: Option[Ref[Chunk[String]]] = None,
   hookDetails: Option[Ref[Option[FlagResolution[Any]]]] = None,
   failingHookStages: Option[Ref[Set[String]]] = None,
+  hookAdds: Option[Ref[Option[EvaluationContext]]] = None,
+  hookStageContexts: Option[Ref[Map[String, EvaluationContext]]] = None,
   // per-invocation hooks supplied via EvaluationOptions (spec 1.5.1)
   evalOptions: Option[EvaluationOptions] = None,
   optionHookLog: Option[Ref[Chunk[String]]] = None,

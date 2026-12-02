@@ -15,13 +15,20 @@ object OrphanedProvidersSpec extends ZIOSpecDefault {
   /** `previous` registered in `slot` and settled; then `incoming` registered there, its `initialize()` still running,
     * recorded as the registration that replaced `previous`.
     */
-  private def orphan(api: OpenFeatureAPI, orphans: OrphanedProviders, slot: String, previous: Gated, incoming: Gated) =
+  private def orphan(
+    api: OpenFeatureAPI,
+    orphans: OrphanedProviders,
+    slot: String,
+    previous: Gated,
+    incoming: Gated,
+    settled: UIO[Unit] = ZIO.unit
+  ) =
     for {
       _ <- ProviderRegistration
         .register(api, Some(slot), Bound.Managed(wrapperOf(previous)))
         .flatMap(_.settle(5.seconds))
       registration <- ProviderRegistration.register(api, Some(slot), Bound.Managed(wrapperOf(incoming)))
-      _            <- orphans.record(Bound.Managed(wrapperOf(previous)), "previous", "incoming", registration, ZIO.unit)
+      _            <- orphans.record(Bound.Managed(wrapperOf(previous)), "previous", "incoming", registration, settled)
     } yield ()
 
   private def resolvedFor(provider: Gated): LifecycleProbe.Point => Boolean = {
@@ -46,6 +53,45 @@ object OrphanedProvidersSpec extends ZIOSpecDefault {
         _       <- hold.go
         _       <- waiting.join
       } yield assertTrue(before.isEmpty)
+    },
+    test("an entry is still listed when its settled callback runs") {
+      val api      = OpenFeatureAPI.createIsolated()
+      val previous = new Gated(open = true)
+      val incoming = new Gated(failure = Some("boom"))
+      val orphans  = OrphanedProviders(api)
+      for {
+        listed <- Promise.make[Nothing, List[dev.openfeature.sdk.FeatureProvider]]
+        _      <- orphan(
+          api,
+          orphans,
+          "s",
+          previous,
+          incoming,
+          ZIO.succeed(orphans.pendingShutdowns).flatMap(listed.succeed).unit
+        )
+        _     <- ZIO.succeed(incoming.gate.countDown())
+        seen  <- listed.await
+        after <- ZIO.succeed(orphans.pendingShutdowns).repeatUntil(_.isEmpty).timeout(10.seconds)
+      } yield assertTrue(seen.exists(_ eq wrapperOf(previous)), after.isDefined)
+    },
+    test("a wait for a settle ends only once its entry has left both the record and the list") {
+      val api      = OpenFeatureAPI.createIsolated()
+      val previous = new Gated(open = true)
+      val incoming = new Gated(failure = Some("boom"))
+      val orphans  = OrphanedProviders(api)
+      for {
+        reached <- Promise.make[Nothing, Unit]
+        release <- Promise.make[Nothing, Unit]
+        _       <- orphan(api, orphans, "s", previous, incoming, reached.succeed(()) *> release.await)
+        _       <- ZIO.succeed(incoming.gate.countDown())
+        _       <- reached.await
+        waiting <- orphans.awaitSettling(wrapperOf(previous)).fork
+        _       <- suspendedOrDone(waiting)
+        before  <- waiting.poll
+        _       <- release.succeed(())
+        _       <- waiting.join
+        listed  <- ZIO.succeed(orphans.pendingShutdowns)
+      } yield assertTrue(before.isEmpty, listed.isEmpty)
     },
     test("resolveAll during a settle already under way does not settle that entry again") {
       val api      = OpenFeatureAPI.createIsolated()

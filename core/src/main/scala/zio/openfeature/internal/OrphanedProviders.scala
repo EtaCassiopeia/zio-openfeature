@@ -40,7 +40,8 @@ import zio._
 final private[openfeature] class OrphanedProviders(api: OpenFeatureAPI, probe: LifecycleProbe = LifecycleProbe.none) {
   import OrphanedProviders.Entry
 
-  // An entry leaves the list once it is settled, so a settle still in progress can be waited for.
+  // An entry leaves the list once it is settled, so a settle still in progress can be waited for. It leaves only after
+  // its `settled` has run, so the instance's record never holds an entry the list has dropped.
   private val entries = new AtomicReference[List[Entry]](Nil)
 
   /** The previous providers the entries will shut down unless the SDK does (no slot the library could see held them
@@ -52,7 +53,7 @@ final private[openfeature] class OrphanedProviders(api: OpenFeatureAPI, probe: L
   private val closing = new java.util.concurrent.CompletableFuture[AnyRef]()
 
   /** Watch `incoming`, the registration of the provider that replaced `previous` in a swap or rollback that timed out.
-    * `settled` runs once the entry has settled, before a wait for it ends.
+    * `settled` runs once the entry has settled, before the entry leaves the list and before a wait for it ends.
     */
   def record(
     previous: Bound,
@@ -145,10 +146,14 @@ final private[openfeature] class OrphanedProviders(api: OpenFeatureAPI, probe: L
                           "in a swap or rollback that timed out and has not finished initializing"
                       ) *> shutDown(entry)
                   }).ensuring(
-            ZIO.succeed(entries.updateAndGet(_.filterNot(_ eq entry))) *>
+            // `settled` drops the instance's record of the entry before the entry leaves the list: a swap that finds no
+            // settle of it to wait for then finds no record to refuse it over either. Until then a swap of the provider
+            // waits for `done`, so none starts before the drop is recorded.
+            entry.settled *>
               probe.at(
                 LifecycleProbe.Point.OrphanDropped(entry.previous.sdk, entry.watch)
-              ) *> entry.settled *> entry.done.succeed(())
+              ) *>
+              ZIO.succeed(entries.updateAndGet(_.filterNot(_ eq entry))) *> entry.done.succeed(())
           )
         )
       }

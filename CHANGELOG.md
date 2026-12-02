@@ -32,6 +32,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it failed, or succeeded, the provider was shut down first, by the library or by the SDK, and the queued call then
   initialized it with nothing left to shut it down again. A shutdown now cancels such a call, which fails without
   reaching the provider (#1055).
+- **A provider whose orphan settle has just shut it down can be installed again at once.** A swap that timed out left
+  the provider it replaced waiting on the incoming one's `initialize()`. Once that call ended and the provider was shut
+  down, a `setProvider` with it that landed in the last step of that settle was refused with "cannot be installed
+  again until ... finishes initializing", though nothing was left to wait for. The settle now drops its record before
+  it stops being waitable (#1057).
 - **A failed swap no longer leaves its provider running when a sibling's failed build on it was garbage-collected
   first.** When a swap and another client's build shared one `initialize()` that threw, the build left the shutdown to
   the swap, and the swap decided by the instances it could still see. Once the build's instance had been collected, the

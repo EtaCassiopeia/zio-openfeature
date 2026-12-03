@@ -202,19 +202,28 @@ object ConcurrentSimulationSpec extends ZIOSpecDefault {
       installs = new java.util.IdentityHashMap[Built, Integer]()
       _ <- ZIO.succeed(installs.put(built, 1))
       timesInstalled = (b: Built) => Option(installs.get(b)).fold(1)(_.intValue)
+      // The shutdowns a leaf's own stack gave it when a rollback initialized that stack again: a multi-provider whose
+      // initialize() fails shuts its members down, once per initialize(), before the library sees the failure.
+      selfShuts     = new java.util.IdentityHashMap[SimLeaf, Integer]()
+      expectedShuts = (b: Built, l: SimLeaf) => timesInstalled(b) + Option(selfShuts.get(l)).fold(0)(_.intValue)
       // The stack a swap back installs again, while its setProvider runs: its leaves stop retiring once the SDK binds it.
       incoming = new java.util.concurrent.atomic.AtomicReference[Built](null)
       // A swap back runs: its binding is not one of the plan's swaps, which `shutdownAfterSwap` counts.
       backing = new java.util.concurrent.atomic.AtomicBoolean(false)
       // The stack a swap just replaced, when a swap back follows it: checked once that swap back is done.
       leftForBack = new java.util.concurrent.atomic.AtomicReference[Built](null)
-      // Waits (bounded, live clock) until every leaf of `b` is shut down once per install; the problem if one is not.
+      // Waits (bounded, live clock) until every leaf of `b` is shut down once per install, plus what its own stack shut
+      // it down when a rollback initialized it again; the problem if one is not.
       awaitCycles = (b: Built) => {
         val check = ZIO.succeed {
-          val n   = timesInstalled(b)
-          val bad = b.leaves.values.filter(_.shutdowns.get() != n)
+          val bad = b.leaves.values.filter(l => l.shutdowns.get() != expectedShuts(b, l))
           Option.when(bad.nonEmpty)(
-            bad.map(l => s"${l.name} shutdowns=${l.shutdowns.get()} over $n installs").mkString(", ")
+            bad
+              .map(l =>
+                s"${l.name} shutdowns=${l.shutdowns.get()} over ${timesInstalled(b)} installs" +
+                  Option(selfShuts.get(l)).fold("")(k => s" and $k of its own stack's")
+              )
+              .mkString(", ")
           )
         }
         def loop(k: Int): UIO[Option[String]] =
@@ -241,7 +250,8 @@ object ConcurrentSimulationSpec extends ZIOSpecDefault {
       // multi-provider whose initialize() fails shuts its members down itself, before anything the library does.
       settledShuts <- Ref.make(List.empty[(Built, Map[Int, Int])])
       // Stacks a failed swap rolled back onto while their own initialize() had failed: such a rollback registers the
-      // stack again, and a registration that initializes it again (a wrapper may not) fails again and is shut down.
+      // stack again, and a registration that initializes it again (a wrapper may not) fails again. A multi-provider
+      // that fails again shuts its members down again, once per initialize() (counted in `selfShuts`).
       failedRollbacks <- Ref.make(List.empty[Built])
       // Times a swap's wait for initialize() out when the run fires it, never by itself: the instance keeps the default
       // init timeout, so no healthy swap races a short one.
@@ -383,10 +393,12 @@ object ConcurrentSimulationSpec extends ZIOSpecDefault {
               // back to, since initializing it again would run a second initialize() while the first is running.
               prevInitializing <- pending.get.map(_.exists(_.stack eq cur))
               rb0              <- rollbackBinds.get
-              _                <- perturber.note(s"swap to ${Spec.show(ns)} starts")
-              t0               <- ZIO.succeed(perturber.tick())
-              _                <- inFlight.set(true)
-              sw               <- ad.setProvider(nb.provider).sandbox.either.fork
+              // What a rollback onto `cur` initializes and shuts down of it, measured against these counts.
+              curCounts = cur.leaves.toList.map { case (id, l) => (id, l, l.inits.get(), l.shutdowns.get()) }
+              _  <- perturber.note(s"swap to ${Spec.show(ns)} starts")
+              t0 <- ZIO.succeed(perturber.tick())
+              _  <- inFlight.set(true)
+              sw <- ad.setProvider(nb.provider).sandbox.either.fork
               // A stalling stack's initialize() never returns by itself: once the swap's wait for it is armed, time that
               // wait out. A swap refused or failed before it arms one is left to end by itself.
               _ <- ZIO.when(stalls)(
@@ -458,6 +470,30 @@ object ConcurrentSimulationSpec extends ZIOSpecDefault {
                     _ <- ZIO.when(ontoFailed)(
                       failedRollbacks.update(cur :: _) *> ZIO.succeed(Stats.hit("crun.swap.rolledBackOntoFailed"))
                     )
+                    // The rollback waited for the restored registration's initialize(), and a multi-provider's own
+                    // shutdown runs inside it, so these counts are final. Each new initialize() may end in one shutdown
+                    // of a multi-provider's members; nothing else of the stack is shut down by a rollback.
+                    members  = Spec.multiMembers(cur.spec)
+                    selfShut = curCounts.map { case (id, l, i0, s0) =>
+                      (l, members(id), l.inits.get() - i0, l.shutdowns.get() - s0)
+                    }
+                    // Read after the counts: a shutdown that started meanwhile shut the stack down itself.
+                    saRb <- shutAt.get
+                    _    <- ZIO.when(ontoFailed && saRb.isEmpty)(ZIO.foreachDiscard(selfShut) {
+                      case (l, member, again, shut) =>
+                        if (shut > (if (member) again else 0))
+                          report(
+                            s"${l.name} was shut down $shut times by a rollback that initialized it $again times" +
+                              (if (member) "" else ", outside any multi-provider")
+                          )
+                        else
+                          ZIO.when(shut > 0)(
+                            ZIO.succeed {
+                              selfShuts.put(l, Option(selfShuts.get(l)).fold(0)(_.intValue) + shut)
+                              Stats.hit("crun.swap.rollbackSelfShut")
+                            }
+                          )
+                    })
                     _ <- ZIO.succeed(stalling(nb).foreach(_.initGate.release(abandon = false)))
                     _ <- Stats.generated("crun.swap.rolledBack")
                     // A rollback onto a stack whose initialize() failed may fail to restore it: the SDK slot then
@@ -577,9 +613,11 @@ object ConcurrentSimulationSpec extends ZIOSpecDefault {
                     // check of an early shutdown compares against.
                     _ <- settledShuts.update((b, counts.map { case (id, (_, n, _)) => id -> n }) :: _)
                     // Its last registration was shut down before this one started, once per install so far (a rollback onto it
-                    // registers it again without a new cycle), and this install initialized each leaf once more.
-                    _ <- ZIO.foreachDiscard(counts.values.toList) { case (name, shuts, inits) =>
-                      ZIO.when(later.isEmpty && (shuts != n0 || inits != inits0(name) + 1))(
+                    // registers it again without a new cycle) plus its own stack's, and this install initialized each leaf
+                    // once more.
+                    _ <- ZIO.foreachDiscard(counts.toList) { case (id, (name, shuts, inits)) =>
+                      val before = expectedShuts(b, b.leaves(id)) - 1
+                      ZIO.when(later.isEmpty && (shuts != before || inits != inits0(name) + 1))(
                         report(
                           s"$name, installed again: shut down $shuts times over ${n0 + 1} installs, " +
                             s"initialized ${inits - inits0(name)} times by this one"
@@ -776,11 +814,12 @@ object ConcurrentSimulationSpec extends ZIOSpecDefault {
         (last :: olds).foldLeft(List.empty[Built])((acc, b) => if (acc.exists(_ eq b)) acc else acc :+ b)
       ) { b =>
         // Once per install. A stack rolled back onto after its initialize() failed is registered again without a new
-        // cycle, so it too is shut down once per install, whether that rollback restored it or not.
+        // cycle, so it too is shut down once per install, whether that rollback restored it or not; a multi-provider
+        // that failed again also shut its members down itself, once per initialize() (`selfShuts`).
         val reregistered = again.exists(_ eq b)
         val n            = (l: SimLeaf) => l.shutdowns.get()
         ZIO.foreachDiscard(b.leaves.values)(l =>
-          ZIO.when(n(l) != timesInstalled(b))(
+          ZIO.when(n(l) != expectedShuts(b, l))(
             report(
               s"${l.name} shut down ${l.shutdowns.get()} times, initialized ${l.inits.get()} times" +
                 (if (reregistered) " (rolled back onto after its initialize() failed)" else "")

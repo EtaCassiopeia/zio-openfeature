@@ -55,7 +55,7 @@ MUTANTS = [
     ("a build binds a provider still initializing that no slot holds", REGISTRY,
      {"OneInitializeAtATime", "SharedShutDownOnce"},
      os.path.join(MAIN, "internal", "ProviderRegistration.scala"),
-     "      wrapper.initsInFlightAnywhere > 0 && !ProviderStateAccess.boundIn(api, null, wrapper) &&\n",
+     "      wrapper.initUnfinished && !ProviderStateAccess.boundIn(api, null, wrapper) &&\n",
      "      false && !ProviderStateAccess.boundIn(api, null, wrapper) &&\n", "corpus"),
 ]
 

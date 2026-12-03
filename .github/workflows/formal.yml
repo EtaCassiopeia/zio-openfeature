@@ -413,14 +413,26 @@ jobs:
           for topology in registry shared; do
             python3 generate.py ../../tla2tools.jar ../../CommunityModules-deps.jar "${GITHUB_WORKSPACE}/registry-behaviours/${topology}" --topology "${topology}" --num "${NUM}" --depth 30 --seed "${SEED}"
           done
-      - name: Replay the registry's behaviours through the real code
+      # One step per topology, each in its own JVM and under the test's own 30-minute timeout. Measured 2026-12-03:
+      # about 223 ms a behaviour for registry and 168 ms for shared, plus about 135 s for the replay's own checks. So a
+      # pull request's 2000 per topology replay in about 8 and 6 minutes, and the nightly 5000 (of 20000) in about 19
+      # and 14. Each step logs "registry replay timing" with its rate.
+      - name: Replay the registry topology's behaviours through the real code
         env:
-          # The generated behaviours of each topology, then the targeted ones (formal/registry/mbt-regressions).
-          ZOF_REGISTRY_BEHAVIOURS: ${{ github.workspace }}/registry-behaviours/registry,${{ github.workspace }}/registry-behaviours/shared,${{ github.workspace }}/formal/registry/mbt-regressions/registry,${{ github.workspace }}/formal/registry/mbt-regressions/shared
+          # The generated behaviours, then the targeted ones (formal/registry/mbt-regressions).
+          ZOF_REGISTRY_BEHAVIOURS: ${{ github.workspace }}/registry-behaviours/registry,${{ github.workspace }}/formal/registry/mbt-regressions/registry
           ZOF_REGISTRY_BEHAVIOURS_REQUIRED: '1'
-          # About 8 behaviours a second: 2000 per topology replay in about nine minutes; nightly, 5000 of the 20000.
           ZOF_REGISTRY_BEHAVIOURS_MAX: ${{ github.event_name == 'schedule' && '5000' || '2000' }}
         run: sbt "core/testOnly zio.openfeature.RegistryReplaySpec"
+      # Also after a mismatch above, so one topology's failure does not hide the other's result. The replay's own checks
+      # ran in the step above: only the generated behaviours here.
+      - name: Replay the shared topology's behaviours through the real code
+        if: success() || failure()
+        env:
+          ZOF_REGISTRY_BEHAVIOURS: ${{ github.workspace }}/registry-behaviours/shared,${{ github.workspace }}/formal/registry/mbt-regressions/shared
+          ZOF_REGISTRY_BEHAVIOURS_REQUIRED: '1'
+          ZOF_REGISTRY_BEHAVIOURS_MAX: ${{ github.event_name == 'schedule' && '5000' || '2000' }}
+        run: sbt "core/testOnly zio.openfeature.RegistryReplaySpec -- -t \"replay through the registry\""
       # Each leak fix undone in core: a recompile and a replay of the PR-sized set each, so on main and by hand only.
       - name: Check each code mutant of the registry turns the replay red
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'

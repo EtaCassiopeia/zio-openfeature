@@ -44,6 +44,18 @@ object Spec {
     case Multi(_, cs) => cs.flatMap(leaves)
   }
 
+  /** The ids of the leaves under a multi-provider: the only leaves a stack shuts down itself, which a multi-provider
+    * does to its members each time its `initialize()` fails.
+    */
+  def multiMembers(spec: Spec): Set[Int] = spec match {
+    case _: Leaf      => Set.empty
+    case Cache(_, in) => multiMembers(in)
+    case b: Breaker   => multiMembers(b.inner)
+    case Deferred(in) => multiMembers(in)
+    case Widen(in)    => multiMembers(in)
+    case m: Multi     => leaves(m).map(_.id).toSet
+  }
+
   def caches(spec: Spec): List[Int] = spec match {
     case _: Leaf       => Nil
     case Cache(id, in) => id :: caches(in)

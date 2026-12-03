@@ -180,10 +180,12 @@ object QueuedInitSpec extends ZIOSpecDefault {
       val wrapper = ManagedProvider(p, door.probe)
       ZIO.scoped {
         for {
-          dl      <- ZIO.succeed(new ScriptedInitDeadline)
-          ff      <- owner(api, dl)
-          swap    <- ff.setProvider(p).either.fork
-          _       <- door.awaitReached
+          dl   <- ZIO.succeed(new ScriptedInitDeadline)
+          ff   <- owner(api, dl)
+          swap <- ff.setProvider(p).either.fork
+          _    <- door.awaitReached
+          // The SDK's executor can reach the door before the binding thread marks the call it handed over.
+          _       <- ZIO.succeed(wrapper.initQueued).repeatUntil(identity).timeout(10.seconds)
           queued  <- ZIO.succeed((wrapper.initQueued, wrapper.initUnfinished, wrapper.initsInFlightAnywhere))
           _       <- door.open
           swapped <- swap.join

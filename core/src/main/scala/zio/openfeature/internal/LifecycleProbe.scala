@@ -93,8 +93,9 @@ private[openfeature] object LifecycleProbe {
       */
     final case class OrphanResolved(previous: OFFeatureProvider, watch: OFFeatureProvider) extends Point
 
-    /** A pending previous provider has left the list, after it was shut down or released to the SDK: the settle that
-      * began at [[OrphanResolved]] is over. Carries the same `previous` and `watch`.
+    /** A pending previous provider has left the instance's record of it, after it was shut down or released to the SDK,
+      * and leaves the list next: the settle that began at [[OrphanResolved]] is over. A swap that installs the provider
+      * again waits until it has left the list. Carries the same `previous` and `watch`.
       */
     final case class OrphanDropped(previous: OFFeatureProvider, watch: OFFeatureProvider) extends Point
 

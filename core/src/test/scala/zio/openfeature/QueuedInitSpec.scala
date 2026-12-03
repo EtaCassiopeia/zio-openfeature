@@ -35,7 +35,12 @@ object QueuedInitSpec extends ZIOSpecDefault {
 
   private def open(name: String): Gated = { val g = new Gated(name, fails = false); g.gate.countDown(); g }
 
-  private def owner(api: OpenFeatureAPI, dl: ScriptedInitDeadline, o: Gated = open("o")) =
+  private def owner(
+    api: OpenFeatureAPI,
+    dl: ScriptedInitDeadline,
+    o: Gated = open("o"),
+    probe: LifecycleProbe = LifecycleProbe.none
+  ) =
     FeatureFlagsFactories.build(
       o,
       domain = Some("d1"),
@@ -45,6 +50,7 @@ object QueuedInitSpec extends ZIOSpecDefault {
       addShutdownFinalizer = true,
       apiOverride = Some(api),
       initTimeout = 60.seconds,
+      probe = probe,
       initDeadline = dl
     )
 
@@ -90,6 +96,52 @@ object QueuedInitSpec extends ZIOSpecDefault {
           settled.isDefined,
           oShut.contains(1),
           seen == ((0, 0L, 1))
+        )
+      }
+    },
+    test("a provider held at the end of its orphan settle can be installed again") {
+      val api     = OpenFeatureAPI.createIsolated()
+      val o       = open("o")
+      val p       = open("p")
+      val q       = new Gated("q", fails = true); q.gate.countDown()
+      val door    = new Door
+      val wrapper = ManagedProvider(p, door.probe)
+      ZIO.scoped {
+        for {
+          reached <- Promise.make[Nothing, Unit]
+          release <- Promise.make[Nothing, Unit]
+          // Holds the settle of p's entry once it has shut p down and dropped its record, before the entry leaves the list.
+          hold = new LifecycleProbe {
+            def at(point: LifecycleProbe.Point): UIO[Unit] = point match {
+              case LifecycleProbe.Point.OrphanDropped(previous, _) if previous eq wrapper =>
+                reached.succeed(()) *> release.await
+              case _ => ZIO.unit
+            }
+          }
+          dl <- ZIO.succeed(new ScriptedInitDeadline)
+          ff <- owner(api, dl, o, hold)
+          // Added after the owner, so it runs before the owner's close, which waits for the held settle.
+          _       <- ZIO.addFinalizer(release.succeed(()))
+          timed   <- timedOutUnstarted(ff, p, door, dl)
+          failed  <- ff.setProvider(q).either
+          held    <- reached.await.timeout(10.seconds)
+          shut    <- ZIO.succeed(p.shutdowns.get())
+          _       <- door.open
+          settled <- ZIO.succeed(wrapper.initUnfinished).repeatUntil(!_).timeout(10.seconds)
+          // The swap waits for the held settle rather than refusing over its entry.
+          again   <- ff.setProvider(p).either.fork
+          _       <- SharedApiFixtures.suspendedOrDone(again)
+          pending <- again.poll
+          _       <- release.succeed(())
+          ended   <- again.join.timeout(10.seconds)
+        } yield assertTrue(
+          held.isDefined,
+          pending.isEmpty,
+          timed.isLeft,
+          failed.isLeft,
+          shut == 1,
+          settled.isDefined,
+          ended.exists(_.isRight)
         )
       }
     },

@@ -48,7 +48,7 @@ The mapping (formal/lifecycle/README.md, "Trace validation"):
     too (a failed swap settles an
     earlier one's entry)             -> OrphanResolved, naming the entry's provider and the one it watches. The claim
                                         (the OrphanResolved point) comes before the settle's wait for the SDK's shutdown
-                                        and is no step: the entry leaves the list at OrphanDropped.
+                                        and is no step: the entry leaves the record at OrphanDropped.
                                         An entry claimed and its provider shut down before a teardown starts is resolved
                                         there, before the teardown's step, when its drop comes after the teardown began.
   InitOutcome                        -> InitOutcome, naming the provider, `ok` whether its initialize() returned. A

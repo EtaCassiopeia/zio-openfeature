@@ -408,7 +408,7 @@ state the model reads before `SdkBind`, so this is the symmetry reduction withou
 the providers and set the pace on a long trace.
 
 `OrphanResolved` is recorded at the claim, before the settle's wait for the SDK's shutdown, so the entry's step is taken
-from `OrphanDropped`, when it leaves the list; the claim is no action. The other points belong to one of those steps, except `SwapSkipped`, a `setProvider` of the bound provider, which is no
+from `OrphanDropped`, when it leaves the record (and next the list, which a swap of its provider waits for); the claim is no action. The other points belong to one of those steps, except `SwapSkipped`, a `setProvider` of the bound provider, which is no
 action, and `AwaitSdkShutDown`, the wait `SwapStart`'s guard stands for. A run that reaches `Watchdog`, or records an
 orphan after a rollback (a rollback that timed out), both of which the model leaves out, is skipped. The SDK's
 other steps are free.

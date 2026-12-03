@@ -60,13 +60,15 @@ object RefusedRollbackSpec extends ZIOSpecDefault {
     for {
       swap <- instance.setProvider(failing).exit.fork
       _    <- hold.reached.await
+      wrapper = ManagedProvider.existing(previous).get
+      ended   = wrapper.initsEnded
       // The wrapper is still attached to the registration the swap replaced: bound the way the library binds it,
       // resetting that attachment. Its initialize() is left to the SDK's executor. Released whatever happens, so a
       // failing step does not leave the swap, and its lock, held.
       _ <- ZIO
-        .attemptBlocking(
-          ProviderStateAccess.bindReclaiming(api, elsewhere, ManagedProvider.existing(previous).get, () => ())
-        )
+        .attemptBlocking(ProviderStateAccess.bindReclaiming(api, elsewhere, wrapper, () => ()))
+        // The rollback runs once that binding's initialize() has ended, so what it records of the wrapper is settled.
+        .zipLeft(ZIO.succeed(wrapper.initsEnded).repeatUntil(_ > ended).timeout(10.seconds))
         .ensuring(hold.go)
       exit <- swap.join
     } yield exit

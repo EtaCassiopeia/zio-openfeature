@@ -386,8 +386,10 @@ ZOF_REGISTRY_BEHAVIOURS=behaviours/registry,behaviours/shared sbt "core/testOnly
 A behaviour's topology is the nearest path segment naming it (`registry` or `shared`). Without behaviours the
 generated suite is ignored, unless `ZOF_REGISTRY_BEHAVIOURS_REQUIRED` is set, as CI does. `ZOF_REGISTRY_MISMATCHES=<file>`
 writes every mismatch, where the failure shows ten. `ZOF_REGISTRY_BEHAVIOURS_MAX` replays at most that many per
-location. The replay runs about 8 behaviours a second, so CI replays all 2000 per topology on a pull request (about nine
-minutes), and 5000 of the nightly 20000. The replay's own checks run on every build: a behaviour per
+location. The replay takes about 223 ms a `registry` behaviour and 168 ms a `shared` one (measured 2026-12-03), and logs
+its rate (`registry replay timing`). CI replays each topology in a step of its own, under the test's own 30-minute
+timeout: all 2000 per topology on a pull request (about 8 and 6 minutes), and 5000 of the nightly 20000 (about 19 and
+14). The replay's own checks run on every build: a behaviour per
 topology (`core/src/test/resources/registry-replay`) replays clean, an unknown action fails, and a planted bug per
 compared field makes a behaviour fail.
 

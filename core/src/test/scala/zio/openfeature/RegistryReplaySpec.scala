@@ -839,18 +839,25 @@ object RegistryReplaySpec extends ZIOSpecDefault {
                 .flatMap(path => ModelBehaviours.files(path).take(perLocation))
             )
             .orDie
-          runs <- ZIO.foreach(files) { f =>
+          started <- Clock.nanoTime
+          runs    <- ZIO.foreach(files) { f =>
             (for {
               t <- ZIO.fromEither(topologyOf(f))
               b <- ZIO.fromEither(load(f))
             } yield (b, t)).orDieWith(new IllegalStateException(_)).flatMap { case (b, t) => replay(b, t) }
           }
+          elapsed <- Clock.nanoTime.map(_ - started)
           found = runs.flatten
           // Every mismatch, one per line, for a run that wants them all: the failure message shows ten.
           _ <- ZIO.foreachDiscard(sys.env.get("ZOF_REGISTRY_MISMATCHES").filter(_.nonEmpty))(out =>
             ZIO.attemptBlocking(java.nio.file.Files.write(Paths.get(out), found.map(_.toString).asJava)).orDie
           )
           _ <- ZIO.logWarning(s"registry replay: ${files.size} behaviours, ${found.size} mismatches ${byField(found)}")
+          // A line of its own: codemutants.py parses the one above. Shows a slowing replay before the test's timeout does.
+          _ <- ZIO.logWarning(
+            f"registry replay timing: ${files.size} behaviours in ${elapsed / 1e9}%.1f s " +
+              s"(${elapsed / 1000000L / math.max(files.size, 1)} ms each)"
+          )
           // The checked-in targets on their own too: codemutants.py requires each mutant caught by both.
           targeted = found.filter(_.behaviour.contains("mbt-regressions"))
           _ <- ZIO.logWarning(s"registry replay targeted: ${targeted.size} mismatches ${byField(targeted)}")

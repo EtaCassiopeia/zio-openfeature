@@ -10,7 +10,13 @@ import dev.openfeature.sdk.{
 }
 import dev.openfeature.sdk.exceptions.GeneralError
 import zio._
-import zio.openfeature.internal.{FeatureFlagsFactories, ManagedProvider, ProviderEvaluations, ProviderRegistration}
+import zio.openfeature.internal.{
+  ApiInstances,
+  FeatureFlagsFactories,
+  ManagedProvider,
+  ProviderEvaluations,
+  ProviderRegistration
+}
 import zio.openfeature.testkit.ScriptedInitDeadline
 import zio.test._
 
@@ -94,6 +100,9 @@ object EvictedInitBuildSpec extends ZIOSpecDefault {
       .timeout(30.seconds)
       .flatMap(r => ZIO.fail(new RuntimeException(s"$what did not happen $state")).unless(r.isDefined).unit)
 
+  private def queuesShutdown(api: OpenFeatureAPI, p: FeatureProvider, wrapper: Option[ManagedProvider]): Boolean =
+    ApiInstances.shutdownQueued(api, p) || wrapper.exists(ApiInstances.shutdownQueued(api, _))
+
   /** The owner swaps to `p`, which times out with its call still running, then to a provider that fails: the slot ends
     * on the failed one, and no slot of the API holds `p`. Each swap's deadline fires only once `p`'s call has entered:
     * one fired while the SDK's task is still queued leaves `p` reading as not initializing, and the failed swap then
@@ -109,11 +118,14 @@ object EvictedInitBuildSpec extends ZIOSpecDefault {
       timed <- swap.join
       q     <- owner.setProvider(failing("q")).either
       wrapper = ManagedProvider.existing(p)
-      // The owner shuts p down as the provider the failed swap replaced; that releases the wrapper's attachment.
+      // The owner shuts p down as the provider the failed swap replaced; that releases the wrapper's attachment. Its
+      // record of p goes only after that shutdown: until then a build of p is refused over the queued shutdown, before
+      // the check for the call still running that these tests are about.
       _ <- eventually(
-        "p's shutdown releasing its attachment",
-        s"(shutdowns=${p.shutdowns.get()} attached=${wrapper.map(attached)} inits=${p.inits.get()})"
-      )(p.shutdowns.get() >= 1 && !wrapper.exists(attached))
+        "p's shutdown releasing its attachment and the owner's record of it",
+        s"(shutdowns=${p.shutdowns.get()} attached=${wrapper.map(attached)} queued=${queuesShutdown(api, p, wrapper)} " +
+          s"inits=${p.inits.get()})"
+      )(p.shutdowns.get() >= 1 && !wrapper.exists(attached) && !queuesShutdown(api, p, wrapper))
       _ <- ZIO.logWarning(
         s"evicted: timed=${timed.isLeft} q=${q.isLeft} inFlight=${wrapper.map(_.initsInFlightAnywhere)} " +
           s"attached=${wrapper.map(attached)} d1=${api.getProvider("d1")} inits=${p.inits.get()}"

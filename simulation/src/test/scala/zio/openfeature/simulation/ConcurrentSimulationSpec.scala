@@ -859,13 +859,8 @@ object ConcurrentSimulationSpec extends ZIOSpecDefault {
         .map(failures => assertTrue(failures.isEmpty) ?? failures.mkString("\n"))
     },
     test("evaluations, hooks, swaps and shutdowns keep their invariants under concurrency") {
-      check(genPlan) { plan =>
-        run(plan).either.flatMap { r =>
-          val json = PlanCodec.write(plan)
-          ZIO.when(r.isLeft)(Corpus.record(name, json)).as(assertTrue(r == Right(())) ?? s"corpus entry ($name): $json")
-        }
-      }
-    } @@ PropertyBudget(40) @@ TestAspect.after(Console.printLine(Stats.render).orDie),
+      check(genPlan)(plan => Corpus.checked(name, plan)(run(plan)))
+    } @@ PropertyBudget(40) @@ TestAspect.shrinks(100) @@ TestAspect.after(Console.printLine(Stats.render).orDie),
     // Last, after the generated cases: deterministic under the PR seed; retune the weights if an upgrade moves it.
     test("the generated cases reach every lifecycle fault") {
       val counts = faultKeys.map(k => k -> Stats.get(k))

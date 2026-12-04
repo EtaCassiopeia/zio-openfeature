@@ -190,7 +190,9 @@ ZOF_PBT_SCALE=10 ZOF_PBT_SEED=<seed> sbt simulation/test
 
 A seed does not survive a zio-test upgrade, so a failure is also kept as its plan. The failing test prints a
 `corpus entry (...)` line holding the shrunk plan as one line of JSON, and CI uploads it as the `simulation-failures`
-artifact (`<SpecName>.json`). Save that line as
+artifact: `<SpecName>.json` with why it failed in `<SpecName>.txt`, plus `<SpecName>-first.json` and `.txt`, the first
+plan that failed, logged as soon as it fails. Shrinking is capped at 100 plans in the concurrent specs, and the first
+plan and its reason are kept even if a timeout cuts shrinking short. Save the plan as
 `simulation/src/test/resources/regressions/<sequential|concurrent|shared|registry>/<yyyy-mm-dd>-<what>.json`. Each spec replays its
 directory before their generated cases, on every pull request, and the replay fails if the directory is empty. An entry
 holds no zio-test seed, so it survives zio-test upgrades; a concurrent entry carries its `scheduleSeed`. A concurrent plan is not replayed exactly (the SDK's threads run

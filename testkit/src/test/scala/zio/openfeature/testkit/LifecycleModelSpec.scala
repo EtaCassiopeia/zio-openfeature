@@ -1165,7 +1165,44 @@ object LifecycleModelSpec extends ZIOSpecDefault {
           found    <- awaitNoLeaks(baseline, 300.millis)
           _        <- leaked.interrupt
           after    <- awaitNoLeaks(baseline, 2.seconds)
-        } yield assertTrue(found.exists(_.startsWith("leaked fiber")), after.isEmpty)
+        } yield {
+          val mine = found.filter(_.startsWith(s"leaked fiber ${leaked.id.threadName} "))
+          assertTrue(
+            mine.size == 1,
+            mine.head.matches(
+              "leaked fiber zio-fiber-\\d+ forked at [^,]*LifecycleModelSpec\\.scala:\\d+\\), now at .*"
+            ),
+            !mine.head.contains("\n"),
+            after.isEmpty
+          )
+        }
+      },
+      test("the leak check names a leaked thread and the code it is running") {
+        val latch = new java.util.concurrent.CountDownLatch(1)
+        for {
+          baseline <- snapshot
+          thread   <- ZIO.succeed {
+            val t = new Thread(() => latch.await(), "deliberate-leak")
+            // A thread inherits daemon status from the ZIO worker that creates it.
+            t.setDaemon(false)
+            t.start()
+            t
+          }
+          found <- awaitNoLeaks(baseline, 300.millis).ensuring(ZIO.succeed(latch.countDown()))
+          _     <- ZIO.attemptBlocking(thread.join(5000)).orDie
+          after <- awaitNoLeaks(baseline, 2.seconds)
+        } yield {
+          val prefix = "leaked non-daemon thread 'deliberate-leak' at "
+          val mine   = found.filter(_.startsWith(prefix))
+          // The first frame shown is the spec's own, not the JDK's latch wait it is parked in.
+          val first = mine.headOption.map(_.stripPrefix(prefix).takeWhile(_ != ' '))
+          assertTrue(
+            mine.size == 1,
+            first.exists(_.contains("LifecycleModelSpec")),
+            !mine.head.contains("\n"),
+            after.isEmpty
+          )
+        }
       }
     )
   ) @@ TestAspect.sequential @@ TestAspect.withLiveClock

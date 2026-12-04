@@ -511,13 +511,8 @@ object RegistrySimulationSpec extends ZIOSpecDefault {
         .map(failures => assertTrue(failures.isEmpty) ?? failures.mkString("\n"))
     },
     test("one registry's clients, builds and retries keep their answers and the registry invariants under concurrency") {
-      check(genPlan) { plan =>
-        run(plan).either.flatMap { r =>
-          val json = PlanCodec.write(plan)
-          ZIO.when(r.isLeft)(Corpus.record(name, json)).as(assertTrue(r == Right(())) ?? s"corpus entry ($name): $json")
-        }
-      }
-    } @@ PropertyBudget(40) @@ TestAspect.after(Console.printLine(Stats.render).orDie),
+      check(genPlan)(plan => Corpus.checked(name, plan)(run(plan)))
+    } @@ PropertyBudget(40) @@ TestAspect.shrinks(100) @@ TestAspect.after(Console.printLine(Stats.render).orDie),
     // Last, after the generated cases: deterministic under the PR seed; retune the weights if an upgrade moves it.
     test("the generated cases reach failed builds, both retries, concurrent getClient calls and swaps") {
       val counts = reachKeys.map(k => k -> Stats.get(k))

@@ -38,7 +38,8 @@ Each fault has a coverage counter (`fault.stall.*`, `init.*`, `swap.rolledBack`,
 `crun.swap.rolledBack`, `crun.shutdown.throws`), counted for generated cases only (under `replay.` while the corpus
 replays). The last test of each spec fails if one of them stays at 0.
 
-A failing run prints its shrunk plan as a `corpus entry (...)` line and writes it to `target/simulation-failures/`.
+A failing run prints its shrunk plan as a `corpus entry (...)` line and writes it to `target/simulation-failures/`,
+with why it failed and the first plan that failed (see the README under `regressions/`).
 Saved under `src/test/resources/regressions/`, it is replayed before the generated cases on every run; see the README
 there.
 

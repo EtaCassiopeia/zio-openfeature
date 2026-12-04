@@ -15,9 +15,12 @@ An entry holds no zio-test seed or state, so it replays the same plan after any 
 
 ## From a failure to an entry
 
-1. A failing run prints `corpus entry (<SpecName>): {...}` under the shrunk failure. CI also uploads the same plan as
-   the `simulation-failures` artifact (`<SpecName>.json`); a local run writes it to
-   `simulation/target/simulation-failures/`.
+1. A failing run prints `corpus entry (<SpecName>): {...}` under the shrunk failure. CI also uploads the
+   `simulation-failures` artifact; a local run writes the same files to `simulation/target/simulation-failures/`:
+   - `<SpecName>.json` and `<SpecName>.txt`: the smallest failing plan found and why it failed;
+   - `<SpecName>-first.json` and `<SpecName>-first.txt`: the first plan that failed, also logged as a warning as soon
+     as it fails. A timeout during shrinking (capped at 100 plans in the concurrent specs) loses the test's own report,
+     but not these.
 2. Save that one line as `<sequential|concurrent|shared|registry>/<yyyy-mm-dd>-<what>.json`, named for the behaviour it pins.
 3. Fix the bug. The entry fails before the fix and passes after it.
 

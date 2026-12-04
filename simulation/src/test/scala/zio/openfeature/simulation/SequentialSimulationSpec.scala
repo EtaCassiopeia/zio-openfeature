@@ -59,12 +59,7 @@ object SequentialSimulationSpec extends ZIOSpecDefault {
       }
     },
     test("every answer, hook stage and shutdown matches the model") {
-      check(genRun) { plan =>
-        Runner.run(plan.spec, plan.cmds).either.flatMap { r =>
-          val json = PlanCodec.write(plan)
-          ZIO.when(r.isLeft)(Corpus.record(name, json)).as(assertTrue(r == Right(())) ?? s"corpus entry ($name): $json")
-        }
-      }
+      check(genRun)(plan => Corpus.checked(name, plan)(Runner.run(plan.spec, plan.cmds)))
     } @@ PropertyBudget(200) @@ printSeed @@ TestAspect.before(ZIO.succeed(Stats.declare(faultKeys))) @@
       TestAspect.after(Console.printLine(Stats.render).orDie),
     // Last, after the generated cases: the PR seed is fixed, so this is deterministic. A zio-test upgrade that moves it

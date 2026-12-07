@@ -23,30 +23,47 @@ import zio.test._
   * What is checked is what the test registered on any fiber it started, joined or not (see
   * `zio.openfeature.internal.Quiescence`): an instance built in a layer built outside the test's fiber is not seen.
   * Resources held by the test's own `Scope` are still open when the checks run, so a test closes what it builds in a
-  * `ZIO.scoped` of its own. The aspect makes the spec sequential, since the leak baseline is the whole JVM's.
+  * `ZIO.scoped` of its own. The leak baseline is the whole JVM's, so checked tests must not overlap: the aspect makes
+  * the spec or suite it is applied to sequential, and a checked test that starts while another is running fails. On a
+  * single test `sequential` orders nothing, so a spec that checks single tests must be sequential itself. Apply
+  * `TestAspect.timeout` before the aspect, so the aspect wraps it: a timeout outside it returns before the test has
+  * stopped, and the next checked test would find this one still running.
   */
 object Quiescence {
 
   /** How long the end state may take to settle once the test has returned: shutdowns run on the SDK's executor. */
   val Within: Duration = 5.seconds
 
-  private val checks: TestAspectPoly = new TestAspect.PerTest.Poly {
+  private[openfeature] val checks: TestAspect.PerTest.Poly = new TestAspect.PerTest.Poly {
     def perTest[R, E](
       test: ZIO[R, TestFailure[E], TestSuccess]
     )(implicit trace: Trace): ZIO[R, TestFailure[E], TestSuccess] =
-      LeakCheck.snapshot.flatMap { baseline =>
-        Registry.collecting(test) { (success, observed) =>
-          for {
-            found <- settle(distinct(observed))
-            leaks <- Live.live(LeakCheck.awaitNoLeaks(baseline, Within))
-            problems = found ++ leaks
-            result <-
-              if (problems.isEmpty) ZIO.succeed(success)
-              else ZIO.fail(TestFailure.Assertion(assertTrue(problems.isEmpty) ?? problems.mkString("; ")))
-          } yield result
-        }
+      ZIO.acquireReleaseWith(ZIO.succeed(inFlight.getAndIncrement()))(_ => ZIO.succeed(inFlight.decrementAndGet())) {
+        alreadyRunning =>
+          if (alreadyRunning > 0) ZIO.fail(TestFailure.Assertion(assertTrue(alreadyRunning == 0) ?? Overlap))
+          else
+            LeakCheck.snapshot.flatMap { baseline =>
+              Registry.collecting(test) { (success, observed) =>
+                for {
+                  found <- settle(distinct(observed))
+                  leaks <- Live.live(LeakCheck.awaitNoLeaks(baseline, Within))
+                  problems = found ++ leaks
+                  result <-
+                    if (problems.isEmpty) ZIO.succeed(success)
+                    else ZIO.fail(TestFailure.Assertion(assertTrue(problems.isEmpty) ?? problems.mkString("; ")))
+                } yield result
+              }
+            }
       }
   }
+
+  // Checked tests running now. The leak baseline is the whole JVM's, so a checked test that overlaps another would
+  // count the other's fibers as its own leaks.
+  private val inFlight = new java.util.concurrent.atomic.AtomicInteger(0)
+
+  private val Overlap =
+    "another test checked by Quiescence.aspect is running at the same time: apply the aspect to a whole spec or " +
+      "suite, which it makes sequential, not to a single test; the leak check counts every fiber in the JVM"
 
   // After `checks`, which it composes: an object's vals initialize in order.
   val aspect: TestAspectPoly = TestAspect.sequential >>> checks

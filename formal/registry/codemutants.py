@@ -41,6 +41,11 @@ MUTANTS = [
      "goes ahead under the SDK's queued shutdown", os.path.join(MAIN, "FeatureFlagsLive.scala"), {"step", "total"},
      "case None if !ApiInstances.claimSwapOff(api, this, domain, off) =>",
      "case None if false =>"),
+    ("a retry with another provider is not refused for a provider a swap in flight is moving off: the SDK queues its "
+     "shutdown behind the retry, and the swap's rollback binds it again", os.path.join(MAIN, "internal",
+     "ProviderRegistration.scala"), {"step"},
+     "if (!ApiInstances.claimSwapOff(api, claimant, domain, previous)) throw ShutdownQueued.replacing(previous)",
+     "val _ = ApiInstances.claimSwapOff(api, claimant, domain, previous)"),
 ]
 
 

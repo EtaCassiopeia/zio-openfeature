@@ -37,6 +37,14 @@ object QueuedShutdownSpec extends ZIOSpecDefault {
       case _                                                                                     => false
     }
 
+  // A build releases its claim as its provider's initialize() returns, on the SDK's thread, which can come after the
+  // build's own outcome reaches the test: until then a swap is refused as queued, and retried as the refusal says.
+  private def onceReleased[E <: Throwable, A](swap: IO[E, A]): UIO[Exit[E, A]] =
+    swap
+      .retry(Schedule.recurWhile[E](e => queued(Exit.fail(e))) && Schedule.spaced(10.millis) && Schedule.recurs(300))
+      .withClock(Clock.ClockLive)
+      .exit
+
   // A build fails with the refusal itself.
   private def buildQueued(exit: Exit[Throwable, Any]): Boolean =
     exit.causeOption.flatMap(_.failureOption).exists(_.isInstanceOf[ProviderRegistration.ShutdownQueued])
@@ -262,7 +270,7 @@ object QueuedShutdownSpec extends ZIOSpecDefault {
           kept    <- ZIO.succeed(api.getProvider() eq ManagedProvider.existing(shared).orNull)
           _       <- ZIO.succeed(retry.gate.countDown())
           built   <- build.join
-          retried <- a.setProvider(next).exit
+          retried <- onceReleased(a.setProvider(next))
           count   <- settled(shared)
         } yield assertTrue(queued(refused), kept, built.isSuccess, retried.isSuccess, count == 1)
       }
@@ -282,7 +290,7 @@ object QueuedShutdownSpec extends ZIOSpecDefault {
           kept    <- ZIO.succeed(api.getProvider() eq ManagedProvider.existing(other).orNull)
           _       <- ZIO.succeed(retry.gate.countDown())
           built   <- build.join
-          retried <- a.setProvider(shared).exit
+          retried <- onceReleased(a.setProvider(shared))
           count   <- settled(shared)
         } yield assertTrue(queued(refused), kept, built.isFailure, retried.isSuccess, count == 0)
       }

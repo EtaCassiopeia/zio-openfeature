@@ -1,7 +1,7 @@
 package zio.openfeature.extras
 
-import org.jetbrains.lincheck.LincheckAssertionError
-import org.jetbrains.lincheck.datastructures.{ModelCheckingOptions, Operation}
+import org.jetbrains.lincheck.{Lincheck, LincheckAssertionError, LincheckSettings}
+import org.jetbrains.lincheck.datastructures.Operation
 import zio._
 import zio.openfeature.testsupport.PropertyBudget
 import zio.test._
@@ -44,18 +44,24 @@ class RacyCounterLincheckTest {
 object CircuitBreakerLincheckSpec extends ZIOSpecDefault {
 
   // A pull request checks a small sample of interleavings; the nightly property run multiplies it.
-  private def options = new ModelCheckingOptions()
-    .iterations(10 * PropertyBudget.scale)
-    .invocationsPerIteration(500)
+  private def settings = new LincheckSettings()
+    .strategy(new LincheckSettings.TestingStrategy.ModelChecking())
+    .scenarioGeneration(
+      new LincheckSettings.ScenarioGeneration()
+        .randomScenarios(10 * PropertyBudget.scale)
+        .invocationsPerScenario(500)
+    )
+
+  private def check(testClass: Class[_]): Unit = Lincheck.runConcurrentTest(settings, testClass)
 
   def spec = suite("CircuitBreakerLincheckSpec")(
     test("every concurrent run of the breaker's operations is linearizable") {
-      ZIO.attemptBlockingInterrupt(options.check(classOf[CircuitBreakerLincheckTest])).as(assertCompletes)
+      ZIO.attemptBlockingInterrupt(check(classOf[CircuitBreakerLincheckTest])).as(assertCompletes)
     },
     test("the checker rejects a counter whose increment is not atomic") {
       // Only a linearizability verdict counts: an internal checker failure (say, instrumentation broken on a new JDK)
       // must fail this test, not satisfy it.
-      ZIO.attemptBlockingInterrupt(options.check(classOf[RacyCounterLincheckTest])).either.map { result =>
+      ZIO.attemptBlockingInterrupt(check(classOf[RacyCounterLincheckTest])).either.map { result =>
         assertTrue(result.left.exists {
           case e: LincheckAssertionError => e.getMessage.contains("Invalid execution results")
           case _                         => false

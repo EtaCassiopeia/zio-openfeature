@@ -115,8 +115,10 @@ object ChoreographyReplaySpec extends ZIOSpecDefault {
           input match {
             case Input.SetProvider(name) => named(name).flatMap(p => forked(input, ff.setProvider(p).either))
             case Input.Emit(name, event) => named(name).flatMap(emit(_, event))
-            case Input.InitReturns(name) => named(name).flatMap(_.release)
-            case Input.Shutdown          => forked(input, ff.shutdown)
+            // A release reaches only a call that has entered, and no probe point marks the SDK's entry: wait for it.
+            case Input.InitReturns(name) =>
+              named(name).flatMap(p => p.awaitEntered(Op.Initialize).timeout(Bound) *> p.release)
+            case Input.Shutdown => forked(input, ff.shutdown)
           }
         result <- if (warmed) Choreography.run(script.steps, probe, Bound, Settle)(drive) else ZIO.succeed(Right(()))
         cold     = if (warmed) Chunk.empty else Chunk("the build's READY never reached the bridge")

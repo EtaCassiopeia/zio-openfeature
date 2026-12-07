@@ -246,6 +246,11 @@ The job records both at the base budget on pull requests and main and at ten tim
 watchdog failed that build and a retry follows ("a registry retry after a failure under its build"), about a third of
 the registry simulation's runs.
 
+Its only exception is `Lookup`, which has no probe point. The check fails on any other action no accepted run takes,
+and reports nothing more than that. The report is the `registry-traces` job's summary in the `Formal model` workflow,
+under "Registry model: actions the recorded runs take", on a pull request that runs the workflow, on `main` and
+nightly. When the job fails, the traces are kept as the `registry-traces` artifact for 14 days.
+
 ```sh
 ZOF_TRACE=1 ZOF_TRACE_DIR=$PWD/traces/simulation sbt "simulation/testOnly zio.openfeature.simulation.SharedApiSimulationSpec \
   zio.openfeature.simulation.RegistrySimulationSpec"

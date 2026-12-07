@@ -21,6 +21,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   script from a TLC behaviour and refuses, by name, an action it cannot script. The counterexample of the model with
   its swap gate removed is committed as a regression: it fails on the code with the same bug planted, naming
   `NotReadyDuringSwap`, and `codemutants.py` requires that.
+- **Development docs for choreographies, model coverage and where code runs off a fiber** (#1050, docs and tests
+  only). `docs/development.md` explains how to turn a TLC behaviour into a choreography, how to write one by hand
+  (`ChoreographyByHandSpec`, included from a compiled test), and why the repository does not use a deterministic
+  runtime. The formal READMEs say what the coverage check fails on, what it only reports, the allowed exceptions with
+  their reasons, and where the nightly report is. `docs/design/lifecycle.md` maps where the library and the SDK (at
+  1.23.0) run code outside a ZIO fiber, and which probe point reaches each place. The choreography runner's
+  `InitReturns` now waits until the SDK has entered the provider's `initialize()` before releasing it, so a release can
+  no longer be lost to the SDK's pool.
 
 ### Fixed
 

@@ -10,7 +10,8 @@ import zio.Duration
   * out at a moment of its choosing passes its own: one that completes the outcome with a `TimeoutException` when told
   * to, as the timer would. Only this wait is bounded here: the wait for the SDK's READY write after `initialize()`
   * returns keeps the same `initTimeout` on `System.nanoTime`, so a test that fires the deadline keeps that bound long.
-  * Only [[FeatureFlagsFactories.build]] takes one; the async and registry builds, and their swaps, use the default.
+  * [[FeatureFlagsFactories.build]], [[FeatureFlagsFactories.buildAsync]] and `FeatureFlagRegistry.fromProvider` take
+  * one; every other build uses the default.
   */
 private[openfeature] trait InitDeadline {
 

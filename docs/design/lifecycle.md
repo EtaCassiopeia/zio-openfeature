@@ -140,6 +140,41 @@ switch is the installed provider and the instance is open. A switchable wrapper 
 delegates to changes. Every other wrapper is cached by provider identity, so a provider bound to several domains of a
 registry is one registration, initialized once and shut down once.
 
+## Where code runs off a fiber
+
+A probe point parks the thread that reaches it, so the points a test can hold are bounded by where the code runs. This
+is the map for choosing them: what runs outside a ZIO fiber, and which `LifecycleProbe` point, if any, reaches it. The
+library is named by symbol, so the list survives edits. The SDK is cited by file and line at the pinned version, 1.23.0
+(`openFeatureSdkVersion` in the build).
+
+**The library**
+
+| Where | What runs there | Probe point that reaches it |
+|:--|:--|:--|
+| `OrderedEmitter`'s thread (`zio-openfeature-emitter`, one per wrapper's lane) | `EventProvider.emit(...).await()`, one emission at a time | None on the lane itself. The emission's delivery reaches `DeliverEvent` on the SDK's handler thread. |
+| `ProviderRegistration`'s `settleForeign` | A poll of the SDK's state for a provider bound outside the library, every 10 ms on `System.nanoTime`, inside `ZIO.attemptBlocking` | None: it can only be reached by timing. |
+| `ProviderRegistration`'s `awaitWritten` | The wait for the SDK's `READY` write after `initialize()` returns, polled on `System.nanoTime` | `InitReturned`: the SDK writes `READY` once `initialize()` returns, so holding that point keeps the slot `NOT_READY` and this wait polling. |
+| `InitDeadline.default` | `CompletableFuture.orTimeout`, a JDK timer no `TestClock` fires | `SwapTimeout`, after it fires. A test fires it on demand with its own `InitDeadline` (`ScriptedInitDeadline`), which `FeatureFlagsFactories.build`, `buildAsync` and `FeatureFlagRegistry.fromProvider` take. |
+| `EventBridge.runHandler` | `runtime.unsafe.run` of the bridge's effect on the SDK's event-handler thread | `DeliverEvent`, then `ApplySignal` and `StatusWritten`. Holding one holds the SDK's handler task. |
+| `ManagedProvider`'s probe calls | `Runtime.default.unsafe.run(probe.at(...))` on the thread that calls the wrapper: the SDK's provider thread, or ZIO's blocking pool when the library shuts a provider down or retries a failed `initialize()` itself. Only when the probe is not `LifecycleProbe.none` | `InitEntering`, `InitEntered`, `InitReturned`, `InitOutcome`, `ProviderShutDown`, `ShutdownReturned`. Holding one parks that thread: hold `ProviderShutDown` with a `caller` prefix to pick which. |
+| Every `ZIO.attemptBlocking` | SDK calls on ZIO's blocking pool: `setProvider` under the API's write lock, `api.shutdown()`, slot reads, and provider calls through `ProviderCalls` | Around them, not inside: `SwapBind` before a swap's registration and `SdkBind` after it, `BuildBind` for a build, `ShutdownStart` and `ShutdownDone` around the teardown. An evaluation's provider call has no lifecycle point. |
+| `LongAwareMultiProvider`'s `captured` thread-local | A provider hook's `before` records the caller, the long getter reads it, `finallyAfter` clears it. It relies on the SDK running all three on the evaluating thread | None. |
+
+**The SDK**
+
+| Where (1.23.0) | What runs there | Probe point that reaches it |
+|:--|:--|:--|
+| Provider pool, `ProviderRepository.java:29-30` (`openfeature-provider-thread`) | `initialize()` (submitted at `:191`) and `shutdown()` of a replaced provider (`:309`). `shutdown()` of the API waits up to 3 s for it (`:378-385`) | The wrapper's `InitEntering` to `InitOutcome`, and `ProviderShutDown` with `caller` starting `openfeature-provider-thread-`, then `ShutdownReturned` |
+| Event-handler pool, `EventSupport.java:31-32` (`openfeature-event-handler-thread`) | Every event handler (`:131`) | `DeliverEvent` and the bridge's points after it |
+| Emitter pool, `EventProvider.java:27-28` (`openfeature-event-emitter-thread`), one per `EventProvider` instance | Each `emit` (`:109`), under the API's read lock, which then wakes the emission's `Awaitable` | None. Hold `DeliverEvent` for the handler it hands the event to. |
+| Multi-provider init pool, `multiprovider/MultiProvider.java:141` | The children's `initialize()` calls, a pool local to `initialize` (`invokeAll` at `:154`, `Future.get` at `:157`) | None inside. The chain's own wrapper brackets the call with `InitEntered` and `InitOutcome`. |
+| `Awaitable.await`, `Awaitable.java:27` | The wait for an emission to be handled. Only `OrderedEmitter`'s lane waits on it, and it ignores interrupts | None |
+| The API lock, `OpenFeatureAPI.java:51` | A read-write lock: write for `setProvider` and `shutdown`, read for each emission | None inside. `SwapBind` and `SdkBind` bracket the write-locked registration. |
+| `registerStateManagerLock`, `ProviderRepository.java:31` | Taken by registration (`:167`), the shutdown of a replaced provider (`:278`) and the API's teardown (`:352`) | None |
+
+An entry marked "none" is reachable only by timing: by the concurrent simulation's schedule perturbation, or by a
+test that controls the SDK object itself.
+
 ## Changing the lifecycle
 
 A change to the lifecycle code goes with the model: a pull request that touches a file in `formal/lifecycle/code-paths`

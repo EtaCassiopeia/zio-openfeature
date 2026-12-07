@@ -56,14 +56,16 @@ private[openfeature] object ApiInstances {
   def shutdownQueued(api: OpenFeatureAPI, provider: FeatureProvider): Boolean =
     on(api).exists(_.queuesShutdownOf(provider))
 
-  // The providers a swap in flight on each API is moving off, each with the instance swapping and its slot: the SDK
-  // queued their shutdown at that swap's binding, keyed by the state manager they had there. Compared by identity.
+  // The providers a swap or build in flight on each API is moving off, each with its claimant (the instance swapping,
+  // or the attempt of the build's binding) and its slot: the SDK queued their shutdown at that binding, keyed by the
+  // state manager they had there. Compared by identity.
   private val swappingOff =
     new java.util.WeakHashMap[OpenFeatureAPI, List[(FeatureProvider, AnyRef, Option[String])]]()
 
-  /** Claim `provider` for the swap of `claimant` moving `domain`'s slot off it, unless another instance's swap claimed
-    * it from another slot first. Checks and claims in one step, so of two swaps off one provider in two slots at most
-    * one gets it. A swap on the same slot binds over the first one's provider, not over `provider`, so it claims too.
+  /** Claim `provider` for `claimant` (a swap, or a build's binding) moving `domain`'s slot off it, unless another
+    * claimant moving another slot off it claimed it first. Checks and claims in one step, so of two moves off one
+    * provider in two slots at most one gets it. A swap on the same slot binds over the first one's provider, not over
+    * `provider`, so it claims too.
     */
   def claimSwapOff(api: OpenFeatureAPI, claimant: AnyRef, domain: Option[String], provider: FeatureProvider): Boolean =
     synchronized {
@@ -75,6 +77,11 @@ private[openfeature] object ApiInstances {
       }
     }
 
+  /** Whether a claim on `provider` for moving `domain`'s slot off it would be granted now. */
+  def mayClaimSwapOff(api: OpenFeatureAPI, domain: Option[String], provider: FeatureProvider): Boolean = synchronized {
+    !Option(swappingOff.get(api)).exists(_.exists { case (p, _, d) => (p eq provider) && d != domain })
+  }
+
   /** Drop the claim of `claimant` on `provider`. */
   def releaseSwapOff(api: OpenFeatureAPI, claimant: AnyRef, provider: FeatureProvider): Unit = synchronized {
     val kept = Option(swappingOff.get(api)).getOrElse(Nil).filterNot { case (p, by, _) =>
@@ -83,10 +90,27 @@ private[openfeature] object ApiInstances {
     val _ = if (kept.isEmpty) swappingOff.remove(api) else swappingOff.put(api, kept)
   }
 
-  /** Whether a swap of an instance other than `except` (which may be `null`) is moving off `provider` on `api`. */
+  /** Whether a claimant other than `except` (which may be `null`) is moving off `provider` on `api`. */
   def swappedOffByAnother(api: OpenFeatureAPI, provider: FeatureProvider, except: AnyRef): Boolean = synchronized {
     Option(swappingOff.get(api)).exists(_.exists { case (p, by, _) => (p eq provider) && (by ne except) })
   }
+
+  // The named slots of each API the library has bound. The SDK keeps a named slot's own binding apart from the default
+  // slot's but does not say which slots have one; a slot bound to the default slot's provider shares its manager and
+  // reads the same as one never bound. Weak in the API.
+  private val boundSlots = new java.util.WeakHashMap[OpenFeatureAPI, Set[String]]()
+
+  /** Record that the library bound `domain`'s slot of `api`. */
+  def recordBinding(api: OpenFeatureAPI, domain: Option[String]): Unit = synchronized {
+    domain.foreach(d => boundSlots.put(api, Option(boundSlots.get(api)).getOrElse(Set.empty) + d))
+  }
+
+  /** Forgets the slots recorded for `api`, as its shutdown clears every slot. */
+  def forgetBindings(api: OpenFeatureAPI): Unit = synchronized { boundSlots.remove(api); () }
+
+  /** Whether the library has bound `domain`'s slot of `api`. */
+  def bindingRecorded(api: OpenFeatureAPI, domain: String): Boolean =
+    synchronized(Option(boundSlots.get(api)).exists(_.contains(domain)))
 
   /** Whether an instance was ever built on `domain` of `api`. */
   def knowsSlot(api: OpenFeatureAPI, domain: String): Boolean =

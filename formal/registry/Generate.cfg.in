@@ -12,5 +12,5 @@ CONSTANTS
     DefaultProvider = p1
     AllowTimeouts = TRUE
 SPECIFICATION GSpec
-INVARIANT ThenEnabled LockProgresses
+INVARIANT ThenEnabled LockProgresses SwapOffNotQueued
 ACTION_CONSTRAINT Export

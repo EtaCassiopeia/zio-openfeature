@@ -32,6 +32,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A failed swap's rollback no longer gets its provider shut down by a registry retry** (#1088). A
+  `FeatureFlagRegistry` retry of a domain whose build failed, with another provider, replaces the failed provider in
+  that domain's slot, and the SDK queues that provider's shutdown until the new one initializes. When the default client
+  was swapping off the same provider and the swap failed, its rollback bound the provider again, and the queued shutdown
+  then closed it while the default client served it. A build that replaces a provider in its slot, such a retry
+  included, now claims that provider as a swap does. Two overlaps are refused before anything changes, with the
+  retryable `ProviderInitializationFailed` (`ShutdownQueued` cause): such a build while another slot's swap is moving
+  off that provider, and, while the build's provider initializes, a swap off the provider it replaced or to it when no
+  slot holds it. The registry model (`formal/registry`) gains the claim and an invariant, `SwapOffNotQueued`, and
+  `Builds.cfg` now allows one swap, so TLC reaches the overlap.
 - **Vendored upstream's new `@spec-4.3.10` gherkin scenario** into both conformance runners, ahead of the spec tag that
   will carry it: context a `before` hook returns is visible to the `after`, `error` and `finally` hooks. The library
   already did this; the runners gain the scenario's two steps (#1056).

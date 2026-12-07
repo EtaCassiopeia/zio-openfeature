@@ -73,7 +73,6 @@ class ByDesign(unittest.TestCase):
             "FailMark": ("only a shared API's build has an init deadline the replay drives", True),
             "FailDecide": ("it follows only FailMark", True),
             "BuildTimeout": ("the replay does not cut a registry build's wait for readiness short", True),
-            "CreateRefused": ("it needs a provider BuildTimeout left initializing", True),
         })
 
     def test_the_shared_topology_leaves_out_the_registry_steps(self):
@@ -98,8 +97,8 @@ class ByDesign(unittest.TestCase):
         ("shared", "/\\ Reg\n       /\\ \\E i \\in Instances : Free(\"Evict\", i)", "Evict"),
         ("shared", "/\\ Reg\n       /\\ \\E i \\in Instances :\n            /\\ \\A j \\in Retry(i)", "ReleaseReplaced"),
         ("shared", "Reg /\\ RegistryClose", "RegistryClose"),
-        ("shared", "/\\ Reg\n       /\\ \\E i \\in Instances, p \\in Providers :\n            Free(\"Create\", i) /\\ p \\in pending /\\ CreateRefused",
-         "CreateRefused"),
+        ("shared", "/\\ Reg\n       /\\ \\E i \\in Instances, p \\in Providers :\n            /\\ Free(\"Create\", i)\n"
+                   "            /\\ p \\in pending \\/ RetryRefused", "CreateRefused"),
         ("shared", "/\\ Reg\n       /\\ BuildTimeouts", "BuildTimeout"),
     ]
 
@@ -134,7 +133,6 @@ class ByDesign(unittest.TestCase):
         self.assertNotEqual(allowed, self.generate_tla)
         table = self.table("registry", generate_tla=allowed)
         self.assertFalse(table["BuildTimeout"][1])
-        self.assertFalse(table["CreateRefused"][1])
 
     def test_timeouts_are_generated_in_both_topologies(self):
         self.assertIn("AllowTimeouts = TRUE", self.cfg)
@@ -249,15 +247,14 @@ class CheckShape(unittest.TestCase):
         self.assertEqual(registry.check_shape(self.swap_failing(in_flight=["p1"]), "registry", set()),
                          ["state 1: SwapFail of i1 rolls back to p1, whose initialize() another binding has in flight"])
 
-    def test_a_rollback_to_a_provider_a_retry_replaced_is_reported(self):
-        self.assertEqual(registry.check_shape(self.swap_failing(replaced={"p1": "p2"}), "registry", set()),
-                         ["state 1: SwapFail of i1 rolls back to p1, which a retry's binding replaced"])
+    def test_a_rollback_to_a_provider_a_retry_replaced_is_left_to_the_model(self):
+        # The claims keep this shape out of Registry.tla itself (SwapOffNotQueued), which TLC checks as it generates.
+        self.assertEqual(registry.check_shape(self.swap_failing(replaced={"p1": "p2"}), "registry", set()), [])
 
-    def test_a_rollback_to_a_provider_both_initializing_and_replaced_reports_both(self):
-        self.assertEqual(registry.check_shape(self.swap_failing(in_flight=["p1"], replaced={"p1": "p2"}), "shared",
-                                              set()),
-                         ["state 1: SwapFail of i1 rolls back to p1, whose initialize() another binding has in flight",
-                          "state 1: SwapFail of i1 rolls back to p1, which a retry's binding replaced"])
+    def test_the_registry_topology_generates_a_refused_retry(self):
+        self.assertNotIn("CreateRefused", registry.by_design("registry", shared.read(here, "Generate.tla"),
+                                                             shared.read(here, "Generate.cfg.in"),
+                                                             shared.read(here, "Registry.tla")))
 
     def test_a_rollback_to_a_provider_neither_initializing_nor_replaced_has_no_problem(self):
         for topology in ("registry", "shared"):

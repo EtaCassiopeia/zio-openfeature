@@ -70,9 +70,6 @@ def by_design(topology, generate_tla, generate_cfg, registry_tla):
                            fail_mark_shared and _writers(registry_tla, "deciding' = deciding \\cup") == {"FailMark"}),
             "BuildTimeout": ("the replay does not cut a registry build's wait for readiness short",
                              no_build_timeouts),
-            # Only a timed-out build leaves a provider initializing with no slot holding it: a timed-out swap's stays in
-            # its slot, which no build or swap moves off it.
-            "CreateRefused": ("it needs a provider BuildTimeout left initializing", no_build_timeouts),
         }
     if topology == "shared":
         no_map = "a shared API has no registry promise map"
@@ -94,8 +91,8 @@ def check_shape(behaviour, topology, absent, default_provider="p1"):
     TLC checks Generate.tla's invariants as it walks; this checks what a replay relies on in what it wrote: the ghost
     `total` counts every shutdown, a failed build is evicted next, a release is followed by the retry's failed build,
     a Check by its Create (or the build's refusal), no Lookup repeats, the registry's default slot is built from
-    `default_provider`, no rollback (SwapFail) goes back to a provider whose initialize() is in flight or that a retry's
-    binding replaced, and no action `absent` from the topology occurs."""
+    `default_provider`, no rollback (SwapFail) goes back to a provider whose initialize() is in flight, and no action
+    `absent` from the topology occurs."""
     problems = []
     for k in range(1, len(behaviour)):
         before, after = behaviour[k - 1], behaviour[k]
@@ -123,9 +120,6 @@ def check_shape(behaviour, topology, absent, default_provider="p1"):
             if old in before["inFlight"]:
                 problems.append(f"state {k}: SwapFail of {act['i']} rolls back to {old}, "
                                 f"whose initialize() another binding has in flight")
-            if before["replaced"][old] != "None":
-                problems.append(f"state {k}: SwapFail of {act['i']} rolls back to {old}, "
-                                f"which a retry's binding replaced")
     return problems
 
 

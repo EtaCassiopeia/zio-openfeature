@@ -158,6 +158,17 @@ HeldVisibly(p) == bound[Default] = p \/ Visible(p)
 \* (ApiInstances.claimSwapOff, ProviderRegistration.refuseSwappedOff: ShutdownQueued).
 SwappedOffUnheld(p) == (\E j \in swapping : prior[j] = p) /\ SlotsOf(p) = {}
 
+\* p's shutdown is queued behind the initialize() of the provider that replaced it (a retry with another provider still
+\* building, or a timed-out swap's call still running), and no slot holds it: the same refusal (ShutdownQueued), as a
+\* build's binding that replaces a provider claims it until its own initialize() returns (ProviderRegistration
+\* .claimReplaced).
+ReplacedUnheld(p) == replaced[p] # None /\ SlotsOf(p) = {}
+
+\* Moving a slot off q now would queue a second shutdown of q's state manager behind the one queued already, or leave a
+\* rollback to q to bind it again under a new one: a swap in flight is moving off q, or a provider that replaced q is
+\* still initializing.  A swap, or a retry with another provider, off q is refused (runSwap, claimReplaced).
+MovingOff(q) == q \in Providers /\ ((\E j \in swapping : prior[j] = q) \/ replaced[q] # None)
+
 ---------------------------------------------------------------------------
 \* The registry: getClient(d) / defaultClient.  The semaphore guards the map of promises, never a build: the first
 \* caller finds no promise for the domain and inserts one under the semaphore, then builds outside it, and completes
@@ -204,12 +215,13 @@ Create(i, p, own) ==
     \* A provider whose initialize() a timed-out swap or build left running: refused when no slot holds it
     \* (CreateRefused), and a binding that shares that call is outside the model (README), as is one waiting on it.
     /\ p \notin pending /\ ~Waiting(p)
-    /\ ~SwappedOffUnheld(p)
+    /\ ~SwappedOffUnheld(p) /\ ~ReplacedUnheld(p)
     /\ lock' = None
     /\ \/ bound[d] \in {None, p}
        \/ /\ \E j \in Instances : domainOf[j] = d /\ phase[j] = "evicted"
           /\ \A j \in Instances \ {i} : domainOf[j] = d => phase[j] = "evicted"
           /\ bound[d] \notin userOwned
+          /\ ~MovingOff(bound[d])
     \* A provider the user bound under a domain no instance is on is wrapped and initialized again: outside the model
     \* (README).
     /\ p \in userOwned => bound[d] = p \/ bound[Default] = p \/ Visible(p)
@@ -232,12 +244,20 @@ Create(i, p, own) ==
 \* it a new registration and call initialize() again alongside the running one, so the binding is refused, under the
 \* API's lock, before anything is bound (ProviderRegistration.refuseUnheld: StillInitializing).  The build fails with
 \* nothing bound; a registry evicts its promise (Evict), and the next getClient retries.  So is a build on a provider a
-\* swap in flight is moving off, held by no slot (SwappedOffUnheld: ShutdownQueued).
+\* swap in flight is moving off, or a retry still building replaced, held by no slot (SwappedOffUnheld, ReplacedUnheld:
+\* ShutdownQueued); and a retry with another provider off one a swap in flight, or another retry, is moving off
+\* (MovingOff: ShutdownQueued).
 CreateRefused(i, p) ==
+    LET d == domainOf[i] IN
     /\ phase[i] = "checking"
     /\ lock = i
-    /\ p \in pending \/ \E j \in swapping : prior[j] = p
-    /\ SlotsOf(p) = {}
+    /\ \/ /\ p \in pending \/ \E j \in swapping : prior[j] = p \/ replaced[p] # None
+          /\ SlotsOf(p) = {}
+       \/ /\ bound[d] \notin {None, p}
+          /\ \E j \in Instances : domainOf[j] = d /\ phase[j] = "evicted"
+          /\ \A j \in Instances \ {i} : domainOf[j] = d => phase[j] = "evicted"
+          /\ bound[d] \notin userOwned
+          /\ MovingOff(bound[d])
     /\ lock' = None
     /\ phase' = [phase EXCEPT ![i] = "failed"]
     /\ UNCHANGED << domainOf, owner, apiOpen, swapping, swaps, bound, registered, userOwned, shuts, by, everBound, failedOn,
@@ -379,10 +399,9 @@ SwapStart(i, p) ==
     \* A swap to a provider still initializing after a timed-out swap, or to one waiting on that call, is refused until
     \* that call settles (refuseSwap); a swap off one is outside the model (README).
     /\ p \notin pending /\ ~Waiting(p)
-    /\ ~SwappedOffUnheld(p)
+    /\ ~SwappedOffUnheld(p) /\ ~ReplacedUnheld(p)
     /\ bound[d] \notin pending
-    /\ ~\E j \in swapping : prior[j] = bound[d]
-    /\ ~Waiting(bound[d])
+    /\ ~MovingOff(bound[d])
     /\ swapping' = swapping \cup {i}
     /\ swaps' = swaps + 1
     /\ prior' = [prior EXCEPT ![i] = bound[d]]
@@ -396,7 +415,7 @@ SwapStart(i, p) ==
     /\ UNCHANGED timeoutVars
 
 \* A swap the claim refuses (SwapStart's comment): nothing changes, and the caller gets ShutdownQueued.  The guards
-\* SwapStart shares with it hold, and one of its three claim guards does not.
+\* SwapStart shares with it hold, and one of its claim guards does not.
 SwapRefused(i, p) ==
     LET d == domainOf[i] IN
     /\ apiOpen
@@ -409,8 +428,8 @@ SwapRefused(i, p) ==
     /\ p \notin pending /\ ~Waiting(p)
     /\ bound[d] \notin pending
     /\ \/ SwappedOffUnheld(p)
-       \/ \E j \in swapping : prior[j] = bound[d]
-       \/ Waiting(bound[d])
+       \/ ReplacedUnheld(p)
+       \/ MovingOff(bound[d])
     /\ UNCHANGED vars
 
 \* It initialized: the SDK shuts the old provider down only when no slot holds it any more (shutDownOld's guard); one
@@ -758,6 +777,12 @@ OneInitializeAtATime ==
 \* Once the API is gone no instance serves: every one built on it, or building, was retired with it.
 ClosedApiServesNone ==
     ~apiOpen => \A i \in Instances : ~Live(i)
+
+\* No swap in flight moves off a provider whose shutdown is queued behind another registration's initialize(): Complete
+\* and InitSettle shut such a provider down by whether a slot holds it, which matches the SDK's test of its state
+\* manager only while nothing has bound it again under a new one, and a failed swap's rollback would.
+SwapOffNotQueued ==
+    \A i \in swapping : prior[i] # None => replaced[prior[i]] = None
 
 \* A non-owner's close changes no sibling and no slot.
 SiblingsUnaffected ==

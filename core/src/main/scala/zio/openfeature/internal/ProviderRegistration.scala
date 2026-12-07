@@ -72,11 +72,21 @@ private[openfeature] object ProviderRegistration {
           "initializing, returns: the SDK shuts it down then"
       )
 
-    /** A binding of a provider no slot holds that another swap in flight is moving off. */
+    /** A binding of a provider no slot holds that another swap, or a build, in flight is moving off. */
     def swappedOff(provider: OFFeatureProvider): ShutdownQueued =
       new ShutdownQueued(
-        s"'${ProviderNames.of(provider)}' cannot be installed while another swap is replacing it and no slot holds it: " +
-          "the SDK shuts it down once that swap's provider initializes; retry once that swap ends"
+        s"'${ProviderNames.of(provider)}' cannot be installed while another registration is replacing it and no slot " +
+          "holds it: the SDK shuts it down once that registration's provider initializes; retry once it ends"
+      )
+
+    /** A build's binding that would replace a provider another slot's swap or build in flight is moving off, or that a
+      * registration still initializing replaced.
+      */
+    def replacing(provider: OFFeatureProvider): ShutdownQueued =
+      new ShutdownQueued(
+        s"'${ProviderNames.of(provider)}' cannot be replaced in this slot while another registration is replacing it: " +
+          "the SDK already queued its shutdown, and a rollback to it would install it again under a new registration; " +
+          "retry once that registration ends"
       )
 
     /** A swap off a provider another swap in flight is moving off, or that a registration still initializing replaced.
@@ -339,16 +349,35 @@ private[openfeature] object ProviderRegistration {
     claimant: AnyRef = null,
     armed: Option[ManagedProvider.Armed] = None
   ): Unit =
-    if (!holdsAlready(api, domain, bound)) {
-      val unqueued = () => refuseSwappedOff(api, bound.sdk, claimant)
-      bound match {
-        // The library's wrapper outlives each registration of it: one whose last registration ended without a
-        // successful replacement is still attached to it, and is reclaimed here, unless that registration still has
-        // work queued on the wrapper.
-        case Bound.Managed(wrapper) =>
-          // The attempt this binding's initialize() comes into, armed before the binding: one that call has already
-          // entered, or ended, reads as not queued.
-          val attempt = armed.getOrElse(wrapper.arm()).attempt
+    if (!holdsAlready(api, domain, bound)) bindSlot(api, domain, bound, reclaimForeign, claimant, armed)
+
+  private def bindSlot(
+    api: OpenFeatureAPI,
+    domain: Option[String],
+    bound: Bound,
+    reclaimForeign: Boolean,
+    claimant: AnyRef,
+    armed: Option[ManagedProvider.Armed]
+  ): Unit = {
+    val unqueued = () => refuseSwappedOff(api, bound.sdk, claimant)
+    // Recorded under the API's lock as the last check passes, so a build on another slot sees it before this binding
+    // lands; one that then throws leaves the record, which only makes a later binding there claim what it replaces.
+    val record = () => ApiInstances.recordBinding(api, domain)
+    bound match {
+      // The library's wrapper outlives each registration of it: one whose last registration ended without a
+      // successful replacement is still attached to it, and is reclaimed here, unless that registration still has
+      // work queued on the wrapper.
+      case Bound.Managed(wrapper) =>
+        // The attempt this binding's initialize() comes into, armed before the binding: one that call has already
+        // entered, or ended, reads as not queued.
+        val attempt = armed.getOrElse(wrapper.arm()).attempt
+        // The provider a build's binding claims, from the claim until the binding hands it over to the attempt.
+        var claimed: OFFeatureProvider = null
+        def release(): Unit            = if (claimed != null) {
+          ApiInstances.releaseSwapOff(api, attempt, claimed)
+          claimed = null
+        }
+        try
           ProviderStateAccess.bindReclaiming(
             api,
             domain.orNull,
@@ -358,16 +387,81 @@ private[openfeature] object ProviderRegistration {
               unqueued()
               refuseUnheld(api, wrapper)
               refuseSharingAcrossReplacement(api, domain, wrapper)
+              // Last, so a binding refused above takes no claim.
+              if (claimant == null) claimed = claimReplaced(api, domain, attempt)
+              record()
             },
             // A registration bound NOT_READY leads to an initialize() of the wrapper: counted from here.
-            (state, replacing) => if (state == ProviderState.NOT_READY) wrapper.submitted(attempt, replacing)
+            (state, replacing) =>
+              if (state == ProviderState.NOT_READY) {
+                wrapper.submitted(attempt, replacing)
+                val previous = claimed
+                claimed = null
+                if (previous != null)
+                  attempt.outcome
+                    .whenComplete((_: Unit, _: Throwable) => ApiInstances.releaseSwapOff(api, attempt, previous)): Unit
+              } else release()
           )
-        case Bound.Foreign(_) if reclaimForeign =>
-          ProviderStateAccess.bindReclaiming(api, domain.orNull, bound.sdk, () => (), unqueued)
-        // The user's own provider: the SDK's binding, as the user would make it.
-        case Bound.Foreign(_) =>
-          ProviderStateAccess.bindGuarded(api, domain.orNull, bound.sdk, unqueued)
+        catch {
+          case e: Throwable =>
+            release()
+            throw e
+        }
+      case Bound.Foreign(_) if reclaimForeign =>
+        ProviderStateAccess.bindReclaiming(api, domain.orNull, bound.sdk, () => (), () => { unqueued(); record() })
+      // The user's own provider: the SDK's binding, as the user would make it. No wrapper reports its initialize(),
+      // so a build binding it checks for a claim on the provider it replaces but holds none.
+      case Bound.Foreign(_) =>
+        ProviderStateAccess.bindGuarded(
+          api,
+          domain.orNull,
+          bound.sdk,
+          () => {
+            unqueued()
+            if (claimant == null) refuseReplacingClaimed(api, domain)
+            record()
+          }
+        )
+    }
+  }
+
+  // A build's binding that replaces a provider in its own slot moves that slot off it, as a swap does, and the SDK
+  // queues the provider's shutdown until the binding's initialize() returns. So it claims the provider as a swap would,
+  // and is refused, as a swap is, while another slot's swap or build in flight is moving off it, or a registration that
+  // replaced it is still initializing: a rollback to it would bind it again under a new state manager, which a queued
+  // shutdown would close while the slot serves it, and a second shutdown would be queued under the same manager. Under
+  // the API's lock. The provider claimed, or `null` when the binding replaces none.
+  private def claimReplaced(api: OpenFeatureAPI, domain: Option[String], claimant: AnyRef): OFFeatureProvider =
+    replacedBy(api, domain).fold[OFFeatureProvider](null) { previous =>
+      if (!ApiInstances.claimSwapOff(api, claimant, domain, previous)) throw ShutdownQueued.replacing(previous)
+      // Checked once claimed, as a swap checks it: a timed-out swap records the shutdown it left queued before it drops
+      // its claim.
+      if (ApiInstances.shutdownQueued(api, previous)) {
+        ApiInstances.releaseSwapOff(api, claimant, previous)
+        throw ShutdownQueued.replacing(previous)
       }
+      previous
+    }
+
+  private def refuseReplacingClaimed(api: OpenFeatureAPI, domain: Option[String]): Unit =
+    replacedBy(api, domain).foreach { previous =>
+      if (!ApiInstances.mayClaimSwapOff(api, domain, previous) || ApiInstances.shutdownQueued(api, previous))
+        throw ShutdownQueued.replacing(previous)
+    }
+
+  // The provider of the slot's own that binding `domain`'s slot now replaces, whose shutdown the SDK queues. A named
+  // slot that shares the default slot's manager replaces it too when the library bound it there: the SDK leaves that
+  // manager while the default slot holds it, but shuts it down if the default slot moves off it first.
+  private def replacedBy(api: OpenFeatureAPI, domain: Option[String]): Option[OFFeatureProvider] =
+    domain match {
+      case Some(d) if !ProviderStateAccess.replacesProvider(api, d) =>
+        Some(api.getProvider(d)).filter(p =>
+          ApiInstances.bindingRecorded(api, d) && (p eq api.getProvider()) && !p.isInstanceOf[NoOpProvider]
+        )
+      case _ =>
+        if (ProviderStateAccess.replacesProvider(api, domain.orNull))
+          Some(domain.fold(api.getProvider())(api.getProvider))
+        else None
     }
 
   // Under the API's lock, so the swap's own binding, which takes the claim, cannot slip between this check and this
@@ -523,7 +617,7 @@ private[openfeature] object ProviderRegistration {
     Timeouts
       .boundedFinalizer(
         ZIO
-          .attemptBlocking(api.shutdown())
+          .attemptBlocking { ApiInstances.forgetBindings(api); api.shutdown() }
           .tapErrorCause(c => ZIO.logWarningCause("OpenFeature API shutdown failed", c)),
         timeout
       )(ZIO.logWarning(s"OpenFeature API shutdown exceeded $timeout; closing the scope without waiting for it"))

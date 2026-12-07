@@ -705,10 +705,17 @@ object RegistryReplaySpec extends ZIOSpecDefault {
 
       case "SwapFail" =>
         // The rollback registers the previous provider again, which the SDK initializes again: the model takes that
-        // call's success, so the replay lets it return.
+        // call's success, so the replay lets it return. Only that call: one already in flight belongs to another
+        // binding, and the code then skips the rollback (the lifecycle model's SwapFailNoRollback), outside this model.
         val i   = act.str("i")
         val old = provider(prev.asStr(prev.fun("prior")(i)))
-        ZIO.succeed(inst(i).hold.foreach(_.go())) *>
+        ZIO.when(strs(prev.field("inFlight")).contains(old.name))(
+          ZIO.fail(
+            s"SwapFail($i): ${old.name}'s initialize() in flight belongs to another binding " +
+              "(the code skips the rollback; outside the model)"
+          )
+        ) *>
+          ZIO.succeed(inst(i).hold.foreach(_.go())) *>
           drive(s"SwapFail($i)", inst(i).swap.get, old).flatMap {
             case Left(_)  => drainSdk(env, s"SwapFail($i)").as(put(i, _.copy(swap = None, hold = None)))
             case Right(_) => ZIO.fail(s"SwapFail($i): the swap succeeded")

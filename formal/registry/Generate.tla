@@ -27,12 +27,15 @@
 (*    one another slot holds that is not ready, but a registry retry on    *)
 (*    the slot holding its failed provider: the build reads that           *)
 (*    registration's ERROR.  Nor one a retry's binding replaced: the SDK  *)
-(*    has its shutdown queued, which no instance's record shows.           *)
+(*    has its shutdown queued, which no instance's record shows.  Nor does *)
+(*    a failed swap roll back to one (SwapFail).                           *)
 (*  - No build refused for a provider a swap in flight is moving off       *)
 (*    (CreateRefused only of a pending one): the replay drives no refusal. *)
 (*    Nor a build that starts a call on one (a registry retry on the slot  *)
 (*    still holding it): the code's rollback then skips a provider whose   *)
 (*    initialize() is in flight, the lifecycle model's SwapFailNoRollback. *)
+(*    Nor a rollback to a provider another binding's call is initializing  *)
+(*    (SwapFail), which the code skips for the same reason.                *)
 (*  - A registry retry on a provider already ready completes at once: the  *)
 (*    SDK starts no initialize(), and shuts the provider it replaced down  *)
 (*    in the binding (Complete is held next).                              *)
@@ -243,7 +246,15 @@ Work ==
     \/ \E i \in Instances :
          then = [name |-> "SwapOldShut", i |-> i] /\ SwapOldShut(i) /\ act' = [name |-> "SwapOldShut", i |-> i]
     \/ then = None /\ \E i \in Instances : Fresh(i) /\ SwapFailMark(i) /\ act' = [name |-> "SwapFailMark", i |-> i]
-    \/ then = None /\ \E i \in Instances : SwapFail(i) /\ act' = [name |-> "SwapFail", i |-> i]
+    \* No rollback to a provider whose initialize() another binding has in flight: the code skips that rollback, the
+    \* lifecycle model's SwapFailNoRollback. Nor to one a retry's binding replaced: the SDK's queued shutdown closes it
+    \* while the slot serves it, which the library cannot see (BindOk). The other call still settles, so the swap can
+    \* fail later.
+    \/ /\ then = None
+       /\ \E i \in Instances :
+            /\ prior[i] \notin inFlight
+            /\ (prior[i] # None => replaced[prior[i]] = None)
+            /\ SwapFail(i) /\ act' = [name |-> "SwapFail", i |-> i]
     \/ /\ then = None
        /\ AllowTimeouts
        /\ \E i \in Instances : Fresh(i) /\ SwapTimeout(i) /\ act' = [name |-> "SwapTimeout", i |-> i]

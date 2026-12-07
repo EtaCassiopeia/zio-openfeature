@@ -234,6 +234,43 @@ class CheckShape(unittest.TestCase):
                          ["state 1: the registry's default slot built from p2"])
         self.assertEqual(registry.check_shape([INIT, state(create, domain_of=on_default)], "shared", set()), [])
 
+    @staticmethod
+    def swap_failing(in_flight=(), replaced=None, name="SwapFail", prior="p1"):
+        """i1's swap off `prior` failing, with `in_flight` the providers whose initialize() runs and `replaced` the
+        ones a retry's binding replaced; then its rollback (`name`), after which neither holds any more."""
+        unreplaced = {"p1": "None", "p2": "None"}
+        before = dict(state({"name": "SwapFailMark", "i": "i1"}, domain_of={"i1": "d1", "i2": "None"}),
+                      prior={"i1": prior, "i2": "None"}, inFlight=list(in_flight),
+                      replaced=dict(unreplaced, **(replaced or {})))
+        return [before, dict(before, act={"name": name, "i": "i1"}, prior={"i1": "None", "i2": "None"}, inFlight=[],
+                             replaced=unreplaced)]
+
+    def test_a_rollback_to_a_provider_another_binding_is_initializing_is_reported(self):
+        self.assertEqual(registry.check_shape(self.swap_failing(in_flight=["p1"]), "registry", set()),
+                         ["state 1: SwapFail of i1 rolls back to p1, whose initialize() another binding has in flight"])
+
+    def test_a_rollback_to_a_provider_a_retry_replaced_is_reported(self):
+        self.assertEqual(registry.check_shape(self.swap_failing(replaced={"p1": "p2"}), "registry", set()),
+                         ["state 1: SwapFail of i1 rolls back to p1, which a retry's binding replaced"])
+
+    def test_a_rollback_to_a_provider_both_initializing_and_replaced_reports_both(self):
+        self.assertEqual(registry.check_shape(self.swap_failing(in_flight=["p1"], replaced={"p1": "p2"}), "shared",
+                                              set()),
+                         ["state 1: SwapFail of i1 rolls back to p1, whose initialize() another binding has in flight",
+                          "state 1: SwapFail of i1 rolls back to p1, which a retry's binding replaced"])
+
+    def test_a_rollback_to_a_provider_neither_initializing_nor_replaced_has_no_problem(self):
+        for topology in ("registry", "shared"):
+            self.assertEqual(registry.check_shape(self.swap_failing(in_flight=["p2"], replaced={"p2": "p1"}), topology,
+                                                  set()), [])
+
+    def test_a_rollback_to_no_provider_has_no_problem(self):
+        self.assertEqual(registry.check_shape(self.swap_failing(prior="None"), "registry", set()), [])
+
+    def test_another_step_while_the_previous_provider_is_initializing_has_no_problem(self):
+        self.assertEqual(registry.check_shape(self.swap_failing(in_flight=["p1"], replaced={"p1": "p2"},
+                                                                name="SwapDone"), "registry", set()), [])
+
 
 if __name__ == "__main__":
     unittest.main()

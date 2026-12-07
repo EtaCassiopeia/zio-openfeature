@@ -108,6 +108,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   failing swap rolled back onto the provider, and a build or a swap back could bind it again, each starting a second
   `initialize()` alongside the first. A call now counts from the binding that hands it to the SDK: the rollback
   leaves the provider to its pending call, and the binding or the swap back is refused as "still initializing" (#1028).
+- **The nightly registry replay no longer generates rollbacks the model does not cover** (#1077, test-only). The
+  registry model's generator produced failed swaps that roll back to a provider another binding is still
+  initializing, where the code skips the rollback, and to one a registry retry's binding replaced, which the SDK's
+  queued shutdown then closes. At nightly scale these showed as model/code mismatches. The generator now leaves both
+  out, as it already did for builds and swaps, its shape check fails if either comes back, and the replay's rollback
+  step refuses to settle another binding's `initialize()`.
 
 ## [2.2.1] — 2026-11-19
 

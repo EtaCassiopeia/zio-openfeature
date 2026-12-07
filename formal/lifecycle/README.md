@@ -325,6 +325,37 @@ taken by no accepted run, unless `UNREACHABLE` lists it with a reason; an entry 
 cannot go stale. An undecided run counts for nothing, and the report says so when a check with one fails. CI saves the suites' accepted runs' actions (`--save-taken`) and counts them in with the simulation's
 (`--with-taken`), so one verdict spans both, and writes the report to the job summary with the acquire and registry
 models' coverage.
+
+What fails the build and what is only reported: `action_coverage` in `formal/tracecheck.py` fails when an action is
+taken by no accepted run, when an action listed as unreachable is taken after all, when either list names something
+that is not an action of `LifecycleNext`, and when no run was accepted. The number of accepted runs taking each action
+is only reported. The two lists, in `validate.py`:
+
+| List | Action | Why |
+|:--|:--|:--|
+| `UNREACHABLE` | `Die` | The trace check's constants set `AllowDeath = FALSE`: a silent death leaves no probe point to pin it to. |
+| `UNREACHABLE` | `CallerInterrupt` | `Interruptible` is empty: the swap runs uninterruptibly, so an interrupt has no step to land in. |
+| `UNCREDITED` | `Emit` | A provider's event, which TLC's search places wherever a delivery or reconcile can read it. |
+| `UNCREDITED` | `EmitStaleWhileStarting` | A provider's `STALE` while it starts, placed by the search, never recorded. |
+
+An `UNREACHABLE` entry that a run starts taking fails until it is removed. An `UNCREDITED` action is left out of the
+verdict either way. A new action of `LifecycleNext` fails the check until a run takes it or a list says why none can.
+
+The report is the `recorded-traces` job's summary in the `Formal model` workflow, under "Lifecycle model: actions the
+recorded runs take", on a pull request that runs the workflow (one touching `formal/` or the code a model maps), on
+`main` and nightly (03:17 UTC). The nightly run records the concurrent simulation at ten times the budget from a
+rotating seed. When the job fails, the traces are kept as the `lifecycle-traces` artifact for 14 days. To run it locally, with the jars fetched as in `docs/development.md` ("Probe choreographies"), from the
+repository root:
+
+```sh
+ZOF_TRACE=1 ZOF_TRACE_DIR=$PWD/traces sbt "testkit/testOnly zio.openfeature.testkit.LifecycleInterleavingSpec zio.openfeature.testkit.ChoreographyReplaySpec"
+cd formal/lifecycle
+python3 validate.py tla2tools.jar CommunityModules-deps.jar --actions ../../traces
+```
+
+Two suites alone leave some actions untaken, so this fails and names them (`SdkBindFail`, `SwapRollbackRefused`,
+`SwapRollbackUnbound`). The full verdict needs every suite CI records and the simulation's runs, counted in with
+`--save-taken` and `--with-taken` as `.github/workflows/formal.yml` does.
 `trace_labels.py` turns a run into the library actions above, with what the run recorded about each (a provider
 named only once it has initialized, such as a multi-provider, is `unknown` at `SwapStart`; its `InitOutcome` names it,
 fixture `accept/recorded-stale-from-a-provider-named-once-it-initialized`): a delivered

@@ -55,7 +55,7 @@ mutants = {
          "    /\\ lock' = lock\n"),
         ("    /\\ phase[i] = \"checking\"\n    /\\ lock = i\n    /\\ own => owner = None\n",
          "    /\\ phase[i] = \"checking\"\n    /\\ own => owner = None\n"),
-        ("    /\\ ~SwappedOffUnheld(p)\n    /\\ lock' = None\n",
+        ("    /\\ ~SwappedOffUnheld(p) /\\ ~ReplacedUnheld(p)\n    /\\ lock' = None\n",
          "    /\\ ~SwappedOffUnheld(p)\n    /\\ lock' = lock\n")]),
     # The rollback of a failed swap shuts the failed provider down although a live sibling is bound to it.
     'the library shuts a provider a sibling holds on rollback': (
@@ -146,10 +146,25 @@ mutants = {
     # dropped): the SDK registers it anew and calls initialize() again alongside the running call.
     'a build binds a provider still initializing that no slot holds': (
         ('OneInitializeAtATime',), [
-        ("    /\\ p \\notin pending /\\ ~Waiting(p)\n    /\\ ~SwappedOffUnheld(p)\n    /\\ lock' = None\n",
-         "    /\\ (p \\in pending => SlotsOf(p) = {}) /\\ ~Waiting(p)\n    /\\ ~SwappedOffUnheld(p)\n    /\\ lock' = None\n")],
+        ("    /\\ p \\notin pending /\\ ~Waiting(p)\n    /\\ ~SwappedOffUnheld(p) /\\ ~ReplacedUnheld(p)\n    /\\ lock' = None\n",
+         "    /\\ (p \\in pending => SlotsOf(p) = {}) /\\ ~Waiting(p)\n    /\\ ~SwappedOffUnheld(p) /\\ ~ReplacedUnheld(p)\n    /\\ lock' = None\n")],
         # A build that timed out, a retry replacing it, and a third build on its provider: three instances.
         {'Instances': '{i1, i2, i3}', 'MaxSwaps': '0'}),
+    # A retry with another provider binds over one a swap in flight is moving off (the build's claim dropped,
+    # ProviderRegistration.claimReplaced): the SDK queues that provider's shutdown behind the retry, which the swap's
+    # rollback then binds again under a new state manager.  A retry, a swap and the default slot: three instances.
+    'a retry with another provider takes no claim on the provider it replaces': (
+        ('SwapOffNotQueued',), [
+        ("          /\\ ~MovingOff(bound[d])\n", "")],
+        {'Instances': '{i1, i2, i3}', 'MaxSwaps': '1'}),
+    # A swap off a provider a retry with another provider replaced, still building (the swap's check of the build's
+    # claim dropped): its rollback binds the provider again under a new state manager, which the retry's queued
+    # shutdown closes.
+    'a swap off a provider a retry replaced is let through': (
+        ('SwapOffNotQueued',), [
+        ("    /\\ bound[d] \\notin pending\n    /\\ ~MovingOff(bound[d])\n    /\\ swapping' = swapping \\cup {i}\n",
+         "    /\\ bound[d] \\notin pending\n    /\\ ~\\E j \\in swapping : prior[j] = bound[d]\n    /\\ swapping' = swapping \\cup {i}\n")],
+        {'Instances': '{i1, i2, i3}', 'MaxSwaps': '1'}),
     # The orphan list counts only a provider of the user's as held by a slot: an owner's timed-out swap off its wrapper
     # shuts it down under the sibling that still serves it, whether the new provider then fails or initializes.
     'an orphan a sibling\'s slot holds is shut down': (

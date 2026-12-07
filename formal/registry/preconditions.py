@@ -39,8 +39,9 @@ guards = [
      "    /\\ \\/ p \\notin everBound\n",
      "user-binds-a-held-slot"),
     # A swap claims the provider it moves off: a second swap off it from another slot is refused.
-    ("SwapStart: no swap off a provider another swap in flight is moving off",
-     "    /\\ ~\\E j \\in swapping : prior[j] = bound[d]\n", "", "two-swaps-off-a-shared-provider-at-once"),
+    ("SwapStart: no swap off a provider another swap or a retry in flight is moving off",
+     "    /\\ bound[d] \\notin pending\n    /\\ ~MovingOff(bound[d])\n", "    /\\ bound[d] \\notin pending\n",
+     "two-swaps-off-a-shared-provider-at-once"),
     ("InitSettle: the orphan list shuts down an orphan its failed replacement leaves",
      "    /\\ shuts' = [q \\in Providers |-> IF q \\in sdk \\cup lib THEN shuts[q] + 1 ELSE shuts[q]]\n",
      "    /\\ shuts' = [q \\in Providers |-> IF q \\in sdk THEN shuts[q] + 1 ELSE shuts[q]]\n",

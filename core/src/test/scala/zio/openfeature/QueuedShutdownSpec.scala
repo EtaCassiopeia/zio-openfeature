@@ -41,6 +41,20 @@ object QueuedShutdownSpec extends ZIOSpecDefault {
   private def buildQueued(exit: Exit[Throwable, Any]): Boolean =
     exit.causeOption.flatMap(_.failureOption).exists(_.isInstanceOf[ProviderRegistration.ShutdownQueued])
 
+  // A build forked to bind `provider` and wait for its initialize(): resumes once that call has started or the build
+  // has ended, whichever comes first.
+  private def building(api: OpenFeatureAPI, provider: Counting, domain: String) =
+    ZIO.scoped(syncBuild(api, provider, Some(domain), 10.seconds)).exit.fork.flatMap { fiber =>
+      Live
+        .live(
+          (fiber.poll.map(_.isDefined) <*> ZIO.succeed(provider.inits.get() > 0))
+            .repeatUntil { case (done, started) => done || started }
+            .timeout(5.seconds)
+        )
+        .someOrElseZIO(ZIO.dieMessage(s"the build on $domain neither ended nor started initialize() within 5s"))
+        .as(fiber)
+    }
+
   // The user binds `raw` under two domains; an instance on each. The first one's swap off it times out, so the SDK shuts
   // `raw` down once that swap's provider returns, and the second one's swap off it must wait for that.
   private def rawLeftWaiting(timedOutOwns: Boolean) = {
@@ -205,6 +219,88 @@ object QueuedShutdownSpec extends ZIOSpecDefault {
           wrapper = ManagedProvider.existing(shared).orNull
           kept <- ZIO.succeed((api.getProvider() eq wrapper) && holds(api, "b", shared))
         } yield assertTrue(queued(refused), rolled.isFailure, count == 0, kept)
+      }
+    },
+    test(
+      "a build replacing a provider another slot's swap in flight is moving off is refused, and the rollback keeps it"
+    ) {
+      val api     = OpenFeatureAPI.createIsolated()
+      val shared  = named("shared")
+      val failing = named("failing", Some("boom"))
+      val retry   = named("retry")
+      ZIO.scoped {
+        for {
+          _       <- ZIO.succeed(shared.gate.countDown())
+          a       <- syncBuild(api, shared, None, 10.seconds, owns = true)
+          _       <- syncBuild(api, shared, Some("d1"), 10.seconds)
+          rolling <- a.setProvider(failing).exit.fork
+          _       <- entered(failing)
+          build   <- building(api, retry, "d1")
+          _       <- ZIO.succeed(failing.gate.countDown())
+          rolled  <- rolling.join
+          _       <- ZIO.succeed(retry.gate.countDown())
+          built   <- build.join
+          count   <- settled(shared)
+          wrapper = ManagedProvider.existing(shared).orNull
+          kept  <- ZIO.succeed((api.getProvider() eq wrapper) && holds(api, "d1", shared))
+          inits <- ZIO.succeed(retry.inits.get())
+        } yield assertTrue(rolled.isFailure, buildQueued(built), count == 0, kept, inits == 0)
+      }
+    },
+    test("a swap off a provider a build replaced in another slot is refused until that build's provider initializes") {
+      val api    = OpenFeatureAPI.createIsolated()
+      val shared = named("shared")
+      val retry  = named("retry")
+      val next   = named("next")
+      ZIO.scoped {
+        for {
+          _       <- ZIO.succeed { shared.gate.countDown(); next.gate.countDown() }
+          a       <- syncBuild(api, shared, None, 10.seconds, owns = true)
+          _       <- syncBuild(api, shared, Some("d1"), 10.seconds)
+          build   <- building(api, retry, "d1")
+          refused <- a.setProvider(next).exit
+          kept    <- ZIO.succeed(api.getProvider() eq ManagedProvider.existing(shared).orNull)
+          _       <- ZIO.succeed(retry.gate.countDown())
+          built   <- build.join
+          retried <- a.setProvider(next).exit
+          count   <- settled(shared)
+        } yield assertTrue(queued(refused), kept, built.isSuccess, retried.isSuccess, count == 1)
+      }
+    },
+    test("a swap to a provider a build replaced, held by no slot, is refused until that build's initialize() fails") {
+      val api    = OpenFeatureAPI.createIsolated()
+      val shared = named("shared")
+      val other  = named("other")
+      val retry  = named("retry", Some("boom"))
+      ZIO.scoped {
+        for {
+          _       <- ZIO.succeed { shared.gate.countDown(); other.gate.countDown() }
+          a       <- syncBuild(api, other, None, 10.seconds, owns = true)
+          _       <- syncBuild(api, shared, Some("d1"), 10.seconds)
+          build   <- building(api, retry, "d1")
+          refused <- a.setProvider(shared).exit
+          kept    <- ZIO.succeed(api.getProvider() eq ManagedProvider.existing(other).orNull)
+          _       <- ZIO.succeed(retry.gate.countDown())
+          built   <- build.join
+          retried <- a.setProvider(shared).exit
+          count   <- settled(shared)
+        } yield assertTrue(queued(refused), kept, built.isFailure, retried.isSuccess, count == 0)
+      }
+    },
+    test("a build replacing a provider with one that is already ready leaves no claim on it") {
+      val api    = OpenFeatureAPI.createIsolated()
+      val shared = named("shared")
+      val ready  = named("ready")
+      val next   = named("next")
+      ZIO.scoped {
+        for {
+          _     <- ZIO.succeed { shared.gate.countDown(); ready.gate.countDown(); next.gate.countDown() }
+          a     <- syncBuild(api, shared, None, 10.seconds, owns = true)
+          _     <- syncBuild(api, shared, Some("d1"), 10.seconds)
+          _     <- syncBuild(api, ready, Some("e"), 10.seconds)
+          _     <- syncBuild(api, ready, Some("d1"), 10.seconds)
+          moved <- a.setProvider(next).exit
+        } yield assertTrue(moved.isSuccess)
       }
     },
     test("a failed swap's rollback binds the provider its own swap moved off, and leaves no claim behind") {

@@ -462,8 +462,8 @@ object RegistryReplaySpec extends ZIOSpecDefault {
         if (env.registryTopology) {
           val probe = env.domainProbes(d)
           val hold  = arm(env, probe)(_ == LifecycleProbe.Point.RegistryInsert(d))
-          // Create, held next, names the provider the build binds: the registry's map gives it.
-          val p = lookahead.filter(_.act.name == "Create").map(_.act.str("p"))
+          // Create, or CreateRefused, held next, names the provider the build binds: the registry's map gives it.
+          val p = lookahead.filter(s => s.act.name == "Create" || s.act.name == "CreateRefused").map(_.act.str("p"))
           for {
             // A domain the map holds nothing for builds from the default provider: leave the map alone then, so that
             // fallback is driven too.
@@ -519,6 +519,20 @@ object RegistryReplaySpec extends ZIOSpecDefault {
               .pipe(track(env))
             _ <- bound(Some(f))
           } yield put(i, _.copy(scope = Some(scope), build = Some(f), started = begun))
+
+      // The build's binding is refused under the API's lock, before anything is bound: getClient fails with
+      // ShutdownQueued, and Evict, held next, finds the build failed.
+      case "CreateRefused" =>
+        val i = act.str("i"); val p = provider(act.str("p")); val in = inst(i); val inits = p.inits.get()
+        for {
+          _ <- ZIO.succeed(in.hold.foreach(_.go()))
+          r <- joined(s"CreateRefused($i)", in.build.getOrElse(sys.error(s"CreateRefused($i): no build")))
+          _ <- r match {
+            case Left(e) if e.contains("ShutdownQueued") => ZIO.unit
+            case other => ZIO.fail(s"CreateRefused($i) with ${p.name}: not refused as queued, but $other")
+          }
+          _ <- check(p.inits.get() == inits, s"CreateRefused($i) starting no initialize() of ${p.name}")
+        } yield put(i, _.copy(hold = None))
 
       case "Complete" =>
         val i = act.str("i"); val p = provider(boundOf(i))

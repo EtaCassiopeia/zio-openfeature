@@ -38,4 +38,11 @@ OwnerCloseNeverReleasesLeftBehind ==
 \* refuses the second swap before anything changes (FeatureFlagsLive.runSwap, ApiInstances.claimSwapOff: ShutdownQueued).
 NoSwapIsRefusedAsQueued ==
     [][act'.name # "SwapRefused"]_GVars
+\* Registry topology: a domain's failed build left its provider in its slot, the default slot serves it too and swaps off
+\* it, and a retry of that domain with another provider comes while the swap is in flight. The retry would replace that
+\* provider in its slot, and the SDK would queue its shutdown behind the retry, which the swap's rollback would then
+\* close while the default slot serves it: the library refuses the retry before anything changes
+\* (ProviderRegistration.claimReplaced: ShutdownQueued).
+NoRetryIsRefusedAsQueued ==
+    [][act'.name # "CreateRefused"]_GVars
 =============================================================================

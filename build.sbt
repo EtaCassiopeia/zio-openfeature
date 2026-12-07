@@ -337,7 +337,7 @@ lazy val extras = (project in file("extras"))
       "dev.zio"     %% "zio-cache" % "0.2.8",
       "com.typesafe" % "config"    % "1.4.10",
       // Linearizability checks of the lock-free state machines. Test scope only.
-      "org.jetbrains.lincheck" % "lincheck" % "3.7" % Test
+      "org.jetbrains.lincheck" % "lincheck" % "4.0" % Test
     ),
     // Lincheck's model checker instruments classes through a dynamically attached agent; JDK 21+ warns about that
     // unless it is enabled explicitly.

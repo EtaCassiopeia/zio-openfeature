@@ -103,6 +103,11 @@ and a `compose` that throws. A timeout or the release landing while `verify` run
 `Timeout` or `FixRelease1`, then `LateArrive`: `AttemptOk` takes `acquire` and `verify` as one step, and the provider
 is released once `verify` no longer uses it, as a late constructor's is.
 
+There is no allowlist: every action under `Fix` must be taken. The per-transition counts are reported, never failed on.
+The report is the `acquire-traces` job's summary in the `Formal model` workflow, under "Acquire model: transitions the
+recorded runs take", on a pull request that runs the workflow, on `main` and nightly. When the job fails, the traces
+are kept as the `acquire-traces` artifact for 14 days.
+
 | Invariant | Tests that pin it, in `AcquireOwnershipSpec` |
 |:--|:--|
 | `NoLeak` | The tests under "a release while the provider is on its way", and "verify rejects, bare" |

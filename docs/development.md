@@ -210,6 +210,71 @@ model `LifecycleModelSpec` uses. A reach table lists the points each primary pas
 test rather than silently testing nothing. To hold a new point, add it to `LifecycleProbe.Point`, call `probe.at` there,
 and add it to the reach table.
 
+**Probe choreographies.** The interleaving grid holds one point at a time. A choreography holds several at once and lets
+them go in an order it chooses, so a race that needs three steps in one order happens every time, on the SDK's own
+threads as well as the library's fibers. It is a script (`Choreography` in testkit's tests): the points to hold, then
+steps that `drive` the instance (start a swap, have a provider emit, let a hanging `initialize()` return), `await` a
+point until it is parked, or `release` it. `ChoreographyReplaySpec.replay` runs a script on a fresh instance over
+`FaultyProvider`s: `p0` installed, `p1` to `p3` whose `initialize()` hangs until driven. It reports a step whose point
+was never parked within the bound, an end state other than the script's `expect`, a broken `invariant`, and an operation
+that did not end once every hold was let go. [Where code runs off a fiber](design/lifecycle.md#where-code-runs-off-a-fiber)
+maps which threads each point parks.
+
+A race TLC finds becomes a script without editing one by hand: `formal/lifecycle/choreography.py` takes TLC's
+counterexample to an invariant of a mutated model (`mutant`), or the shortest behaviour that reaches a state (`reach`),
+and writes the behaviour to `formal/lifecycle/choreographies/` and the script to
+`testkit/src/test/resources/choreographies/`. Its table of model actions to steps, and the actions it refuses, are in
+`formal/lifecycle/README.md`, "Choreographies". To turn one into a regression, from the repository root:
+
+```sh
+pin() { sed -n "s/^  $1: '\{0,1\}\([^' ]*\)'\{0,1\}$/\1/p" .github/workflows/formal.yml; }
+scripts/fetch-asset.sh "https://github.com/EtaCassiopeia/zio-openfeature/releases/download/$(pin TRACE_TLA_TOOLS_RELEASE)/tla2tools.jar" \
+  "$(pin TRACE_TLA_TOOLS_SHA256)" formal/lifecycle/tla2tools.jar
+scripts/fetch-asset.sh "https://github.com/tlaplus/CommunityModules/releases/download/$(pin COMMUNITY_MODULES_VERSION)/CommunityModules-deps.jar" \
+  "$(pin COMMUNITY_MODULES_SHA256)" formal/lifecycle/CommunityModules-deps.jar
+cd formal/lifecycle
+python3 choreography.py reach tla2tools.jar CommunityModules-deps.jar 'swap = None /\ status = "Stale"' my-race
+python3 -m unittest test_choreography
+cd ../..
+sbt "testkit/testOnly zio.openfeature.testkit.ChoreographyReplaySpec"
+```
+
+The jars are the TLC 1.8 build and community modules CI pins, checked against their SHA-256 (`formal/.gitignore`
+keeps them out of git). The replay spec then fails once, on purpose: "the code keeps to every committed choreography"
+lists the committed scripts by name, so a new one is added to that list, which makes it a deliberate regression rather
+than a stray file.
+
+A reported race the model does not reach, or one quicker to state than to find in TLC, is written by hand in a testkit
+spec and run through the same `replay`. `ChoreographyByHandSpec` is the worked example: the provider being replaced
+emits `STALE` while the swap is held before it binds, and the swap must still end `Ready`.
+
+```scala
+--8<-- "ChoreographyByHandSpec.scala:by-hand"
+```
+
+Three things to know when writing one:
+
+- A hold parks **every** reach of its point unless it names a `provider` or a `visit`. An unscoped `DeliverEvent` hold
+  also parks the new provider's `READY`, which nothing then releases, and the swap never ends.
+- `InitReturns` waits, within the bound, until the SDK has entered the provider's `initialize()` before letting it
+  return: the SDK runs it on its own pool and no probe point marks the entry. A script that drives it before the swap
+  has bound the provider (`await SdkBind`) waits for nothing, and the fixture's one-second init timeout fails the swap.
+- The bounds run on ZIO's clock, so the spec needs `TestAspect.withLiveClock`. Under the `TestClock` a script waits
+  forever.
+
+```sh
+sbt "testkit/testOnly zio.openfeature.testkit.ChoreographyByHandSpec"
+```
+
+**Why no deterministic runtime.** A simulator that owns every fiber and thread, with recorded decisions, exact replay
+and shrinking, was considered and not pursued. The checks that find drift between the code and the model, trace
+validation and model coverage, do not need one, and this repository already runs them. Taking over the Java SDK's four
+thread pools would mean simulating a model of the SDK's threading instead of the SDK, and the lifecycle bugs live
+in exactly that interaction. Every SDK upgrade would also need a guard. The recent concurrency bugs here were found
+without exact replay. The hard part was reproducing a race once found, which forced-order choreographies address
+without a new runtime. Revisit it when a bug reaches a release that only an exact interleaving replay could have
+caught.
+
 **Model checking.** `formal/` holds TLA+ models of the library's concurrent protocols. The `Formal model` workflow
 checks them with TLC, on a pull request that touches `formal/`, the workflow, or the code a model maps (the paths are
 listed in the workflow), and on `main`. Each model lists the code it describes in `formal/<model>/code-paths`. A pull
@@ -249,6 +314,15 @@ from a `tooling/tla2tools-*` prerelease of this repository, and TLAPS from a `to
 request the traces job checks the checker's fixtures and replays 2000 generated behaviours from a fixed seed, and the
 recorded-traces job validates the runs the lifecycle suites record, as on `main`, nightly and by hand; nightly the traces
 job replays 20000 behaviours from a rotating seed.
+
+**Model coverage.** A trace check that accepts every run proves little if the runs never take some of the model's
+actions. So the recorded runs are also checked for what they cover: every action of the lifecycle model
+(`validate.py --actions`) and of the registry model (`--reached`), and every action under `Fix` of the acquire model
+(`--coverage`), must be taken by some accepted run. The shared parts are in `formal/tracecheck.py`; what fails, what is
+only reported and the lists of exceptions are in each model's README (`formal/lifecycle/README.md`, "Action coverage";
+`formal/acquire/README.md`; `formal/registry/README.md`, "Trace validation"). Each job writes its report to the job
+summary of the `Formal model` workflow run: on a pull request that runs the workflow (one touching `formal/` or the
+code a model maps), on `main`, and nightly at ten times the simulation budget.
 
 To check a model change locally, run a pull request's bounds first. These are the commands for the lifecycle and
 registry models with TLC 1.7.4; the traces and the replay have their own in `formal/lifecycle/README.md`:

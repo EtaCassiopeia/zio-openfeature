@@ -27,7 +27,7 @@ Topologies:
 | `InitSettle(p, ok)` | settles the timed-out swap's still-running `initialize()` of `p` with `ok` | nothing more: the comparison after it waits for the shutdowns that follow |
 | `SwapOldShut(i)` | nothing: the SDK runs it in the binding | the replaced provider's `shutdown()` count reaching the model's |
 | `SwapFailMark(i)` | arms a hold at `FailedRegistration`, settles `p`'s `initialize()` failing | the hold reached |
-| `SwapFail(i)` | releases the hold, and lets the rollback's re-`initialize()` of the previous provider return (the model takes its success), then `drainSdk` | the swap failing |
+| `SwapFail(i)` | releases the hold, and lets the rollback's re-`initialize()` of the previous provider return (the model takes its success), then `drainSdk`. Only the rollback's own call: a step whose previous provider has a call in flight already fails, since that call belongs to another binding | the swap failing |
 | `FailMark(i)` | as `SwapFailMark`, under a shared build | the hold reached |
 | `FailDecide(i)` | releases the hold | a building instance's build failing |
 | `UserBind(d, p)` | `api.setProviderAndWait(d, p)`, settling `p`'s `initialize()` ok if one runs | the call returning |

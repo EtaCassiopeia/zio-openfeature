@@ -173,7 +173,9 @@ unsupported, as the SDK closes it if that call returns.
   - *A second timed-out swap off a provider a first one left waiting*, from another slot (`SwapTimeout`:
     `replaced[q] = None`): the provider then waits on two `initialize()` calls, where `replaced` holds one.
   - *A swap off a timed-out swap's provider while it initializes*, and an init deadline on it (`SwapStart`,
-    `FailMark`): the lifecycle model's (`SwapFailNoRollback`).
+    `FailMark`): the lifecycle model's (`SwapFailNoRollback`). Likewise a failed swap's rollback to a provider whose
+    `initialize()` another binding has in flight (`SwapFail`): the code skips that rollback and stays on the failed
+    provider.
   - *The user binding again a provider of theirs a timed-out swap left waiting* (`UserBind`), when that call then
     returns: the SDK's queued shutdown closes it under the new binding, which `InitSettle` does not follow. Unsupported
     (*The SDK's queued shutdown*); `Generate.tla` keeps every such binding out, and trace validation sees the call
@@ -326,10 +328,13 @@ one replay can drive, so every behaviour it writes is still a behaviour of the m
   waiting, `Registry.tla` refuses itself (*The SDK's queued shutdown*). A refused build is not generated
   (`CreateRefused` only of a pending provider): the replay drives no such refusal. Nor is a build that starts a call
   on such a provider (a registry retry on the slot still holding it): the code's rollback then skips a provider whose
-  `initialize()` is in flight, which is the lifecycle model's `SwapFailNoRollback`. `SwapRefused` is generated only
-  while the claiming swap waits on its call: one that reused a registration already initialized has returned in the
-  code, its claim released, though the model keeps it swapping until `SwapDone`. For the same
-  absorption, a failure's decision that may shut a provider down waits while a swap in flight would roll back to it.
+  `initialize()` is in flight, which is the lifecycle model's `SwapFailNoRollback`. The same two hold for a rollback
+  (`SwapFail`): none goes back to a provider whose `initialize()` another binding has in flight, which the code skips,
+  or to one a retry's binding replaced, which the SDK's queued shutdown would close while the slot serves it.
+  `SwapRefused` is generated only while the claiming swap waits on its call: one that reused a registration already
+  initialized has returned in the code, its claim released, though the model keeps it swapping until `SwapDone`.
+  For the same absorption, a failure's decision that may shut a provider down waits while a swap in flight would roll
+  back to it.
 - **No registry build times out** (`BuildTimeouts` is false): its wait runs on the live clock for the registry's
   init timeout, which the replay does not cut short. So no provider is left initializing with no slot holding it, and
   no build is refused: `BuildTimeout` and `CreateRefused` are by design absent, checked by `Builds.cfg` and driven by

@@ -93,8 +93,9 @@ def check_shape(behaviour, topology, absent, default_provider="p1"):
 
     TLC checks Generate.tla's invariants as it walks; this checks what a replay relies on in what it wrote: the ghost
     `total` counts every shutdown, a failed build is evicted next, a release is followed by the retry's failed build,
-    a Check by its Create (or the build's refusal), no Lookup repeats, the registry's default slot is built from `default_provider`, and no
-    action `absent` from the topology occurs."""
+    a Check by its Create (or the build's refusal), no Lookup repeats, the registry's default slot is built from
+    `default_provider`, no rollback (SwapFail) goes back to a provider whose initialize() is in flight or that a retry's
+    binding replaced, and no action `absent` from the topology occurs."""
     problems = []
     for k in range(1, len(behaviour)):
         before, after = behaviour[k - 1], behaviour[k]
@@ -117,6 +118,14 @@ def check_shape(behaviour, topology, absent, default_provider="p1"):
         if topology == "registry" and name == "Create" and after["domainOf"][act["i"]] == "default" \
                 and act["p"] != default_provider:
             problems.append(f"state {k}: the registry's default slot built from {act['p']}")
+        if name == "SwapFail" and before["prior"][act["i"]] != "None":
+            old = before["prior"][act["i"]]
+            if old in before["inFlight"]:
+                problems.append(f"state {k}: SwapFail of {act['i']} rolls back to {old}, "
+                                f"whose initialize() another binding has in flight")
+            if before["replaced"][old] != "None":
+                problems.append(f"state {k}: SwapFail of {act['i']} rolls back to {old}, "
+                                f"which a retry's binding replaced")
     return problems
 
 

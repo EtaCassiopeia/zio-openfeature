@@ -9,7 +9,7 @@ import dev.openfeature.sdk.{FeatureProvider => OFFeatureProvider, NoOpProvider, 
 
 /** The end-state check that `Quiescence.aspect` runs after each lifecycle test, fed known-good and known-bad states.
   * The aspect only reports what this check finds, so a check that stopped finding a violation would pass every spec it
-  * guards.
+  * guards. Sequential, since the aspect is applied to single tests here, where it orders nothing.
   */
 object EndStateCheckSpec extends ZIOSpecDefault {
 
@@ -166,7 +166,14 @@ object EndStateCheckSpec extends ZIOSpecDefault {
       } @@ Quiescence.aspect @@ TestAspect.failing,
       test("passes a test whose registered end state has none") {
         Registry.register(clean).as(assertCompletes)
+      } @@ Quiescence.aspect,
+      test("fails a checked test that starts while another is running, without running it") {
+        // This test is checked itself, so a checked run started inside it overlaps it.
+        Quiescence.checks
+          .perTest[Any, Nothing](ZIO.dieMessage("the body of an overlapping checked test ran"))
+          .either
+          .map(result => assertTrue(result.isLeft))
       } @@ Quiescence.aspect
     )
-  )
+  ) @@ TestAspect.sequential
 }

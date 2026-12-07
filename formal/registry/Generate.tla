@@ -26,11 +26,13 @@
 (*    registration, which `registered` abstracts (README).  No build binds *)
 (*    one another slot holds that is not ready, but a registry retry on    *)
 (*    the slot holding its failed provider: the build reads that           *)
-(*    registration's ERROR.  Nor one a retry's binding replaced: the SDK  *)
-(*    has its shutdown queued, which no instance's record shows.  Nor does *)
-(*    a failed swap roll back to one (SwapFail).                           *)
-(*  - No build refused for a provider a swap in flight is moving off       *)
-(*    (CreateRefused only of a pending one): the replay drives no refusal. *)
+(*    registration's ERROR.  Nor one a retry's binding replaced while that *)
+(*    retry builds: held by no slot, the library refuses it               *)
+(*    (ReplacedUnheld); held by one, the replay does not drive it.         *)
+(*  - A build refused (CreateRefused) only of a pending provider, or as a  *)
+(*    retry with another provider off one a swap in flight is moving off,  *)
+(*    while that swap waits on its call or its rollback (MovingOff): not   *)
+(*    of a provider a swap is moving off, held by no slot.                 *)
 (*    Nor a build that starts a call on one (a registry retry on the slot  *)
 (*    still holding it): the code's rollback then skips a provider whose   *)
 (*    initialize() is in flight, the lifecycle model's SwapFailNoRollback. *)
@@ -45,8 +47,9 @@
 (*  - No registry build times out (BuildTimeouts): its wait for readiness  *)
 (*    runs on the live clock for the registry's init timeout, which the    *)
 (*    replay does not cut short.  So no provider is left initializing      *)
-(*    with no slot holding it, and no build is refused (CreateRefused):    *)
-(*    Builds.cfg checks both, and the registry simulation drives them.     *)
+(*    with no slot holding it, and no build is refused for one             *)
+(*    (CreateRefused): Builds.cfg checks both, and the registry simulation *)
+(*    drives them.                                                         *)
 (*  - Steps the code takes in one go, with no probe point between them,    *)
 (*    stay adjacent (`then`): a failed registry build is evicted next, and *)
 (*    a swap whose provider another slot shares, already initialized, is   *)
@@ -122,8 +125,9 @@ Fresh(i) == Prov(i) \in inFlight
 \* its last registration: the library resets a stale attachment as it binds its wrapper. Not one a slot holds whose
 \* shutdown the library's wrapper absorbed, whose registration the SDK reuses (`registered` abstracts it). A build binds
 \* one another slot holds only once it is ready, or for a registry retry the failed provider its slot holds. Never one
-\* a retry's binding replaced: the SDK has its shutdown queued, which the library cannot see. (One a swap in flight is
-\* moving off, held by no slot, or one a timed-out swap left waiting, Registry.tla's own guards refuse.)
+\* a retry's binding replaced while that retry builds: the library refuses it when no slot holds it (ReplacedUnheld), and
+\* a binding a slot's registration lets through is not driven. (One a swap in flight is moving off, held by no slot, or
+\* one a timed-out swap left waiting, Registry.tla's own guards refuse.)
 BindOk(name, d, p) ==
     /\ replaced[p] = None
     /\ SlotsOf(p) # {} => p \in registered
@@ -162,6 +166,18 @@ CanFail(j) ==
     /\ lock = None
     /\ Fresh(j)
 
+\* A retry on d with p that the claim refuses (CreateRefused): a swap in flight is moving off the failed build's provider
+\* d's slot holds, and still holds its claim in the code: its call runs, or it failed and its rollback is still to come.
+\* Not of a provider in flight, or one held by no slot that a swap is moving off: the code refuses those earlier.
+RetryRefused(d, p) ==
+    /\ d \in Domains
+    /\ bound[d] \notin {None, p}
+    /\ \E j \in Instances : domainOf[j] = d /\ phase[j] = "evicted"
+    /\ bound[d] \notin userOwned
+    /\ d = Default => p = DefaultProvider
+    /\ p \notin inFlight /\ p \notin pending /\ ~SwappedOffUnheld(p) /\ ~ReplacedUnheld(p)
+    /\ \E j \in swapping : prior[j] = bound[d] /\ (Prov(j) \in inFlight \/ failedOn[j] = Prov(j))
+
 \* Create as Work takes it: right after its Check.
 CreateStep(i, p, own) ==
     /\ Free("Create", i)
@@ -187,6 +203,8 @@ CanCreateOn(d) ==
           /\ p \in userOwned => bound[d] = p \/ HeldVisibly(p)
     \* Or a build refused on a provider still initializing that no slot holds (CreateRefused).
     \/ Reg /\ \E p \in pending : SlotsOf(p) = {}
+    \* Or a retry with another provider refused: a swap in flight is moving off the one d's slot holds (CreateRefused).
+    \/ Reg /\ \E p \in Providers : RetryRefused(d, p)
 
 Work ==
     \/ /\ then = None
@@ -201,7 +219,9 @@ Work ==
          CreateStep(i, p, own) /\ act' = [name |-> "Create", i |-> i, p |-> p, own |-> own]
     \/ /\ Reg
        /\ \E i \in Instances, p \in Providers :
-            Free("Create", i) /\ p \in pending /\ CreateRefused(i, p) /\ act' = [name |-> "CreateRefused", i |-> i, p |-> p]
+            /\ Free("Create", i)
+            /\ p \in pending \/ RetryRefused(domainOf[i], p)
+            /\ CreateRefused(i, p) /\ act' = [name |-> "CreateRefused", i |-> i, p |-> p]
     \/ \E i \in Instances : Free("Complete", i) /\ Complete(i) /\ act' = [name |-> "Complete", i |-> i]
     \/ /\ Reg
        /\ \E i \in Instances :
@@ -239,6 +259,8 @@ Work ==
             /\ \/ \E j \in swapping : Prov(j) \in inFlight /\ prior[j] = p /\ SlotsOf(p) = {}
                \/ \E j \in swapping : Prov(j) \in inFlight /\ prior[j] = Prov(i)
                \/ Waiting(Prov(i))
+               \* A retry with another provider replaced it, and its call runs: the retry's claim.
+               \/ replaced[Prov(i)] \in inFlight
             /\ act' = [name |-> "SwapRefused", i |-> i, p |-> p]
     \/ then = None /\ \E i \in Instances : SwapDone(i) /\ act' = [name |-> "SwapDone", i |-> i]
     \* Only in the binding that shares the registration: the SDK's early shutdown runs there or not at all, since no
@@ -247,13 +269,11 @@ Work ==
          then = [name |-> "SwapOldShut", i |-> i] /\ SwapOldShut(i) /\ act' = [name |-> "SwapOldShut", i |-> i]
     \/ then = None /\ \E i \in Instances : Fresh(i) /\ SwapFailMark(i) /\ act' = [name |-> "SwapFailMark", i |-> i]
     \* No rollback to a provider whose initialize() another binding has in flight: the code skips that rollback, the
-    \* lifecycle model's SwapFailNoRollback. Nor to one a retry's binding replaced: the SDK's queued shutdown closes it
-    \* while the slot serves it, which the library cannot see (BindOk). The other call still settles, so the swap can
-    \* fail later.
+    \* lifecycle model's SwapFailNoRollback. The other call still settles, so the swap can fail later. (None to one a
+    \* retry's binding replaced: the claims keep that shape out, SwapOffNotQueued.)
     \/ /\ then = None
        /\ \E i \in Instances :
             /\ prior[i] \notin inFlight
-            /\ (prior[i] # None => replaced[prior[i]] = None)
             /\ SwapFail(i) /\ act' = [name |-> "SwapFail", i |-> i]
     \/ /\ then = None
        /\ AllowTimeouts

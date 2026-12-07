@@ -18,10 +18,11 @@ Topologies:
 | `Complete(i)` | settles `p`'s `initialize()` ok, if one runs | the build returning its instance |
 | `BuildFail(i)` | settles `p`'s `initialize()` failing, unless the `ReleaseReplaced` before it did | the failed client's `ScopeClose`, or the build ending |
 | `Evict(i)` | nothing | `getClient` failing |
-| `BuildTimeout(i, shut)`, `CreateRefused(i, p)` | not generated (`BuildTimeouts` is false): the replay cannot cut a registry build's wait for readiness short; `Builds.cfg` and the registry simulation cover them | |
+| `BuildTimeout(i, shut)` | not generated (`BuildTimeouts` is false): the replay cannot cut a registry build's wait for readiness short; `Builds.cfg` and the registry simulation cover it | |
+| `CreateRefused(i, p)` | generated only for a retry with another provider off a provider a swap in flight is moving off (`MovingOff`): lets the build held at `RegistryInsert` go and waits for it; a refusal of a provider still initializing needs `BuildTimeout`, so `Builds.cfg` and the registry simulation cover that one | `getClient` failing at once with `ShutdownQueued`, nothing bound and no `initialize()` started |
 | `ReleaseReplaced(i)` | settles the retry's `initialize()` failing | `FailDecided` from the previous failed client's `shutDownFailedBuild` |
 | `SwapStart(i, p)` | forks `registry.setProvider(d, p)` for a domain's client, `FeatureFlagsLive.setProvider(p)` otherwise | `SdkBind`, or `p`'s `initialize()` starting, or the swap ending |
-| `SwapRefused(i, p)` | calls the swap as `SwapStart` does, and waits for it | the swap failing at once with `ShutdownQueued`, nothing changed |
+| `SwapRefused(i, p)` | calls the swap as `SwapStart` does, and waits for it; generated off a provider another swap, or a retry with another provider, is moving off | the swap failing at once with `ShutdownQueued`, nothing changed |
 | `SwapDone(i)` | settles `p`'s `initialize()` ok, if one runs, then `drainSdk` (below) | the swap succeeding |
 | `SwapTimeout(i)` | fires the swap's deadline (`ScriptedInitDeadline.fire`) once its wait for `initialize()` is armed; the call keeps running | the swap failing with the deadline's `TimeoutException` |
 | `InitSettle(p, ok)` | settles the timed-out swap's still-running `initialize()` of `p` with `ok` | nothing more: the comparison after it waits for the shutdowns that follow |

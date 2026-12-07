@@ -29,6 +29,8 @@ TARGETS = [
      {"Instances": "{i1, i2}", "Domains": "{default, d1}", "Providers": "{p1, p2, p3}"}),
     ("swap-off-refused-as-queued", "shared", "NoSwapIsRefusedAsQueued",
      {"Instances": "{i1, i2}", "Domains": "{default, d1}", "Providers": "{p1, p2, p3}", "AllowTimeouts": "FALSE"}),
+    ("retry-refused-as-queued", "registry", "NoRetryIsRefusedAsQueued",
+     {"Instances": "{i1, i2, i3}", "Domains": "{default, d1}", "Providers": "{p1, p2, p3}", "AllowTimeouts": "FALSE"}),
 ]
 
 DEFAULTS = {

@@ -197,7 +197,7 @@ jobs:
         run: java -XX:+UseParallelGC -cp ../../tla2tools.jar tlc2.TLC -workers auto -deadlock -config "$TLC_CONFIG" Lifecycle.tla
       # The registry and shared-API model (formal/registry): the ownership rules of one API with several instances,
       # and the bugs they exclude as mutants. Seconds each (Concurrent.cfg, with a third provider, under a minute;
-      # Builds.cfg, with a third instance and no swaps, seconds), so on every pull request.
+      # Builds.cfg, with a third instance and one swap, under half a minute), so on every pull request.
       - name: Check the registry model
         working-directory: formal/registry
         run: |

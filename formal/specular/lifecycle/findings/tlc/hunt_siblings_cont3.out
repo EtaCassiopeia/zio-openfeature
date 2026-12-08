@@ -1,0 +1,91 @@
+TLC2 Version 2026.12.06.053005 (rev: ee917f6)
+Running breadth-first search Model-Checking with fp 9 and seed 8505172895191978534 with 4 workers on 10 cores with 1963MB heap and 1024MB offheap memory [pid: 81840] (Mac OS X 27.2.1 aarch64, Eclipse Adoptium 21.0.5 64bit, OffHeapDiskFPSet, DiskStateQueue).
+Parsing file spec/MC.tla
+Parsing file spec/base.tla
+Parsing file $TMPDIR/tlc-1404994494278373764/_TLCTrace.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file spec/Lifecycle.tla
+Parsing file $TMPDIR/tlc-1404994494278373764/Naturals.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file $TMPDIR/tlc-1404994494278373764/FiniteSets.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file $TMPDIR/tlc-1404994494278373764/TLC.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file $TMPDIR/tlc-1404994494278373764/Sequences.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file $TMPDIR/tlc-1404994494278373764/TLCExt.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Parsing file $TMPDIR/tlc-1404994494278373764/Integers.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module Lifecycle
+Semantic processing of module base
+Semantic processing of module Integers
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module MC
+Linting of module Lifecycle
+Linting of module base
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module MC
+line 121, col 7 to line 121, col 24 of module MC
+
+The field name "NoAdmitElapsedSwap" in the record constructor is identical to the existing definition or declaration
+named NoAdmitElapsedSwap, located at line 377, col 1 to line 377, col 106 of module base.
+The field in the record will not take the value of the NoAdmitElapsedSwap definition or declaration.
+In TLA+, field names in records are strings, regardless of any similarly named declarations or definitions.
+Therefore, DOMAIN [NoAdmitElapsedSwap |-> ...] = {"NoAdmitElapsedSwap"} holds true.
+
+
+
+line 122, col 7 to line 122, col 32 of module MC
+
+The field name "NoStillShuttingDownRefusal" in the record constructor is identical to the existing definition or declaration
+named NoStillShuttingDownRefusal, located at line 378, col 1 to line 378, col 94 of module base.
+The field in the record will not take the value of the NoStillShuttingDownRefusal definition or declaration.
+In TLA+, field names in records are strings, regardless of any similarly named declarations or definitions.
+Therefore, DOMAIN [NoStillShuttingDownRefusal |-> ...] = {"NoStillShuttingDownRefusal"} holds true.
+
+
+
+line 123, col 7 to line 123, col 23 of module MC
+
+The field name "NoRollbackTimeout" in the record constructor is identical to the existing definition or declaration
+named NoRollbackTimeout, located at line 379, col 1 to line 380, col 47 of module base.
+The field in the record will not take the value of the NoRollbackTimeout definition or declaration.
+In TLA+, field names in records are strings, regardless of any similarly named declarations or definitions.
+Therefore, DOMAIN [NoRollbackTimeout |-> ...] = {"NoRollbackTimeout"} holds true.
+
+
+
+line 124, col 7 to line 124, col 27 of module MC
+
+The field name "NoWatcherSelfShutdown" in the record constructor is identical to the existing definition or declaration
+named NoWatcherSelfShutdown, located at line 381, col 1 to line 381, col 71 of module base.
+The field in the record will not take the value of the NoWatcherSelfShutdown definition or declaration.
+In TLA+, field names in records are strings, regardless of any similarly named declarations or definitions.
+Therefore, DOMAIN [NoWatcherSelfShutdown |-> ...] = {"NoWatcherSelfShutdown"} holds true.
+
+
+
+line 125, col 7 to line 125, col 21 of module MC
+
+The field name "NoSiblingQueued" in the record constructor is identical to the existing definition or declaration
+named NoSiblingQueued, located at line 382, col 1 to line 382, col 61 of module base.
+The field in the record will not take the value of the NoSiblingQueued definition or declaration.
+In TLA+, field names in records are strings, regardless of any similarly named declarations or definitions.
+Therefore, DOMAIN [NoSiblingQueued |-> ...] = {"NoSiblingQueued"} holds true.
+
+
+
+Starting... (2026-12-08 01:14:27)
+Computing initial states...
+Computed 2 initial states...
+Finished computing initial states: 4 distinct states generated at 2026-12-08 01:14:27.
+Progress(13) at 2026-12-08 01:14:30: 1,261,253 states generated (1,261,253 s/min), 393,567 distinct states found (393,567 ds/min), 190,552 states left on queue.
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 3.3E-6
+  based on the actual fingerprints:  val = 4.1E-7
+20464105 states generated, 3661888 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 25.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 22 and the 95th percentile is 3).
+Finished in 44s at (2026-12-08 01:15:11)

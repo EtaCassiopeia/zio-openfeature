@@ -1,0 +1,3 @@
+# Written by <model>/harness/run.sh: raw and labelled traces, validation results, coverage of the rerun.
+*/out/
+__pycache__/

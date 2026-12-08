@@ -1,0 +1,477 @@
+TLC2 Version 2026.12.06.053005 (rev: ee917f6)
+Running breadth-first search Model-Checking with fp 63 and seed 5600542098446904969 with 2 workers on 10 cores with 1441MB heap and 512MB offheap memory [pid: 81257] (Mac OS X 27.2.1 aarch64, Eclipse Adoptium 21.0.5 64bit, OffHeapDiskFPSet, DiskStateQueue).
+Parsing file spec/MC.tla
+Parsing file spec/base.tla
+Parsing file $TMPDIR/tlc-15836706925553565707/_TLCTrace.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file spec/Lifecycle.tla
+Parsing file $TMPDIR/tlc-15836706925553565707/Naturals.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file $TMPDIR/tlc-15836706925553565707/FiniteSets.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file $TMPDIR/tlc-15836706925553565707/TLC.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file $TMPDIR/tlc-15836706925553565707/Sequences.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file $TMPDIR/tlc-15836706925553565707/TLCExt.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Parsing file $TMPDIR/tlc-15836706925553565707/Integers.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module Lifecycle
+Semantic processing of module base
+Semantic processing of module Integers
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module MC
+Linting of module Lifecycle
+Linting of module base
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module MC
+line 121, col 7 to line 121, col 24 of module MC
+
+The field name "NoAdmitElapsedSwap" in the record constructor is identical to the existing definition or declaration
+named NoAdmitElapsedSwap, located at line 377, col 1 to line 377, col 106 of module base.
+The field in the record will not take the value of the NoAdmitElapsedSwap definition or declaration.
+In TLA+, field names in records are strings, regardless of any similarly named declarations or definitions.
+Therefore, DOMAIN [NoAdmitElapsedSwap |-> ...] = {"NoAdmitElapsedSwap"} holds true.
+
+
+
+line 122, col 7 to line 122, col 32 of module MC
+
+The field name "NoStillShuttingDownRefusal" in the record constructor is identical to the existing definition or declaration
+named NoStillShuttingDownRefusal, located at line 378, col 1 to line 378, col 94 of module base.
+The field in the record will not take the value of the NoStillShuttingDownRefusal definition or declaration.
+In TLA+, field names in records are strings, regardless of any similarly named declarations or definitions.
+Therefore, DOMAIN [NoStillShuttingDownRefusal |-> ...] = {"NoStillShuttingDownRefusal"} holds true.
+
+
+
+line 123, col 7 to line 123, col 23 of module MC
+
+The field name "NoRollbackTimeout" in the record constructor is identical to the existing definition or declaration
+named NoRollbackTimeout, located at line 379, col 1 to line 380, col 47 of module base.
+The field in the record will not take the value of the NoRollbackTimeout definition or declaration.
+In TLA+, field names in records are strings, regardless of any similarly named declarations or definitions.
+Therefore, DOMAIN [NoRollbackTimeout |-> ...] = {"NoRollbackTimeout"} holds true.
+
+
+
+line 124, col 7 to line 124, col 27 of module MC
+
+The field name "NoWatcherSelfShutdown" in the record constructor is identical to the existing definition or declaration
+named NoWatcherSelfShutdown, located at line 381, col 1 to line 381, col 71 of module base.
+The field in the record will not take the value of the NoWatcherSelfShutdown definition or declaration.
+In TLA+, field names in records are strings, regardless of any similarly named declarations or definitions.
+Therefore, DOMAIN [NoWatcherSelfShutdown |-> ...] = {"NoWatcherSelfShutdown"} holds true.
+
+
+
+line 125, col 7 to line 125, col 21 of module MC
+
+The field name "NoSiblingQueued" in the record constructor is identical to the existing definition or declaration
+named NoSiblingQueued, located at line 382, col 1 to line 382, col 61 of module base.
+The field in the record will not take the value of the NoSiblingQueued definition or declaration.
+In TLA+, field names in records are strings, regardless of any similarly named declarations or definitions.
+Therefore, DOMAIN [NoSiblingQueued |-> ...] = {"NoSiblingQueued"} holds true.
+
+
+
+Starting... (2026-12-08 01:11:45)
+Computing initial states...
+Computed 2 initial states...
+Finished computing initial states: 4 distinct states generated at 2026-12-08 01:11:46.
+Error: Invariant TearDownOnce is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ sibPending = (p0 :> FALSE @@ p1 :> FALSE @@ p2 :> FALSE)
+/\ lock = "free"
+/\ owns = FALSE
+/\ inits = (p0 :> 0 @@ p1 :> 0 @@ p2 :> 0)
+/\ shutBehaviour = (p0 :> "ok" @@ p1 :> "ok" @@ p2 :> "ok")
+/\ swaps = 0
+/\ evals = <<>>
+/\ sdk = (p0 :> "READY" @@ p1 :> "NONE" @@ p2 :> "NONE")
+/\ bound = p0
+/\ oldPending = (p0 :> FALSE @@ p1 :> FALSE @@ p2 :> FALSE)
+/\ orphans = {}
+/\ pending = None
+/\ faults = [ admitElapsed |-> 0,
+  rollbackTimeout |-> 0,
+  watcherElapsed |-> 0,
+  siblingMove |-> 0,
+  siblingTearDown |-> 0 ]
+/\ twoInits = FALSE
+/\ installed = p0
+/\ running = (p0 :> FALSE @@ p1 :> FALSE @@ p2 :> FALSE)
+/\ prevOf = (p0 :> None @@ p1 :> None @@ p2 :> None)
+/\ shutOutcome = (p0 :> "none" @@ p1 :> "none" @@ p2 :> "none")
+/\ shutDown = FALSE
+/\ dead = (p0 :> FALSE @@ p1 :> FALSE @@ p2 :> FALSE)
+/\ apiTornBy = "none"
+/\ emitted = 0
+/\ events = {}
+/\ shuts = (p0 :> 0 @@ p1 :> 0 @@ p2 :> 0)
+/\ status = "Ready"
+/\ closed = FALSE
+/\ swap = None
+/\ ran = (p0 :> TRUE @@ p1 :> FALSE @@ p2 :> FALSE)
+/\ bridgeOn = TRUE
+/\ gate = FALSE
+
+State 2: <MCNext line 78, col 8 to line 78, col 41 of module MC>
+/\ sibPending = (p0 :> FALSE @@ p1 :> TRUE @@ p2 :> FALSE)
+/\ lock = "free"
+/\ owns = FALSE
+/\ inits = (p0 :> 0 @@ p1 :> 0 @@ p2 :> 0)
+/\ shutBehaviour = (p0 :> "ok" @@ p1 :> "ok" @@ p2 :> "ok")
+/\ swaps = 0
+/\ evals = <<>>
+/\ sdk = (p0 :> "READY" @@ p1 :> "NONE" @@ p2 :> "NONE")
+/\ bound = p0
+/\ oldPending = (p0 :> FALSE @@ p1 :> FALSE @@ p2 :> FALSE)
+/\ orphans = {}
+/\ pending = None
+/\ faults = [ admitElapsed |-> 0,
+  rollbackTimeout |-> 0,
+  watcherElapsed |-> 0,
+  siblingMove |-> 1,
+  siblingTearDown |-> 0 ]
+/\ twoInits = FALSE
+/\ installed = p0
+/\ running = (p0 :> FALSE @@ p1 :> FALSE @@ p2 :> FALSE)
+/\ prevOf = (p0 :> None @@ p1 :> None @@ p2 :> None)
+/\ shutOutcome = (p0 :> "none" @@ p1 :> "none" @@ p2 :> "none")
+/\ shutDown = FALSE
+/\ dead = (p0 :> FALSE @@ p1 :> FALSE @@ p2 :> FALSE)
+/\ apiTornBy = "none"
+/\ emitted = 0
+/\ events = {}
+/\ shuts = (p0 :> 0 @@ p1 :> 0 @@ p2 :> 0)
+/\ status = "Ready"
+/\ closed = FALSE
+/\ swap = None
+/\ ran = (p0 :> TRUE @@ p1 :> FALSE @@ p2 :> FALSE)
+/\ bridgeOn = TRUE
+/\ gate = FALSE
+
+State 3: <MCNext line 78, col 8 to line 78, col 41 of module MC>
+/\ sibPending = (p0 :> FALSE @@ p1 :> TRUE @@ p2 :> FALSE)
+/\ lock = "swap"
+/\ owns = FALSE
+/\ inits = (p0 :> 0 @@ p1 :> 0 @@ p2 :> 0)
+/\ shutBehaviour = (p0 :> "ok" @@ p1 :> "ok" @@ p2 :> "ok")
+/\ swaps = 1
+/\ evals = <<>>
+/\ sdk = (p0 :> "READY" @@ p1 :> "NONE" @@ p2 :> "NONE")
+/\ bound = p0
+/\ oldPending = (p0 :> FALSE @@ p1 :> FALSE @@ p2 :> FALSE)
+/\ orphans = {}
+/\ pending = None
+/\ faults = [ admitElapsed |-> 0,
+  rollbackTimeout |-> 0,
+  watcherElapsed |-> 0,
+  siblingMove |-> 1,
+  siblingTearDown |-> 0 ]
+/\ twoInits = FALSE
+/\ installed = p1
+/\ running = (p0 :> FALSE @@ p1 :> FALSE @@ p2 :> FALSE)
+/\ prevOf = (p0 :> None @@ p1 :> None @@ p2 :> None)
+/\ shutOutcome = (p0 :> "none" @@ p1 :> "none" @@ p2 :> "none")
+/\ shutDown = FALSE
+/\ dead = (p0 :> FALSE @@ p1 :> FALSE @@ p2 :> FALSE)
+/\ apiTornBy = "none"
+/\ emitted = 0
+/\ events = {}
+/\ shuts = (p0 :> 0 @@ p1 :> 0 @@ p2 :> 0)
+/\ status = "NotReady"
+/\ closed = FALSE
+/\ swap = [ prev |-> p0,
+  new |-> p1,
+  phase |-> "bind",
+  before |-> "Ready",
+  settled |-> "NONE" ]
+/\ ran = (p0 :> TRUE @@ p1 :> FALSE @@ p2 :> FALSE)
+/\ bridgeOn = TRUE
+/\ gate = TRUE
+
+State 4: <MCNext line 78, col 8 to line 78, col 41 of module MC>
+/\ sibPending = (p0 :> FALSE @@ p1 :> TRUE @@ p2 :> FALSE)
+/\ lock = "swap"
+/\ owns = FALSE
+/\ inits = (p0 :> 0 @@ p1 :> 1 @@ p2 :> 0)
+/\ shutBehaviour = (p0 :> "ok" @@ p1 :> "ok" @@ p2 :> "ok")
+/\ swaps = 1
+/\ evals = <<>>
+/\ sdk = (p0 :> "READY" @@ p1 :> "NOT_READY" @@ p2 :> "NONE")
+/\ bound = p1
+/\ oldPending = (p0 :> FALSE @@ p1 :> FALSE @@ p2 :> FALSE)
+/\ orphans = {}
+/\ pending = None
+/\ faults = [ admitElapsed |-> 0,
+  rollbackTimeout |-> 0,
+  watcherElapsed |-> 0,
+  siblingMove |-> 1,
+  siblingTearDown |-> 0 ]
+/\ twoInits = FALSE
+/\ installed = p1
+/\ running = (p0 :> FALSE @@ p1 :> FALSE @@ p2 :> FALSE)
+/\ prevOf = (p0 :> None @@ p1 :> p0 @@ p2 :> None)
+/\ shutOutcome = (p0 :> "none" @@ p1 :> "none" @@ p2 :> "none")
+/\ shutDown = FALSE
+/\ dead = (p0 :> FALSE @@ p1 :> FALSE @@ p2 :> FALSE)
+/\ apiTornBy = "none"
+/\ emitted = 0
+/\ events = {}
+/\ shuts = (p0 :> 0 @@ p1 :> 0 @@ p2 :> 0)
+/\ status = "NotReady"
+/\ closed = FALSE
+/\ swap = [ prev |-> p0,
+  new |-> p1,
+  phase |-> "wait",
+  before |-> "Ready",
+  settled |-> "NONE" ]
+/\ ran = (p0 :> TRUE @@ p1 :> FALSE @@ p2 :> FALSE)
+/\ bridgeOn = TRUE
+/\ gate = TRUE
+
+State 5: <MCNext line 78, col 8 to line 78, col 41 of module MC>
+/\ sibPending = (p0 :> FALSE @@ p1 :> TRUE @@ p2 :> FALSE)
+/\ lock = "swap"
+/\ owns = FALSE
+/\ inits = (p0 :> 0 @@ p1 :> 0 @@ p2 :> 0)
+/\ shutBehaviour = (p0 :> "ok" @@ p1 :> "ok" @@ p2 :> "ok")
+/\ swaps = 1
+/\ evals = <<>>
+/\ sdk = (p0 :> "READY" @@ p1 :> "ERROR" @@ p2 :> "NONE")
+/\ bound = p1
+/\ oldPending = (p0 :> FALSE @@ p1 :> FALSE @@ p2 :> FALSE)
+/\ orphans = {}
+/\ pending = None
+/\ faults = [ admitElapsed |-> 0,
+  rollbackTimeout |-> 0,
+  watcherElapsed |-> 0,
+  siblingMove |-> 1,
+  siblingTearDown |-> 0 ]
+/\ twoInits = FALSE
+/\ installed = p1
+/\ running = (p0 :> FALSE @@ p1 :> FALSE @@ p2 :> FALSE)
+/\ prevOf = (p0 :> None @@ p1 :> p0 @@ p2 :> None)
+/\ shutOutcome = (p0 :> "none" @@ p1 :> "none" @@ p2 :> "none")
+/\ shutDown = FALSE
+/\ dead = (p0 :> FALSE @@ p1 :> FALSE @@ p2 :> FALSE)
+/\ apiTornBy = "none"
+/\ emitted = 0
+/\ events = {[p |-> p1, e |-> "ERROR"]}
+/\ shuts = (p0 :> 0 @@ p1 :> 0 @@ p2 :> 0)
+/\ status = "NotReady"
+/\ closed = FALSE
+/\ swap = [ prev |-> p0,
+  new |-> p1,
+  phase |-> "wait",
+  before |-> "Ready",
+  settled |-> "NONE" ]
+/\ ran = (p0 :> TRUE @@ p1 :> FALSE @@ p2 :> FALSE)
+/\ bridgeOn = TRUE
+/\ gate = TRUE
+
+State 6: <MCNext line 78, col 8 to line 78, col 41 of module MC>
+/\ sibPending = (p0 :> FALSE @@ p1 :> FALSE @@ p2 :> FALSE)
+/\ lock = "swap"
+/\ owns = FALSE
+/\ inits = (p0 :> 0 @@ p1 :> 0 @@ p2 :> 0)
+/\ shutBehaviour = (p0 :> "ok" @@ p1 :> "ok" @@ p2 :> "ok")
+/\ swaps = 1
+/\ evals = <<>>
+/\ sdk = (p0 :> "READY" @@ p1 :> "ERROR" @@ p2 :> "NONE")
+/\ bound = p1
+/\ oldPending = (p0 :> FALSE @@ p1 :> FALSE @@ p2 :> FALSE)
+/\ orphans = {}
+/\ pending = None
+/\ faults = [ admitElapsed |-> 0,
+  rollbackTimeout |-> 0,
+  watcherElapsed |-> 0,
+  siblingMove |-> 1,
+  siblingTearDown |-> 0 ]
+/\ twoInits = FALSE
+/\ installed = p1
+/\ running = (p0 :> FALSE @@ p1 :> FALSE @@ p2 :> FALSE)
+/\ prevOf = (p0 :> None @@ p1 :> p0 @@ p2 :> None)
+/\ shutOutcome = (p0 :> "none" @@ p1 :> "ok" @@ p2 :> "none")
+/\ shutDown = FALSE
+/\ dead = (p0 :> FALSE @@ p1 :> FALSE @@ p2 :> FALSE)
+/\ apiTornBy = "none"
+/\ emitted = 0
+/\ events = {[p |-> p1, e |-> "ERROR"]}
+/\ shuts = (p0 :> 0 @@ p1 :> 1 @@ p2 :> 0)
+/\ status = "NotReady"
+/\ closed = FALSE
+/\ swap = [ prev |-> p0,
+  new |-> p1,
+  phase |-> "wait",
+  before |-> "Ready",
+  settled |-> "NONE" ]
+/\ ran = (p0 :> TRUE @@ p1 :> FALSE @@ p2 :> FALSE)
+/\ bridgeOn = TRUE
+/\ gate = TRUE
+
+State 7: <MCNext line 78, col 8 to line 78, col 41 of module MC>
+/\ sibPending = (p0 :> FALSE @@ p1 :> FALSE @@ p2 :> FALSE)
+/\ lock = "swap"
+/\ owns = FALSE
+/\ inits = (p0 :> 0 @@ p1 :> 0 @@ p2 :> 0)
+/\ shutBehaviour = (p0 :> "ok" @@ p1 :> "ok" @@ p2 :> "ok")
+/\ swaps = 1
+/\ evals = <<>>
+/\ sdk = (p0 :> "READY" @@ p1 :> "ERROR" @@ p2 :> "NONE")
+/\ bound = p0
+/\ oldPending = (p0 :> FALSE @@ p1 :> TRUE @@ p2 :> FALSE)
+/\ orphans = {}
+/\ pending = None
+/\ faults = [ admitElapsed |-> 0,
+  rollbackTimeout |-> 0,
+  watcherElapsed |-> 0,
+  siblingMove |-> 1,
+  siblingTearDown |-> 0 ]
+/\ twoInits = FALSE
+/\ installed = p0
+/\ running = (p0 :> FALSE @@ p1 :> FALSE @@ p2 :> FALSE)
+/\ prevOf = (p0 :> p1 @@ p1 :> p0 @@ p2 :> None)
+/\ shutOutcome = (p0 :> "none" @@ p1 :> "ok" @@ p2 :> "none")
+/\ shutDown = FALSE
+/\ dead = (p0 :> FALSE @@ p1 :> FALSE @@ p2 :> FALSE)
+/\ apiTornBy = "none"
+/\ emitted = 0
+/\ events = {[p |-> p0, e |-> "READY"], [p |-> p1, e |-> "ERROR"]}
+/\ shuts = (p0 :> 0 @@ p1 :> 1 @@ p2 :> 0)
+/\ status = "Ready"
+/\ closed = FALSE
+/\ swap = [ prev |-> p0,
+  new |-> p1,
+  phase |-> "reconcile",
+  before |-> "Ready",
+  settled |-> "NONE" ]
+/\ ran = (p0 :> TRUE @@ p1 :> FALSE @@ p2 :> FALSE)
+/\ bridgeOn = TRUE
+/\ gate = TRUE
+
+State 8: <MCNext line 78, col 8 to line 78, col 41 of module MC>
+/\ sibPending = (p0 :> FALSE @@ p1 :> FALSE @@ p2 :> FALSE)
+/\ lock = "free"
+/\ owns = FALSE
+/\ inits = (p0 :> 0 @@ p1 :> 0 @@ p2 :> 0)
+/\ shutBehaviour = (p0 :> "ok" @@ p1 :> "ok" @@ p2 :> "ok")
+/\ swaps = 1
+/\ evals = <<>>
+/\ sdk = (p0 :> "READY" @@ p1 :> "ERROR" @@ p2 :> "NONE")
+/\ bound = p0
+/\ oldPending = (p0 :> FALSE @@ p1 :> TRUE @@ p2 :> FALSE)
+/\ orphans = {}
+/\ pending = None
+/\ faults = [ admitElapsed |-> 0,
+  rollbackTimeout |-> 0,
+  watcherElapsed |-> 0,
+  siblingMove |-> 1,
+  siblingTearDown |-> 0 ]
+/\ twoInits = FALSE
+/\ installed = p0
+/\ running = (p0 :> FALSE @@ p1 :> FALSE @@ p2 :> FALSE)
+/\ prevOf = (p0 :> p1 @@ p1 :> p0 @@ p2 :> None)
+/\ shutOutcome = (p0 :> "none" @@ p1 :> "ok" @@ p2 :> "none")
+/\ shutDown = FALSE
+/\ dead = (p0 :> FALSE @@ p1 :> FALSE @@ p2 :> FALSE)
+/\ apiTornBy = "none"
+/\ emitted = 0
+/\ events = {[p |-> p0, e |-> "READY"], [p |-> p1, e |-> "ERROR"]}
+/\ shuts = (p0 :> 0 @@ p1 :> 1 @@ p2 :> 0)
+/\ status = "Ready"
+/\ closed = FALSE
+/\ swap = None
+/\ ran = (p0 :> TRUE @@ p1 :> FALSE @@ p2 :> FALSE)
+/\ bridgeOn = TRUE
+/\ gate = FALSE
+
+State 9: <MCNext line 78, col 8 to line 78, col 41 of module MC>
+/\ sibPending = (p0 :> FALSE @@ p1 :> FALSE @@ p2 :> FALSE)
+/\ lock = "swap"
+/\ owns = FALSE
+/\ inits = (p0 :> 0 @@ p1 :> 0 @@ p2 :> 0)
+/\ shutBehaviour = (p0 :> "ok" @@ p1 :> "ok" @@ p2 :> "ok")
+/\ swaps = 2
+/\ evals = <<>>
+/\ sdk = (p0 :> "READY" @@ p1 :> "ERROR" @@ p2 :> "NONE")
+/\ bound = p0
+/\ oldPending = (p0 :> FALSE @@ p1 :> TRUE @@ p2 :> FALSE)
+/\ orphans = {}
+/\ pending = None
+/\ faults = [ admitElapsed |-> 0,
+  rollbackTimeout |-> 0,
+  watcherElapsed |-> 0,
+  siblingMove |-> 1,
+  siblingTearDown |-> 0 ]
+/\ twoInits = FALSE
+/\ installed = p1
+/\ running = (p0 :> FALSE @@ p1 :> FALSE @@ p2 :> FALSE)
+/\ prevOf = (p0 :> p1 @@ p1 :> p0 @@ p2 :> None)
+/\ shutOutcome = (p0 :> "none" @@ p1 :> "ok" @@ p2 :> "none")
+/\ shutDown = FALSE
+/\ dead = (p0 :> FALSE @@ p1 :> FALSE @@ p2 :> FALSE)
+/\ apiTornBy = "none"
+/\ emitted = 0
+/\ events = {[p |-> p0, e |-> "READY"], [p |-> p1, e |-> "ERROR"]}
+/\ shuts = (p0 :> 0 @@ p1 :> 1 @@ p2 :> 0)
+/\ status = "NotReady"
+/\ closed = FALSE
+/\ swap = [ prev |-> p0,
+  new |-> p1,
+  phase |-> "bind",
+  before |-> "Ready",
+  settled |-> "NONE" ]
+/\ ran = (p0 :> TRUE @@ p1 :> FALSE @@ p2 :> FALSE)
+/\ bridgeOn = TRUE
+/\ gate = TRUE
+
+State 10: <MCNext line 78, col 8 to line 78, col 41 of module MC>
+/\ sibPending = (p0 :> FALSE @@ p1 :> FALSE @@ p2 :> FALSE)
+/\ lock = "swap"
+/\ owns = FALSE
+/\ inits = (p0 :> 0 @@ p1 :> 1 @@ p2 :> 0)
+/\ shutBehaviour = (p0 :> "ok" @@ p1 :> "ok" @@ p2 :> "ok")
+/\ swaps = 2
+/\ evals = <<>>
+/\ sdk = (p0 :> "READY" @@ p1 :> "NOT_READY" @@ p2 :> "NONE")
+/\ bound = p1
+/\ oldPending = (p0 :> FALSE @@ p1 :> TRUE @@ p2 :> FALSE)
+/\ orphans = {}
+/\ pending = None
+/\ faults = [ admitElapsed |-> 0,
+  rollbackTimeout |-> 0,
+  watcherElapsed |-> 0,
+  siblingMove |-> 1,
+  siblingTearDown |-> 0 ]
+/\ twoInits = FALSE
+/\ installed = p1
+/\ running = (p0 :> FALSE @@ p1 :> FALSE @@ p2 :> FALSE)
+/\ prevOf = (p0 :> p1 @@ p1 :> p0 @@ p2 :> None)
+/\ shutOutcome = (p0 :> "none" @@ p1 :> "none" @@ p2 :> "none")
+/\ shutDown = FALSE
+/\ dead = (p0 :> FALSE @@ p1 :> FALSE @@ p2 :> FALSE)
+/\ apiTornBy = "none"
+/\ emitted = 0
+/\ events = {[p |-> p0, e |-> "READY"], [p |-> p1, e |-> "ERROR"]}
+/\ shuts = (p0 :> 0 @@ p1 :> 0 @@ p2 :> 0)
+/\ status = "NotReady"
+/\ closed = FALSE
+/\ swap = [ prev |-> p0,
+  new |-> p1,
+  phase |-> "wait",
+  before |-> "Ready",
+  settled |-> "NONE" ]
+/\ ran = (p0 :> TRUE @@ p1 :> FALSE @@ p2 :> FALSE)
+/\ bridgeOn = TRUE
+/\ gate = TRUE
+
+158121 states generated, 58284 distinct states found, 29814 states left on queue.
+The depth of the complete state graph search is 10.
+Checkpointing of run states/tlc-states-BQersL/26-12-08-01-11-45.593
+Checkpointing completed at (2026-12-08 01:11:47)
+Finished in 02s at (2026-12-08 01:11:47)
+Trace exploration spec path: ./MC_TTrace_1796710305.tla

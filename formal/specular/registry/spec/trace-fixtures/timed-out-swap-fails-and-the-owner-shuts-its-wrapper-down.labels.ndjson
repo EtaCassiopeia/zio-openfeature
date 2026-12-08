@@ -1,0 +1,8 @@
+{"action": "Check", "instance": "i1", "domain": "d1", "constants": {"instances": ["i1"], "providers": ["p1", "p2"], "domains": ["default", "d1"], "swaps": 1}}
+{"action": "Create", "instance": "i1", "provider": "p1", "own": true, "constants": {"instances": ["i1"], "providers": ["p1", "p2"], "domains": ["default", "d1"], "swaps": 1}}
+{"action": "Complete", "instance": "i1", "constants": {"instances": ["i1"], "providers": ["p1", "p2"], "domains": ["default", "d1"], "swaps": 1}}
+{"action": "SwapStart", "instance": "i1", "provider": "p2", "constants": {"instances": ["i1"], "providers": ["p1", "p2"], "domains": ["default", "d1"], "swaps": 1}}
+{"action": "SwapTimeout", "instance": "i1", "recorded": 1, "constants": {"instances": ["i1"], "providers": ["p1", "p2"], "domains": ["default", "d1"], "swaps": 1}}
+{"action": "InitSettle", "provider": "p2", "ok": false, "constants": {"instances": ["i1"], "providers": ["p1", "p2"], "domains": ["default", "d1"], "swaps": 1}}
+{"action": "OwnerClose", "instance": "i1", "constants": {"instances": ["i1"], "providers": ["p1", "p2"], "domains": ["default", "d1"], "swaps": 1}}
+{"action": "End", "shuts": {"p1": 1, "p2": 1}, "late": {"p1": 0, "p2": 0}, "constants": {"instances": ["i1"], "providers": ["p1", "p2"], "domains": ["default", "d1"], "swaps": 1}}

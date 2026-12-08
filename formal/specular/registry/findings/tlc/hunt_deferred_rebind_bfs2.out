@@ -1,0 +1,473 @@
+TLC2 Version 2026.12.06.053005 (rev: ee917f6)
+Running breadth-first search Model-Checking with fp 1 and seed -5032059976495723084 with 5 workers on 10 cores with 3925MB heap and 2048MB offheap memory [pid: 34039] (Mac OS X 27.2.1 aarch64, Eclipse Adoptium 21.0.5 64bit, OffHeapDiskFPSet, DiskStateQueue).
+Parsing file spec/MC.tla
+Parsing file spec/base.tla
+Parsing file $TMPDIR/tlc-16398883236450035666/_JsonTrace.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/_JsonTrace.tla)
+Parsing file $TMPDIR/tlc-16398883236450035666/_TLCTrace.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file spec/Registry.tla
+Parsing file $TMPDIR/tlc-16398883236450035666/Naturals.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file $TMPDIR/tlc-16398883236450035666/FiniteSets.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file $TMPDIR/tlc-16398883236450035666/TLC.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file $TMPDIR/tlc-16398883236450035666/Sequences.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file $TMPDIR/tlc-16398883236450035666/TLCExt.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Parsing file $TMPDIR/tlc-16398883236450035666/Json.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Json.tla)
+Parsing file $TMPDIR/tlc-16398883236450035666/Integers.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module Registry
+Semantic processing of module base
+Semantic processing of module Integers
+Semantic processing of module TLCExt
+Semantic processing of module Json
+Semantic processing of module _JsonTrace
+Semantic processing of module _TLCTrace
+Semantic processing of module MC
+Linting of module Registry
+Linting of module base
+Linting of module TLCExt
+Linting of module Json
+Linting of module _JsonTrace
+Linting of module _TLCTrace
+Linting of module MC
+Starting... (2026-12-08 10:55:20)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-08 10:55:21.
+Error: Action property RollbackNeverBindsQueuedUnheld is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ swapping = {}
+/\ phase = (i1 :> "absent" @@ i2 :> "absent")
+/\ builtOn = (i1 :> None @@ i2 :> None)
+/\ userOwned = {}
+/\ shuts = (p1 :> 0 @@ p2 :> 0 @@ p3 :> 0)
+/\ staleTore = FALSE
+/\ by = (p1 :> "none" @@ p2 :> "none" @@ p3 :> "none")
+/\ deciding = {}
+/\ apiOpen = TRUE
+/\ bound = (default :> None @@ d1 :> None @@ d2 :> None)
+/\ abandoned = {}
+/\ replaced = (p1 :> None @@ p2 :> None @@ p3 :> None)
+/\ swaps = 0
+/\ lock = None
+/\ pending = {}
+/\ sdkHits = {}
+/\ domainOf = (i1 :> None @@ i2 :> None)
+/\ prior = (i1 :> None @@ i2 :> None)
+/\ failedOn = (i1 :> None @@ i2 :> None)
+/\ stale = {}
+/\ viaRetry = {}
+/\ orphans = {}
+/\ swappedOff = {}
+/\ everBound = {}
+/\ leftBehind = {}
+/\ rebound = {}
+/\ registered = {}
+/\ queued = {}
+/\ owner = None
+
+State 2: <ExtNext line 92, col 44 to line 92, col 62 of module base>
+/\ swapping = {}
+/\ phase = (i1 :> "checking" @@ i2 :> "absent")
+/\ builtOn = (i1 :> None @@ i2 :> None)
+/\ userOwned = {}
+/\ shuts = (p1 :> 0 @@ p2 :> 0 @@ p3 :> 0)
+/\ staleTore = FALSE
+/\ by = (p1 :> "none" @@ p2 :> "none" @@ p3 :> "none")
+/\ deciding = {}
+/\ apiOpen = TRUE
+/\ bound = (default :> None @@ d1 :> None @@ d2 :> None)
+/\ abandoned = {}
+/\ replaced = (p1 :> None @@ p2 :> None @@ p3 :> None)
+/\ swaps = 0
+/\ lock = i1
+/\ pending = {}
+/\ sdkHits = {}
+/\ domainOf = (i1 :> default @@ i2 :> None)
+/\ prior = (i1 :> None @@ i2 :> None)
+/\ failedOn = (i1 :> None @@ i2 :> None)
+/\ stale = {}
+/\ viaRetry = {}
+/\ orphans = {}
+/\ swappedOff = {}
+/\ everBound = {}
+/\ leftBehind = {}
+/\ rebound = {}
+/\ registered = {}
+/\ queued = {}
+/\ owner = None
+
+State 3: <ExtNext line 93, col 63 to line 93, col 90 of module base>
+/\ swapping = {}
+/\ phase = (i1 :> "building" @@ i2 :> "absent")
+/\ builtOn = (i1 :> p1 @@ i2 :> None)
+/\ userOwned = {}
+/\ shuts = (p1 :> 0 @@ p2 :> 0 @@ p3 :> 0)
+/\ staleTore = FALSE
+/\ by = (p1 :> "none" @@ p2 :> "none" @@ p3 :> "none")
+/\ deciding = {}
+/\ apiOpen = TRUE
+/\ bound = (default :> p1 @@ d1 :> None @@ d2 :> None)
+/\ abandoned = {}
+/\ replaced = (p1 :> None @@ p2 :> None @@ p3 :> None)
+/\ swaps = 0
+/\ lock = None
+/\ pending = {}
+/\ sdkHits = {}
+/\ domainOf = (i1 :> default @@ i2 :> None)
+/\ prior = (i1 :> None @@ i2 :> None)
+/\ failedOn = (i1 :> None @@ i2 :> None)
+/\ stale = {}
+/\ viaRetry = {}
+/\ orphans = {}
+/\ swappedOff = {}
+/\ everBound = {p1}
+/\ leftBehind = {}
+/\ rebound = {}
+/\ registered = {p1}
+/\ queued = {}
+/\ owner = None
+
+State 4: <ExtNext line 95, col 48 to line 95, col 96 of module base>
+/\ swapping = {}
+/\ phase = (i1 :> "open" @@ i2 :> "absent")
+/\ builtOn = (i1 :> p1 @@ i2 :> None)
+/\ userOwned = {}
+/\ shuts = (p1 :> 0 @@ p2 :> 0 @@ p3 :> 0)
+/\ staleTore = FALSE
+/\ by = (p1 :> "none" @@ p2 :> "none" @@ p3 :> "none")
+/\ deciding = {}
+/\ apiOpen = TRUE
+/\ bound = (default :> p1 @@ d1 :> None @@ d2 :> None)
+/\ abandoned = {}
+/\ replaced = (p1 :> None @@ p2 :> None @@ p3 :> None)
+/\ swaps = 0
+/\ lock = None
+/\ pending = {}
+/\ sdkHits = {}
+/\ domainOf = (i1 :> default @@ i2 :> None)
+/\ prior = (i1 :> None @@ i2 :> None)
+/\ failedOn = (i1 :> None @@ i2 :> None)
+/\ stale = {}
+/\ viaRetry = {}
+/\ orphans = {}
+/\ swappedOff = {}
+/\ everBound = {p1}
+/\ leftBehind = {}
+/\ rebound = {}
+/\ registered = {p1}
+/\ queued = {}
+/\ owner = None
+
+State 5: <ExtNext line 92, col 44 to line 92, col 62 of module base>
+/\ swapping = {}
+/\ phase = (i1 :> "open" @@ i2 :> "checking")
+/\ builtOn = (i1 :> p1 @@ i2 :> None)
+/\ userOwned = {}
+/\ shuts = (p1 :> 0 @@ p2 :> 0 @@ p3 :> 0)
+/\ staleTore = FALSE
+/\ by = (p1 :> "none" @@ p2 :> "none" @@ p3 :> "none")
+/\ deciding = {}
+/\ apiOpen = TRUE
+/\ bound = (default :> p1 @@ d1 :> None @@ d2 :> None)
+/\ abandoned = {}
+/\ replaced = (p1 :> None @@ p2 :> None @@ p3 :> None)
+/\ swaps = 0
+/\ lock = i2
+/\ pending = {}
+/\ sdkHits = {}
+/\ domainOf = (i1 :> default @@ i2 :> d1)
+/\ prior = (i1 :> None @@ i2 :> None)
+/\ failedOn = (i1 :> None @@ i2 :> None)
+/\ stale = {}
+/\ viaRetry = {}
+/\ orphans = {}
+/\ swappedOff = {}
+/\ everBound = {p1}
+/\ leftBehind = {}
+/\ rebound = {}
+/\ registered = {p1}
+/\ queued = {}
+/\ owner = None
+
+State 6: <ExtNext line 100, col 46 to line 100, col 71 of module base>
+/\ swapping = {i1}
+/\ phase = (i1 :> "open" @@ i2 :> "checking")
+/\ builtOn = (i1 :> p1 @@ i2 :> None)
+/\ userOwned = {}
+/\ shuts = (p1 :> 0 @@ p2 :> 0 @@ p3 :> 0)
+/\ staleTore = FALSE
+/\ by = (p1 :> "none" @@ p2 :> "none" @@ p3 :> "none")
+/\ deciding = {}
+/\ apiOpen = TRUE
+/\ bound = (default :> p2 @@ d1 :> None @@ d2 :> None)
+/\ abandoned = {}
+/\ replaced = (p1 :> None @@ p2 :> None @@ p3 :> None)
+/\ swaps = 1
+/\ lock = i2
+/\ pending = {}
+/\ sdkHits = {}
+/\ domainOf = (i1 :> default @@ i2 :> d1)
+/\ prior = (i1 :> p1 @@ i2 :> None)
+/\ failedOn = (i1 :> None @@ i2 :> None)
+/\ stale = {}
+/\ viaRetry = {}
+/\ orphans = {}
+/\ swappedOff = {}
+/\ everBound = {p1, p2}
+/\ leftBehind = {}
+/\ rebound = {}
+/\ registered = {p1, p2}
+/\ queued = {}
+/\ owner = None
+
+State 7: <ExtNext line 102, col 48 to line 102, col 73 of module base>
+/\ swapping = {}
+/\ phase = (i1 :> "open" @@ i2 :> "checking")
+/\ builtOn = (i1 :> p1 @@ i2 :> None)
+/\ userOwned = {}
+/\ shuts = (p1 :> 0 @@ p2 :> 0 @@ p3 :> 0)
+/\ staleTore = FALSE
+/\ by = (p1 :> "none" @@ p2 :> "none" @@ p3 :> "none")
+/\ deciding = {}
+/\ apiOpen = TRUE
+/\ bound = (default :> p2 @@ d1 :> None @@ d2 :> None)
+/\ abandoned = {}
+/\ replaced = (p1 :> None @@ p2 :> None @@ p3 :> None)
+/\ swaps = 1
+/\ lock = i2
+/\ pending = {}
+/\ sdkHits = {}
+/\ domainOf = (i1 :> default @@ i2 :> d1)
+/\ prior = (i1 :> None @@ i2 :> None)
+/\ failedOn = (i1 :> None @@ i2 :> None)
+/\ stale = {}
+/\ viaRetry = {}
+/\ orphans = {}
+/\ swappedOff = {p1}
+/\ everBound = {p1, p2}
+/\ leftBehind = {}
+/\ rebound = {}
+/\ registered = {p1, p2}
+/\ queued = {p1}
+/\ owner = None
+
+State 8: <ExtNext line 93, col 63 to line 93, col 90 of module base>
+/\ swapping = {}
+/\ phase = (i1 :> "open" @@ i2 :> "building")
+/\ builtOn = (i1 :> p1 @@ i2 :> p1)
+/\ userOwned = {}
+/\ shuts = (p1 :> 0 @@ p2 :> 0 @@ p3 :> 0)
+/\ staleTore = FALSE
+/\ by = (p1 :> "none" @@ p2 :> "none" @@ p3 :> "none")
+/\ deciding = {}
+/\ apiOpen = TRUE
+/\ bound = (default :> p2 @@ d1 :> p1 @@ d2 :> None)
+/\ abandoned = {}
+/\ replaced = (p1 :> None @@ p2 :> None @@ p3 :> None)
+/\ swaps = 1
+/\ lock = None
+/\ pending = {}
+/\ sdkHits = {}
+/\ domainOf = (i1 :> default @@ i2 :> d1)
+/\ prior = (i1 :> None @@ i2 :> None)
+/\ failedOn = (i1 :> None @@ i2 :> None)
+/\ stale = {}
+/\ viaRetry = {}
+/\ orphans = {}
+/\ swappedOff = {}
+/\ everBound = {p1, p2}
+/\ leftBehind = {}
+/\ rebound = {}
+/\ registered = {p1, p2}
+/\ queued = {p1}
+/\ owner = None
+
+State 9: <ExtNext line 95, col 48 to line 95, col 96 of module base>
+/\ swapping = {}
+/\ phase = (i1 :> "open" @@ i2 :> "open")
+/\ builtOn = (i1 :> p1 @@ i2 :> p1)
+/\ userOwned = {}
+/\ shuts = (p1 :> 0 @@ p2 :> 0 @@ p3 :> 0)
+/\ staleTore = FALSE
+/\ by = (p1 :> "none" @@ p2 :> "none" @@ p3 :> "none")
+/\ deciding = {}
+/\ apiOpen = TRUE
+/\ bound = (default :> p2 @@ d1 :> p1 @@ d2 :> None)
+/\ abandoned = {}
+/\ replaced = (p1 :> None @@ p2 :> None @@ p3 :> None)
+/\ swaps = 1
+/\ lock = None
+/\ pending = {}
+/\ sdkHits = {}
+/\ domainOf = (i1 :> default @@ i2 :> d1)
+/\ prior = (i1 :> None @@ i2 :> None)
+/\ failedOn = (i1 :> None @@ i2 :> None)
+/\ stale = {}
+/\ viaRetry = {}
+/\ orphans = {}
+/\ swappedOff = {}
+/\ everBound = {p1, p2}
+/\ leftBehind = {}
+/\ rebound = {}
+/\ registered = {p1, p2}
+/\ queued = {p1}
+/\ owner = None
+
+State 10: <ExtNext line 100, col 46 to line 100, col 71 of module base>
+/\ swapping = {i2}
+/\ phase = (i1 :> "open" @@ i2 :> "open")
+/\ builtOn = (i1 :> p1 @@ i2 :> p1)
+/\ userOwned = {}
+/\ shuts = (p1 :> 0 @@ p2 :> 0 @@ p3 :> 0)
+/\ staleTore = FALSE
+/\ by = (p1 :> "none" @@ p2 :> "none" @@ p3 :> "none")
+/\ deciding = {}
+/\ apiOpen = TRUE
+/\ bound = (default :> p2 @@ d1 :> p3 @@ d2 :> None)
+/\ abandoned = {}
+/\ replaced = (p1 :> None @@ p2 :> None @@ p3 :> None)
+/\ swaps = 2
+/\ lock = None
+/\ pending = {}
+/\ sdkHits = {}
+/\ domainOf = (i1 :> default @@ i2 :> d1)
+/\ prior = (i1 :> None @@ i2 :> p1)
+/\ failedOn = (i1 :> None @@ i2 :> None)
+/\ stale = {}
+/\ viaRetry = {}
+/\ orphans = {}
+/\ swappedOff = {}
+/\ everBound = {p1, p2, p3}
+/\ leftBehind = {}
+/\ rebound = {}
+/\ registered = {p1, p2, p3}
+/\ queued = {p1}
+/\ owner = None
+
+State 11: <ExtNext line 104, col 29 to line 104, col 51 of module base>
+/\ swapping = {i2}
+/\ phase = (i1 :> "open" @@ i2 :> "open")
+/\ builtOn = (i1 :> p1 @@ i2 :> p1)
+/\ userOwned = {}
+/\ shuts = (p1 :> 0 @@ p2 :> 0 @@ p3 :> 0)
+/\ staleTore = FALSE
+/\ by = (p1 :> "none" @@ p2 :> "none" @@ p3 :> "none")
+/\ deciding = {}
+/\ apiOpen = TRUE
+/\ bound = (default :> p2 @@ d1 :> p3 @@ d2 :> None)
+/\ abandoned = {}
+/\ replaced = (p1 :> None @@ p2 :> None @@ p3 :> None)
+/\ swaps = 2
+/\ lock = None
+/\ pending = {}
+/\ sdkHits = {}
+/\ domainOf = (i1 :> default @@ i2 :> d1)
+/\ prior = (i1 :> None @@ i2 :> p1)
+/\ failedOn = (i1 :> None @@ i2 :> p3)
+/\ stale = {}
+/\ viaRetry = {}
+/\ orphans = {}
+/\ swappedOff = {}
+/\ everBound = {p1, p2, p3}
+/\ leftBehind = {}
+/\ rebound = {}
+/\ registered = {p1, p2, p3}
+/\ queued = {p1}
+/\ owner = None
+
+State 12: <ExtNext line 105, col 48 to line 105, col 83 of module base>
+/\ swapping = {}
+/\ phase = (i1 :> "open" @@ i2 :> "open")
+/\ builtOn = (i1 :> p1 @@ i2 :> p1)
+/\ userOwned = {}
+/\ shuts = (p1 :> 0 @@ p2 :> 0 @@ p3 :> 1)
+/\ staleTore = FALSE
+/\ by = (p1 :> "none" @@ p2 :> "none" @@ p3 :> "sdk")
+/\ deciding = {}
+/\ apiOpen = TRUE
+/\ bound = (default :> p2 @@ d1 :> p1 @@ d2 :> None)
+/\ abandoned = {}
+/\ replaced = (p1 :> None @@ p2 :> None @@ p3 :> None)
+/\ swaps = 2
+/\ lock = None
+/\ pending = {}
+/\ sdkHits = {}
+/\ domainOf = (i1 :> default @@ i2 :> d1)
+/\ prior = (i1 :> None @@ i2 :> None)
+/\ failedOn = (i1 :> None @@ i2 :> p3)
+/\ stale = {}
+/\ viaRetry = {}
+/\ orphans = {}
+/\ swappedOff = {}
+/\ everBound = {p1, p2, p3}
+/\ leftBehind = {}
+/\ rebound = {}
+/\ registered = {p1, p2}
+/\ queued = {p1}
+/\ owner = None
+
+"CounterExample written: spec/output/hunt_deferred_rebind_bfs2.json"
+430200 states generated, 156761 distinct states found, 86208 states left on queue.
+The depth of the complete state graph search is 12.
+Checkpointing of run $METADIR/26-12-08-10-55-20.684
+Checkpointing completed at (2026-12-08 10:55:23)
+Finished in 02s at (2026-12-08 10:55:23)
+Trace exploration spec path: ./MC_TTrace_1796745320.tla
+i1 :> default @@ i2 :> d1)
+/\ prior = (i1 :> None @@ i2 :> p1)
+/\ failedOn = (i1 :> None @@ i2 :> p3)
+/\ stale = {}
+/\ viaRetry = {}
+/\ orphans = {}
+/\ swappedOff = {}
+/\ everBound = {p1, p2, p3}
+/\ leftBehind = {}
+/\ rebound = {}
+/\ registered = {p1, p2, p3}
+/\ queued = {p1}
+/\ owner = None
+
+State 12: <ExtNext line 105, col 48 to line 105, col 83 of module base>
+/\ swapping = {}
+/\ phase = (i1 :> "open" @@ i2 :> "open")
+/\ builtOn = (i1 :> p1 @@ i2 :> p1)
+/\ userOwned = {}
+/\ shuts = (p1 :> 0 @@ p2 :> 0 @@ p3 :> 1)
+/\ staleTore = FALSE
+/\ by = (p1 :> "none" @@ p2 :> "none" @@ p3 :> "sdk")
+/\ deciding = {}
+/\ apiOpen = TRUE
+/\ bound = (default :> p2 @@ d1 :> p1 @@ d2 :> None)
+/\ abandoned = {}
+/\ replaced = (p1 :> None @@ p2 :> None @@ p3 :> None)
+/\ swaps = 2
+/\ lock = None
+/\ pending = {}
+/\ sdkHits = {}
+/\ domainOf = (i1 :> default @@ i2 :> d1)
+/\ prior = (i1 :> None @@ i2 :> None)
+/\ failedOn = (i1 :> None @@ i2 :> p3)
+/\ stale = {}
+/\ viaRetry = {}
+/\ orphans = {}
+/\ swappedOff = {}
+/\ everBound = {p1, p2, p3}
+/\ leftBehind = {}
+/\ rebound = {}
+/\ registered = {p1, p2}
+/\ queued = {p1}
+/\ owner = None
+
+"CounterExample written: spec/output/hunt_deferred_rebind_bfs2.json"
+430200 states generated, 156761 distinct states found, 86208 states left on queue.
+The depth of the complete state graph search is 12.
+Checkpointing of run $METADIR/26-12-08-10-55-20.684
+Checkpointing completed at (2026-12-08 10:55:23)
+Finished in 02s at (2026-12-08 10:55:23)
+Trace exploration spec path: ./MC_TTrace_1796745320.tla
+
+[0;32m================================[0m
+[1;33m⚠ Exited abnormally (exit code: 13)[0m
+[0;32m================================[0m

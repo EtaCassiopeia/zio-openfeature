@@ -19,19 +19,20 @@ guidance/<model>.md          the guidance file a run used
 
 Permanent: `guidance/`, `<model>/findings/`, the harness scripts, and the instructions below.
 
-Temporary, until the run is ported into `formal/<model>` (for `lifecycle`, #1103):
+Temporary, until the run is ported into `formal/<model>` (for `lifecycle`, #1103; for `registry`, a porting issue
+under #1078):
 
 - `<model>/spec/` is the extension Specular generated on top of `formal/<model>`. It is held only as the input for the
   port, and the port's PR deletes it. After that, a rerun uses `--byom formal/<model>`. It holds generated files only;
-  the supplied modules it extends are read from `formal/<model>/`.
+  the supplied modules it extends are read from `formal/<model>/`, except the supplied modules a run widened in its own
+  copies, which are kept (`registry/spec/README.md`).
 - `<model>/harness/src/` holds the scenario specs the harness records. Their long-term home is `testkit`, as recorded
   suites of `formal/<model>`; the copies here are not compiled by the build, and `apply.sh` copies them in for a run.
 
 | Model | Run | Findings |
 |-------|-----|----------|
 | `lifecycle` | `zof-lifecycle-1` (#1079), source `a566340` | [7 reproduced](lifecycle/findings/README.md), #1096-#1102 |
-
-`guidance/registry.md` is the guidance for the registry run (#1080); its output is added as `registry/` when it ends.
+| `registry` | `zof-registry-1` (#1080), source `cc27e9c` | [6 reproduced](registry/findings/README.md), #1088, #1096, #1099, #1106-#1111 |
 
 ## Running Specular
 

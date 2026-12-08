@@ -1,0 +1,14 @@
+{"action": "Check", "instance": "i1", "domain": "d1", "constants": {"instances": ["i1", "i2", "i3"], "providers": ["p1", "p2", "p3"], "domains": ["default", "d1", "d2", "d3"], "swaps": 0}}
+{"action": "Create", "instance": "i1", "provider": "p1", "own": false, "constants": {"instances": ["i1", "i2", "i3"], "providers": ["p1", "p2", "p3"], "domains": ["default", "d1", "d2", "d3"], "swaps": 0}}
+{"action": "Complete", "instance": "i1", "constants": {"instances": ["i1", "i2", "i3"], "providers": ["p1", "p2", "p3"], "domains": ["default", "d1", "d2", "d3"], "swaps": 0}}
+{"action": "Check", "instance": "i2", "domain": "d2", "constants": {"instances": ["i1", "i2", "i3"], "providers": ["p1", "p2", "p3"], "domains": ["default", "d1", "d2", "d3"], "swaps": 0}}
+{"action": "Create", "instance": "i2", "provider": "p2", "own": false, "constants": {"instances": ["i1", "i2", "i3"], "providers": ["p1", "p2", "p3"], "domains": ["default", "d1", "d2", "d3"], "swaps": 0}}
+{"action": "Complete", "instance": "i2", "constants": {"instances": ["i1", "i2", "i3"], "providers": ["p1", "p2", "p3"], "domains": ["default", "d1", "d2", "d3"], "swaps": 0}}
+{"action": "Check", "instance": "i3", "domain": "d3", "constants": {"instances": ["i1", "i2", "i3"], "providers": ["p1", "p2", "p3"], "domains": ["default", "d1", "d2", "d3"], "swaps": 0}}
+{"action": "Create", "instance": "i3", "provider": "p3", "own": false, "constants": {"instances": ["i1", "i2", "i3"], "providers": ["p1", "p2", "p3"], "domains": ["default", "d1", "d2", "d3"], "swaps": 0}}
+{"action": "Complete", "instance": "i3", "constants": {"instances": ["i1", "i2", "i3"], "providers": ["p1", "p2", "p3"], "domains": ["default", "d1", "d2", "d3"], "swaps": 0}}
+{"action": "CloseInstance", "instance": "i3", "constants": {"instances": ["i1", "i2", "i3"], "providers": ["p1", "p2", "p3"], "domains": ["default", "d1", "d2", "d3"], "swaps": 0}}
+{"action": "CloseInstance", "instance": "i2", "constants": {"instances": ["i1", "i2", "i3"], "providers": ["p1", "p2", "p3"], "domains": ["default", "d1", "d2", "d3"], "swaps": 0}}
+{"action": "CloseInstance", "instance": "i1", "constants": {"instances": ["i1", "i2", "i3"], "providers": ["p1", "p2", "p3"], "domains": ["default", "d1", "d2", "d3"], "swaps": 0}}
+{"action": "RegistryClose", "constants": {"instances": ["i1", "i2", "i3"], "providers": ["p1", "p2", "p3"], "domains": ["default", "d1", "d2", "d3"], "swaps": 0}}
+{"action": "End", "shuts": {"p1": 2, "p2": 1, "p3": 1}, "late": {"p1": 0, "p2": 0, "p3": 0}, "constants": {"instances": ["i1", "i2", "i3"], "providers": ["p1", "p2", "p3"], "domains": ["default", "d1", "d2", "d3"], "swaps": 0}}

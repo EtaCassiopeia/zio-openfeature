@@ -1,0 +1,97 @@
+TLC2 Version 2026.12.06.053005 (rev: ee917f6)
+Running breadth-first search Model-Checking with fp 44 and seed -8383738366341934531 with 4 workers on 10 cores with 2400MB heap and 1024MB offheap memory [pid: 82084] (Mac OS X 27.2.1 aarch64, Eclipse Adoptium 21.0.5 64bit, OffHeapDiskFPSet, DiskStateQueue).
+Parsing file spec/MC.tla
+Parsing file spec/base.tla
+Parsing file $TMPDIR/tlc-9528284085568728154/_TLCTrace.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file spec/Lifecycle.tla
+Parsing file $TMPDIR/tlc-9528284085568728154/Naturals.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file $TMPDIR/tlc-9528284085568728154/FiniteSets.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file $TMPDIR/tlc-9528284085568728154/TLC.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file $TMPDIR/tlc-9528284085568728154/Sequences.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file $TMPDIR/tlc-9528284085568728154/TLCExt.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Parsing file $TMPDIR/tlc-9528284085568728154/Integers.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module Lifecycle
+Semantic processing of module base
+Semantic processing of module Integers
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module MC
+Linting of module Lifecycle
+Linting of module base
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module MC
+line 121, col 7 to line 121, col 24 of module MC
+
+The field name "NoAdmitElapsedSwap" in the record constructor is identical to the existing definition or declaration
+named NoAdmitElapsedSwap, located at line 377, col 1 to line 377, col 106 of module base.
+The field in the record will not take the value of the NoAdmitElapsedSwap definition or declaration.
+In TLA+, field names in records are strings, regardless of any similarly named declarations or definitions.
+Therefore, DOMAIN [NoAdmitElapsedSwap |-> ...] = {"NoAdmitElapsedSwap"} holds true.
+
+
+
+line 122, col 7 to line 122, col 32 of module MC
+
+The field name "NoStillShuttingDownRefusal" in the record constructor is identical to the existing definition or declaration
+named NoStillShuttingDownRefusal, located at line 378, col 1 to line 378, col 94 of module base.
+The field in the record will not take the value of the NoStillShuttingDownRefusal definition or declaration.
+In TLA+, field names in records are strings, regardless of any similarly named declarations or definitions.
+Therefore, DOMAIN [NoStillShuttingDownRefusal |-> ...] = {"NoStillShuttingDownRefusal"} holds true.
+
+
+
+line 123, col 7 to line 123, col 23 of module MC
+
+The field name "NoRollbackTimeout" in the record constructor is identical to the existing definition or declaration
+named NoRollbackTimeout, located at line 379, col 1 to line 380, col 47 of module base.
+The field in the record will not take the value of the NoRollbackTimeout definition or declaration.
+In TLA+, field names in records are strings, regardless of any similarly named declarations or definitions.
+Therefore, DOMAIN [NoRollbackTimeout |-> ...] = {"NoRollbackTimeout"} holds true.
+
+
+
+line 124, col 7 to line 124, col 27 of module MC
+
+The field name "NoWatcherSelfShutdown" in the record constructor is identical to the existing definition or declaration
+named NoWatcherSelfShutdown, located at line 381, col 1 to line 381, col 71 of module base.
+The field in the record will not take the value of the NoWatcherSelfShutdown definition or declaration.
+In TLA+, field names in records are strings, regardless of any similarly named declarations or definitions.
+Therefore, DOMAIN [NoWatcherSelfShutdown |-> ...] = {"NoWatcherSelfShutdown"} holds true.
+
+
+
+line 125, col 7 to line 125, col 21 of module MC
+
+The field name "NoSiblingQueued" in the record constructor is identical to the existing definition or declaration
+named NoSiblingQueued, located at line 382, col 1 to line 382, col 61 of module base.
+The field in the record will not take the value of the NoSiblingQueued definition or declaration.
+In TLA+, field names in records are strings, regardless of any similarly named declarations or definitions.
+Therefore, DOMAIN [NoSiblingQueued |-> ...] = {"NoSiblingQueued"} holds true.
+
+
+
+Starting... (2026-12-08 01:15:28)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Computed 2 initial states...
+Finished computing initial states: 4 distinct states generated at 2026-12-08 01:15:28.
+Checking temporal properties for the current state space with 75072 total distinct states at (2026-12-08 01:15:31)
+Finished checking temporal properties in 00s at 2026-12-08 01:15:31
+Progress(13) at 2026-12-08 01:15:31: 226,718 states generated (226,718 s/min), 75,072 distinct states found (75,072 ds/min), 27,114 states left on queue.
+Progress(24) at 2026-12-08 01:15:48: 1,799,517 states generated, 399,480 distinct states found, 0 states left on queue.
+Checking temporal properties for the complete state space with 399480 total distinct states at (2026-12-08 01:15:48)
+Finished checking temporal properties in 02s at 2026-12-08 01:15:51
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 3.0E-8
+  based on the actual fingerprints:  val = 4.9E-9
+1799517 states generated, 399480 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 24.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 19 and the 95th percentile is 3).
+Finished in 23s at (2026-12-08 01:15:51)

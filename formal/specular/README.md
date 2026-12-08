@@ -1,0 +1,106 @@
+# Specular runs
+
+Output kept from the [Specular](https://github.com/specular-org/Specular) runs under #1078. Each run starts from a
+checked model in `formal/<model>/` and a guidance file, extends the model, records traces from the code, hunts for
+violations and confirms each finding against the library.
+
+`formal/<model>/` stays the single source of truth for each model. Nothing here is a second model, nothing here runs
+in CI, and there is no `code-paths` file, so `check_paths.py` and `model_or_reason.py` ignore this directory.
+
+## Layout
+
+```
+guidance/<model>.md          the guidance file a run used
+<model>/findings/            the run's reports, TLC outputs and the finding -> issue table
+<model>/harness/             the trace harness: scripts, coverage model, scenario specs (src/)
+<model>/spec/                the generated model extension (temporary, see below)
+<model>/out/                 written by harness/run.sh; git-ignored
+```
+
+Permanent: `guidance/`, `<model>/findings/`, the harness scripts, and the instructions below.
+
+Temporary, until the run is ported into `formal/<model>` (for `lifecycle`, #1103):
+
+- `<model>/spec/` is the extension Specular generated on top of `formal/<model>`. It is held only as the input for the
+  port, and the port's PR deletes it. After that, a rerun uses `--byom formal/<model>`. It holds generated files only;
+  the supplied modules it extends are read from `formal/<model>/`.
+- `<model>/harness/src/` holds the scenario specs the harness records. Their long-term home is `testkit`, as recorded
+  suites of `formal/<model>`; the copies here are not compiled by the build, and `apply.sh` copies them in for a run.
+
+| Model | Run | Findings |
+|-------|-----|----------|
+| `lifecycle` | `zof-lifecycle-1` (#1079), source `a566340` | [7 reproduced](lifecycle/findings/README.md), #1096-#1102 |
+
+`guidance/registry.md` is the guidance for the registry run (#1080); its output is added as `registry/` when it ends.
+
+## Running Specular
+
+Install (Python 3 with `uv`, and a JDK; Specular's README lists the adapters `--agent` accepts):
+
+```sh
+git clone https://github.com/specular-org/Specular.git && cd Specular
+uv tool install -e .    # the `specular` command
+specular setup          # skills, MCP tools, bundled tools; TLC jars land in Specular/lib
+```
+
+Run against a separate clean clone of this repository, not a working checkout: the run reads the source, edits a
+snapshot of it, and keeps the path of the `--byom` input until it finishes.
+
+Bring your own model (how `zof-lifecycle-1` ran):
+
+```sh
+specular run --agent=<adapter> --max-parallel=2 --tlc-memory-limit=12G \
+  --byom=/abs/path/clone/formal/lifecycle \
+  --guidance=/abs/path/clone/formal/specular/guidance/lifecycle.md \
+  --artifact=/abs/path/clone \
+  "zio-openfeature|EtaCassiopeia/zio-openfeature|Scala|OpenFeature specification"
+```
+
+Fresh model, for code no model covers: the same command without `--byom`, with a guidance file that names the scope
+(see `guidance/` for the shape). Output goes to `Specular/runs/<run-id>/zio-openfeature/.specular-output/`; resume an
+interrupted run with `--run-id=<run-id>`.
+
+Keeping a run: copy into `formal/specular/<model>/` the same files `lifecycle/` holds, from `.specular-output/`:
+
+- `spec/`: generated modules and configs only (diff against `formal/<model>/`; leave out unchanged copies of supplied
+  files), the hunts' continuation and premise configs from `spec/output/cont/` into `spec/cont/`, `changelog.md`,
+  `instrumentation-spec.md`.
+- `harness/`: the scripts, `coverage/`, `INSTRUMENTATION.md`, `trace-coverage.md`, `src/`.
+- `findings/`: `summary.md`, `bug-severity.md`, `byom-modification-report.md`, `spec/finding-confirmation/*.md` into
+  `confirmation/` (trimmed to the report), `spec/output/*.out` into `tlc/`, and a `README.md` mapping finding ids to
+  issues.
+
+Leave out traces, logs, confirmation worktrees and build output. Make the scripts relative to the repository root, and
+remove local paths and run-process metadata from the reports.
+
+## Rerunning a harness against the current code
+
+From the repository root, with JDK 21, sbt and python3, and `TLA_JARS` naming the directory that holds
+`tla2tools.jar` and `CommunityModules-deps.jar` (e.g. `Specular/lib`):
+
+```sh
+export TLA_JARS=/path/to/Specular/lib
+bash formal/specular/lifecycle/harness/apply.sh   # copy harness/src/*.scala into testkit's test sources
+SUITES=zio.openfeature.testkit.LifecycleScenarioTraceSpec bash formal/specular/lifecycle/harness/run.sh
+bash formal/specular/lifecycle/harness/clean.sh   # remove the copies; the worktree is clean again
+```
+
+`run.sh` calls `apply.sh` itself, records the suites with `ZOF_TRACE=1`, converts each run to labels, validates every
+labels file with `spec/Trace.tla`, and writes everything to `lifecycle/out/` (`traces/raw/`, `traces/`, `validation/`,
+`trace-coverage.md`). Without `SUITES` it records every suite that records traces, as the run did. `ZOF_SOURCE`
+points the scripts at another source tree. The script exits with the test run's status; `validation/summary.tsv` has
+one verdict per trace.
+
+## Model-checking a kept model
+
+TLC needs the supplied modules from `formal/<model>`; pass that directory as `TLA-Library`. From
+`formal/specular/lifecycle/spec`:
+
+```sh
+java -XX:+UseParallelGC -DTLA-Library=../../../lifecycle \
+  -cp "$TLA_JARS/tla2tools.jar:$TLA_JARS/CommunityModules-deps.jar" \
+  tlc2.TLC -workers auto -metadir "$(mktemp -d)" -noGenerateSpecTE -config MC.cfg MC.tla
+```
+
+`MC.cfg` reproduces the run's result: no error, 877,076 distinct states. `lifecycle/spec/README.md` lists the hunt
+configs.

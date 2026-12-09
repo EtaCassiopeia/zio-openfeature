@@ -1,0 +1,11 @@
+{"owning": true, "userShuts": false, "attempts": 2, "action": "VerifyRejects", "attempt": 1, "owned": ""}
+{"owning": true, "userShuts": false, "attempts": 2, "action": "TimeoutDuringRelease", "attempt": 1, "owned": ""}
+{"owning": true, "userShuts": false, "attempts": 2, "action": "AttemptOk", "attempt": 2, "owned": ""}
+{"owning": true, "userShuts": false, "attempts": 2, "action": "RejectReleasedLate", "attempt": 1, "owned": ""}
+{"owning": true, "userShuts": false, "attempts": 2, "action": "Compose", "attempt": 0, "owned": ""}
+{"owning": true, "userShuts": false, "attempts": 2, "action": "InitOk", "attempt": 0, "owned": ""}
+{"owning": true, "userShuts": false, "attempts": 2, "action": "SwitchOk", "attempt": 0, "owned": ""}
+{"owning": true, "userShuts": false, "attempts": 2, "action": "FixRelease1", "attempt": 0, "owned": ""}
+{"owning": true, "userShuts": false, "attempts": 2, "action": "FixRelease2", "attempt": 0, "owned": "", "stack": 1}
+{"owning": true, "userShuts": false, "attempts": 2, "action": "FixRelease3", "attempt": 0, "owned": "none"}
+{"owning": true, "userShuts": false, "attempts": 2, "action": "End", "attempt": 0, "owned": "", "resource": 1, "shuts": 1, "abShuts": [1, -1], "stack": 1, "closed": -1, "shutAfterClose": -1}

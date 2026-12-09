@@ -1,0 +1,9 @@
+{"owning": true, "userShuts": false, "attempts": 1, "action": "AttemptOk", "attempt": 1, "owned": ""}
+{"owning": true, "userShuts": false, "attempts": 1, "action": "Compose", "attempt": 0, "owned": ""}
+{"owning": true, "userShuts": false, "attempts": 1, "action": "InitOk", "attempt": 0, "owned": ""}
+{"owning": true, "userShuts": false, "attempts": 1, "action": "SwitchOk", "attempt": 0, "owned": ""}
+{"owning": true, "userShuts": false, "attempts": 1, "action": "FixRelease1", "attempt": 0, "owned": ""}
+{"owning": true, "userShuts": false, "attempts": 1, "action": "FixRelease2", "attempt": 0, "owned": "", "stack": 1}
+{"owning": true, "userShuts": false, "attempts": 1, "action": "UserSwapAway", "attempt": 0, "owned": ""}
+{"owning": true, "userShuts": false, "attempts": 1, "action": "FixRelease3", "attempt": 0, "owned": "none"}
+{"owning": true, "userShuts": false, "attempts": 1, "action": "End", "attempt": 0, "owned": "", "resource": 1, "shuts": 1, "abShuts": [-1], "stack": 1, "closed": 1, "shutAfterClose": 0}

@@ -318,6 +318,17 @@ object LifecycleStepSpec extends ZIOSpecDefault {
           ended.effects.isEmpty
         )
       },
+      test(
+        "a provider the SDK still owes a shutdown is waited for even when the registration that replaced it returned"
+      ) {
+        val (s, _) = run(ready, replaced(m1, m2))
+        val asked  = LifecycleStep.step(s, admit(m2, released = true, shuttingDown = true))
+        val owed   = LifecycleStep.step(asked.state, LifecycleInput.SdkShutDownAwaited(m2, stillRunning = true))
+        assertTrue(
+          asked.effects == Chunk(LifecycleEffect.AwaitSdkShutDown(m2)),
+          owed.effects == Chunk(LifecycleEffect.Refuse(Refusal.StillShuttingDown(m2)))
+        )
+      },
       test("a provider still initializing is refused before its running shutdown is waited for") {
         assertTrue(refusal(ready, admit(m1, _ eq m1, shuttingDown = true)) == Some(Refusal.StillInitializing(m1)))
       },

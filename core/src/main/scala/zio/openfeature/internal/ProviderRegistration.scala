@@ -310,14 +310,27 @@ private[openfeature] object ProviderRegistration {
     bound: Bound,
     shareInFlight: Boolean = true,
     reclaimForeign: Boolean = false,
-    claimant: AnyRef = null
+    claimant: AnyRef = null,
+    replacing: Option[ManagedProvider] = None
   ): Task[Registration] =
     ZIO.attemptBlocking {
       val armed = bound.managed.map(_.arm())
       // A slot that already holds it binds nothing, so nothing is shut down: another instance on this slot installed it.
       if (!shareInFlight && armed.exists(_.attempt.entered) && !holdsAlready(api, domain, bound))
         throw new StillInitializing(bound.sdk)
-      bind(api, domain, bound, reclaimForeign, claimant, armed)
+      // The SDK shuts the provider this binding replaces down once the call it leads to returns, unless another slot
+      // still holds it: that shutdown is owed from here, so installing it again before it arrives is refused.
+      val owed = for {
+        previous <- replacing
+        call     <- armed.map(_.attempt.outcome)
+        if !holdsAlready(api, domain, bound) && !heldOutside(api, domain, previous)
+      } yield { previous.oweSdkShutDown(call); (previous, call) }
+      try bind(api, domain, bound, reclaimForeign, claimant, armed)
+      catch {
+        case e: Throwable =>
+          owed.foreach { case (previous, call) => previous.withdrawSdkShutDown(call) }
+          throw e
+      }
       val state  = domain.fold(api.getClient())(d => api.getClient(d)).getProviderState
       val reader = ProviderStateAccess.stateReader(api, domain.orNull, bound.sdk)
       // The SDK's state for the registration, read through its manager; without one the slot was rebound already.
@@ -330,6 +343,13 @@ private[openfeature] object ProviderRegistration {
       }
       new Registration(api, bound, domain, reused, armed, foreignState)
     }
+
+  /** Whether a slot of `api` the library can see, other than `domain`'s, holds `provider`: the SDK then keeps the state
+    * manager a binding over `domain` replaces registered, and skips its shutdown of `provider`.
+    */
+  private[internal] def heldOutside(api: OpenFeatureAPI, domain: Option[String], provider: ManagedProvider): Boolean =
+    (domain.nonEmpty && ProviderStateAccess.boundIn(api, null, provider)) ||
+      ApiInstances.boundInOtherSlot(api, provider, domain)
 
   /** Bind `bound` to `domain`'s slot, unless it holds that registration already. Throws what the SDK's binding throws.
     * `reclaimForeign` resets a stale attachment of the user's own provider too: a rollback restoring the registration

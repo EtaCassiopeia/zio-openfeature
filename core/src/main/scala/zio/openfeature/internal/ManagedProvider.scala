@@ -33,7 +33,10 @@ import zio._
   *     an `initialize()` a binding handed the SDK and the SDK has not started cancels it: the call then fails without
   *     reaching the provider. A shutdown cannot tell which registration it is for, so one the SDK decided for an
   *     earlier registration and runs after a new binding handed it a call cancels that call too, and the new
-  *     registration fails rather than serve a provider whose shutdown is still to come.
+  *     registration fails rather than serve a provider whose shutdown is still to come. A registration that replaces
+  *     the wrapper in a slot no other slot holds it in marks the shutdown the SDK then queues as owed
+  *     ([[oweSdkShutDown]]), until the next `shutdown()` arrives: installing it again meanwhile is refused, since that
+  *     shutdown would close it once installed.
   *   - '''Events''': a provider that is an `EventProvider` is attached here, not by the SDK, and each event it emits is
   *     re-emitted through an [[OrderedEmitter]], so the slot's state follows the order in which the wrapper received
   *     the events. Not covered: two emissions the provider issues back to back without awaiting them, which its own
@@ -77,6 +80,11 @@ final private[openfeature] class ManagedProvider private (
   // Guarded by cycleLock. The signal of the cycle the last shutdown ended, which completes once that shutdown has run.
   // Only a shutdown's entry replaces it, so an initialize() entering meanwhile does not hide a shutdown still running.
   private var lastEnded: CompletableFuture[Unit] = CompletableFuture.completedFuture(())
+  // Guarded by cycleLock. The `initialize()` outcomes of the registrations that replaced this wrapper in a slot no other
+  // slot held it in: the SDK queued a shutdown of it behind each, and has not run it yet. `owedCleared` completes once
+  // none is left; it is replaced when the first entry is added after that.
+  private var owed: List[CompletableFuture[Unit]]  = Nil
+  private var owedCleared: CompletableFuture[Unit] = CompletableFuture.completedFuture(())
 
   // The cache entry's key: held here so the entry lives exactly as long as this wrapper. None for a switchable wrapper,
   // which is never cached, so it does not keep the provider it switched away from reachable.
@@ -189,6 +197,49 @@ final private[openfeature] class ManagedProvider private (
       )
       .ignore
 
+  /** Records that the SDK queued a shutdown of this wrapper behind the registration whose `initialize()` completes
+    * `replacingCall`: the binding of that registration replaced this wrapper in a slot no other slot held it in, so the
+    * SDK's `shutDownOld` will reach it once that call returns. The entry clears on the next `shutdown()` the wrapper
+    * receives, or when `replacingCall` completes exceptionally, since the SDK skips the shutdown then. Nothing is
+    * recorded for a call that already failed.
+    */
+  private[openfeature] def oweSdkShutDown(replacingCall: CompletableFuture[Unit]): Unit = {
+    cycleLock.synchronized {
+      if (!replacingCall.isCompletedExceptionally) {
+        if (owed.isEmpty) owedCleared = new CompletableFuture[Unit]()
+        owed = replacingCall :: owed
+      }
+    }
+    replacingCall.whenComplete((_, failure) => if (failure != null) withdrawSdkShutDown(replacingCall)): Unit
+  }
+
+  /** Drops the entry [[oweSdkShutDown]] made for `replacingCall`: its binding did not happen, so the SDK queued
+    * nothing.
+    */
+  private[openfeature] def withdrawSdkShutDown(replacingCall: CompletableFuture[Unit]): Unit =
+    cycleLock.synchronized {
+      owed = owed.filterNot(_ eq replacingCall)
+      if (owed.isEmpty) owedCleared.complete(()): Unit
+    }
+
+  /** Whether the SDK still owes this wrapper a shutdown it queued when a registration replaced it: installing it now
+    * would let that shutdown close it once installed.
+    */
+  private[openfeature] def sdkShutDownOwed: Boolean = cycleLock.synchronized(owed.nonEmpty)
+
+  /** Waits until the SDK owes this wrapper no shutdown, at most `within`; at once if it owes none. On a wall clock,
+    * like every wait on the SDK. Interrupting it cancels nothing shared.
+    */
+  private[openfeature] def awaitSdkShutDownOwed(within: Duration): UIO[Unit] =
+    ZIO
+      .fromCompletableFuture(
+        cycleLock
+          .synchronized(owedCleared)
+          .thenApply[AnyRef](_ => null)
+          .completeOnTimeout(null, within.toMillis, java.util.concurrent.TimeUnit.MILLISECONDS)
+      )
+      .ignore
+
   // Completes when this cycle's shutdown has finished, whether it has yet to start, is running or is done.
   private def cycleShutDown: CompletableFuture[Unit] = cycleLock.synchronized(if (shutDown) lastEnded else shutDowns)
 
@@ -226,6 +277,9 @@ final private[openfeature] class ManagedProvider private (
     */
   override def shutdown(): Unit = {
     val ended = cycleLock.synchronized {
+      // Whichever registration this call is for, it is the shutdown the SDK owed: a no-op call clears it too.
+      owed = Nil
+      owedCleared.complete(())
       // A call the SDK was handed but has not started would otherwise initialize the provider after this shutdown, and
       // nothing would shut it down again. A wrapper already shut down cancels it too.
       val queued = attempt.get()
@@ -529,13 +583,14 @@ private[openfeature] object ManagedProvider {
   def switchable(initial: OFFeatureProvider, probe: LifecycleProbe = LifecycleProbe.none): ManagedProvider =
     new ManagedProvider(initial, probe, switchable = true)
 
-  /** The refusal for installing `provider` while an earlier `shutdown()` of it still runs: the call would close it once
-    * installed. One message for a swap and a build alike.
+  /** The refusal for installing `provider` while an earlier `shutdown()` of it still runs, or while the SDK has yet to
+    * run the shutdown it queued when a registration replaced it: either would close it once installed. One message for
+    * a swap and a build alike.
     */
   def stillShuttingDown(provider: OFFeatureProvider): IllegalStateException =
     new IllegalStateException(
-      s"'${scala.util.Try(ProviderNames.of(provider)).getOrElse(zio.openfeature.FeatureFlags.UnknownProviderName)}' is still shutting down from an earlier registration and cannot be installed again " +
-        "until that shutdown() returns"
+      s"'${scala.util.Try(ProviderNames.of(provider)).getOrElse(zio.openfeature.FeatureFlags.UnknownProviderName)}' is still shutting down from an earlier registration, or the OpenFeature SDK has yet to " +
+        "run the shutdown it queued then; it cannot be installed again until that shutdown has run, so retry once it has"
     )
 
   /** The wrapper around `provider` if one exists, without making one. */

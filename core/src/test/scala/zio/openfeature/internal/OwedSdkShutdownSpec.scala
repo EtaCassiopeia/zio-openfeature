@@ -1,0 +1,66 @@
+package zio.openfeature.internal
+
+import zio._
+import zio.openfeature.EvictedInitBuildSpec.Gated
+import zio.test._
+
+import java.util.concurrent.CompletableFuture
+
+/** The shutdown the SDK owes a wrapper once a registration replaced it in a slot no other slot held it in: the mark
+  * clears on the next `shutdown()` the wrapper receives, a call that finds it already shut down included, when the
+  * replacing call fails, since the SDK then skips the shutdown, or when the binding that set it is withdrawn.
+  */
+object OwedSdkShutdownSpec extends ZIOSpecDefault {
+
+  private def wrapper(): ManagedProvider = {
+    val g = new Gated("owed", fails = false); g.gate.countDown(); ManagedProvider(g)
+  }
+
+  def spec = suite("OwedSdkShutdownSpec")(
+    test("the next shutdown() clears it, including one that finds the wrapper already shut down") {
+      val w = wrapper()
+      w.shutdown()
+      w.oweSdkShutDown(new CompletableFuture[Unit]())
+      val owed = w.sdkShutDownOwed
+      w.shutdown()
+      assertTrue(owed, !w.sdkShutDownOwed)
+    },
+    test("the replacing call failing clears it; returning normally does not") {
+      val w        = wrapper()
+      val failing  = new CompletableFuture[Unit]()
+      val returned = new CompletableFuture[Unit]()
+      w.oweSdkShutDown(failing)
+      w.oweSdkShutDown(returned)
+      failing.completeExceptionally(new RuntimeException("boom"))
+      val afterFailure = w.sdkShutDownOwed
+      returned.complete(())
+      assertTrue(afterFailure, w.sdkShutDownOwed)
+    },
+    test("nothing is owed behind a call that already failed") {
+      val w      = wrapper()
+      val failed = new CompletableFuture[Unit]()
+      failed.completeExceptionally(new RuntimeException("boom"))
+      w.oweSdkShutDown(failed)
+      assertTrue(!w.sdkShutDownOwed)
+    },
+    test("withdrawing the binding's entry clears it") {
+      val w    = wrapper()
+      val call = new CompletableFuture[Unit]()
+      w.oweSdkShutDown(call)
+      w.withdrawSdkShutDown(call)
+      assertTrue(!w.sdkShutDownOwed)
+    },
+    test("the wait ends when the shutdown arrives, and at the bound otherwise") {
+      val cleared = wrapper()
+      val pending = wrapper()
+      cleared.oweSdkShutDown(new CompletableFuture[Unit]())
+      pending.oweSdkShutDown(new CompletableFuture[Unit]())
+      for {
+        waiting <- cleared.awaitSdkShutDownOwed(30.seconds).fork
+        _       <- ZIO.succeed(cleared.shutdown())
+        _       <- waiting.join.timeoutFail("the wait did not end")(10.seconds)
+        bounded <- pending.awaitSdkShutDownOwed(200.millis).timed.map(_._1)
+      } yield assertTrue(!cleared.sdkShutDownOwed, pending.sdkShutDownOwed, bounded < 10.seconds)
+    } @@ TestAspect.withLiveClock
+  )
+}

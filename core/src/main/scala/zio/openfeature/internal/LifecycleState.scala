@@ -166,7 +166,8 @@ private[openfeature] object LifecycleInput {
   final case class Replaced(holder: ProviderRegistration.Registration, previous: Bound) extends LifecycleInput
 
   /** The wait [[LifecycleEffect.AwaitSdkShutDown]] asked for ended, or its bound elapsed: no registration still holds
-    * `provider` back. `stillRunning` when a `shutdown()` of it had started and not returned by then.
+    * `provider` back. `stillRunning` when a `shutdown()` of it had started and not returned by then, or the SDK still
+    * owed it the shutdown it queued when a registration replaced it in a slot no other slot held it in.
     */
   final case class SdkShutDownAwaited(provider: ManagedProvider, stillRunning: Boolean) extends LifecycleInput
 
@@ -218,8 +219,8 @@ private[openfeature] object Refusal {
   /** An earlier `initialize()` of `provider` has not returned: the SDK would run a second one alongside it. */
   final case class StillInitializing(provider: OFFeatureProvider) extends Refusal
 
-  /** A `shutdown()` of `provider` has started and not returned within the wait: installed now, it would be closed when
-    * that call returns, while serving.
+  /** A `shutdown()` of `provider` has started and not returned within the wait, or the one the SDK owes it has not
+    * arrived: installed now, it would be closed when that call returns, or lands, while serving.
     */
   final case class StillShuttingDown(provider: OFFeatureProvider) extends Refusal
 

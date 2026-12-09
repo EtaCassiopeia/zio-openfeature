@@ -224,9 +224,11 @@ final private[openfeature] class ManagedProvider private (
     }
 
   /** Whether the SDK still owes this wrapper a shutdown it queued when a registration replaced it: installing it now
-    * would let that shutdown close it once installed.
+    * would let that shutdown close it once installed. A call that has failed owes nothing, even before its entry is
+    * dropped: a swap waiting on that call wakes before the entry's cleanup runs, and its rollback reads this.
     */
-  private[openfeature] def sdkShutDownOwed: Boolean = cycleLock.synchronized(owed.nonEmpty)
+  private[openfeature] def sdkShutDownOwed: Boolean =
+    cycleLock.synchronized(owed.exists(!_.isCompletedExceptionally))
 
   /** Waits until the SDK owes this wrapper no shutdown, at most `within`; at once if it owes none. On a wall clock,
     * like every wait on the SDK. Interrupting it cancels nothing shared.

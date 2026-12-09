@@ -45,6 +45,16 @@ object OwedSdkShutdownSpec extends ZIOSpecDefault {
       returned.complete(())
       assertTrue(afterFailure, w.sdkShutDownOwed)
     },
+    test("a reader woken by the replacing call's failure finds nothing owed") {
+      val w    = wrapper()
+      val call = new CompletableFuture[Unit]()
+      w.oweSdkShutDown(call)
+      // A dependent added later runs first, as a swap awaiting the call does, before the mark's own cleanup.
+      val seen = new CompletableFuture[Boolean]()
+      call.whenComplete((_, _) => seen.complete(w.sdkShutDownOwed): Unit)
+      call.completeExceptionally(new RuntimeException("init failed"))
+      assertTrue(!seen.get(), !w.sdkShutDownOwed)
+    },
     test("nothing is owed behind a call that already failed") {
       val w      = wrapper()
       val failed = new CompletableFuture[Unit]()

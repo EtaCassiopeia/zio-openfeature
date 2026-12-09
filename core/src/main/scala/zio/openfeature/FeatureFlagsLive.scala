@@ -326,7 +326,9 @@ final private[openfeature] class FeatureFlagsLive(
     * again (an Optimizely poller restarts, an OFREP client re-fetches, ...) — unless the old provider is still bound to
     * another domain of a shared API, whose READY manager is reused and skips re-init. It is never called for an old
     * provider whose `initialize()` has not returned, or has not started yet on the SDK's executor (a timed-out swap's,
-    * or the async build's): that would run two of its `initialize()` calls at once.
+    * or the async build's): that would run two of its `initialize()` calls at once. It refuses one whose `shutdown()`
+    * is still running after `SdkShutDownWait` (the async build's init watchdog shuts the provider down while it stays
+    * bound): initialized again, it would be closed when that call returns, while serving.
     */
   private def restoreSdkRegistration(
     oldProvider: Bound,
@@ -341,11 +343,19 @@ final private[openfeature] class FeatureFlagsLive(
         // A failed swap leaves the old provider attached to its evicted registration. The library's wrapper is reset
         // by the binding (ProviderStateAccess.bindReclaiming); a provider of the user's, bound as it is, is reset here,
         // and only on the SDK's "already attached" refusal: any other failure propagates.
-        ProviderRegistration
-          .register(api, domain, oldProvider, reclaimForeign = true, claimant = this, replacing = newProvider.managed)
-          .tap(_ => probe.at(Point.RollbackBind))
-          .asSome
+        awaitShutDownReturned(oldProvider) *>
+          ProviderRegistration
+            .register(api, domain, oldProvider, reclaimForeign = true, claimant = this, replacing = newProvider.managed)
+            .tap(_ => probe.at(Point.RollbackBind))
+            .asSome
       }
+    }
+
+  // The wait swaps and builds make for a `shutdown()` of the provider still running, bounded, then refused if it runs on.
+  private def awaitShutDownReturned(provider: Bound): Task[Unit] =
+    ZIO.foreachDiscard(provider.managed.filter(_.shutDownRunning)) { m =>
+      m.awaitShutDownReturned(OrphanedProviders.SdkShutDownWait) *>
+        ZIO.when(m.shutDownRunning)(ZIO.fail(ManagedProvider.stillShuttingDown(m)))
     }
 
   /** A failed swap's rollback: register `oldProvider` again and wait for it.
@@ -356,8 +366,9 @@ final private[openfeature] class FeatureFlagsLive(
     * for that shutdown. An instance that owns its API watches the call instead, for when it throws or never finishes;
     * one that shares its API leaves the provider to the SDK, as it leaves a timed-out swap's, so if the call then
     * throws nothing shuts it down. It threw after binding: the failed provider is unbound and no SDK shutdown is
-    * coming, so it is shut down here. The registration was refused before it bound: the slot keeps the failed provider,
-    * which is installed again (`refused`), and the previous provider is released (`releasePrevious`).
+    * coming, so it is shut down here. The registration was refused before it bound, or the previous provider's
+    * `shutdown()` was still running after the bounded wait: the slot keeps the failed provider, which is installed
+    * again (`refused`), and the previous provider is released (`releasePrevious`).
     */
   private def rollBack(oldProvider: Bound, oldName: String, incoming: Bound, incomingName: ProviderName): UIO[Unit] = {
     val newName = incomingName.render

@@ -47,6 +47,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   off that provider, and, while the build's provider initializes, a swap off the provider it replaced or to it when no
   slot holds it. The registry model (`formal/registry`) gains the claim and an invariant, `SwapOffNotQueued`, and
   `Builds.cfg` now allows one swap, so TLC reaches the overlap.
+- **A failed swap's rollback no longer reinstalls a provider whose `shutdown()` is still running** (#1102). When the
+  async build's init watchdog had shut the provider down and that call hung, a swap that failed rolled back to it,
+  initialized it again alongside the running `shutdown()`, and reported `Ready` on a provider that call then closed.
+  The rollback now waits up to three seconds for the call, as swaps and builds do, and if it still runs leaves the
+  failed provider installed with status `Error` until a later `setProvider` succeeds.
 - **Vendored upstream's new `@spec-4.3.10` gherkin scenario** into both conformance runners, ahead of the spec tag that
   will carry it: context a `before` hook returns is visible to the `after`, `error` and `finally` hooks. The library
   already did this; the runners gain the scenario's two steps (#1056).

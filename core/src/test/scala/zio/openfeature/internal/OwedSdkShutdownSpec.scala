@@ -4,7 +4,8 @@ import zio._
 import zio.openfeature.EvictedInitBuildSpec.Gated
 import zio.test._
 
-import java.util.concurrent.CompletableFuture
+import dev.openfeature.sdk.NoOpProvider
+import java.util.concurrent.{CompletableFuture, CountDownLatch, TimeUnit}
 
 /** The shutdown the SDK owes a wrapper once a registration replaced it in a slot no other slot held it in: the mark
   * clears on the next `shutdown()` the wrapper receives, a call that finds it already shut down included, when the
@@ -44,6 +45,21 @@ object OwedSdkShutdownSpec extends ZIOSpecDefault {
       val afterFailure = w.sdkShutDownOwed
       returned.complete(())
       assertTrue(afterFailure, w.sdkShutDownOwed)
+    },
+    test("it stays owed until the SDK's shutdown() has returned") {
+      val entered = new CountDownLatch(1)
+      val release = new CountDownLatch(1)
+      val w       = ManagedProvider(new NoOpProvider {
+        override def shutdown(): Unit = { entered.countDown(); release.await(10, TimeUnit.SECONDS): Unit }
+      })
+      w.oweSdkShutDown(new CompletableFuture[Unit]())
+      val sdk = new Thread(() => w.shutdown())
+      sdk.start()
+      entered.await(10, TimeUnit.SECONDS)
+      val during = w.sdkShutDownOwed
+      release.countDown()
+      sdk.join(10000)
+      assertTrue(during, !w.sdkShutDownOwed)
     },
     test("a reader woken by the replacing call's failure finds nothing owed") {
       val w    = wrapper()

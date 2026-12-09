@@ -278,15 +278,17 @@ final private[openfeature] class ManagedProvider private (
     * cycle took it over meanwhile. Cancels a call the SDK was handed and has not started, in every cycle: the provider
     * is never initialized after its shutdown.
     */
-  override def shutdown(): Unit = {
+  override def shutdown(): Unit =
     // Only the SDK reaches the wrapper through here; the library calls shutDownByLibrary. Whichever registration this
-    // call is for, it is the shutdown the SDK owed: a no-op call clears it too.
-    cycleLock.synchronized {
-      owed = Nil
-      owedCleared.complete(()): Unit
-    }
-    endCycle()
-  }
+    // call is for, it is the shutdown the SDK owed: a no-op call clears it too. Cleared once the cycle's shutdown has
+    // returned, not before it starts: a binding that waits on the mark would otherwise find neither it nor a shutdown
+    // running, and have its call cancelled by this one.
+    try endCycle()
+    finally
+      cycleLock.synchronized {
+        owed = Nil
+        owedCleared.complete(()): Unit
+      }
 
   /** The library's own shutdown of the wrapper: it ends the cycle as the SDK's `shutdown()` does, but leaves any
     * shutdown the SDK still owes the wrapper owed, so installing it again stays refused until that call arrives.

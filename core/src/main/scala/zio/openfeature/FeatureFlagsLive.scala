@@ -529,7 +529,8 @@ final private[openfeature] class FeatureFlagsLive(
 
   /** Whether a registration of this instance that replaced `provider` is still initializing, so the SDK's shutdown of
     * `provider` is queued: a swap's or rollback's, or a timed-out one's not yet settled, of the library's wrapper or of
-    * a provider the user registered.
+    * a provider the user registered. Only until that `initialize()` returns: the SDK runs the shutdown after that, and
+    * for the library's wrapper its owed mark covers the gap ([[ApiInstances.shutdownQueued]]).
     */
   private[openfeature] def queuesShutdownOf(provider: OFFeatureProvider): Boolean = {
     val record = lifecycle.snapshot
@@ -984,9 +985,9 @@ final private[openfeature] class FeatureFlagsLive(
         // here ends before that registration's initialize() does.
         case LifecycleEffect.AwaitSdkShutDown(provider) =>
           val wait = OrphanedProviders.SdkShutDownWait
-          ZIO.foreachDiscard(ProviderRegistration.unheldWithShutdownQueued(api, provider, this))(e =>
-            ZIO.fail(FeatureFlagError.ProviderInitializationFailed(e))
-          ) *>
+          ZIO.foreachDiscard(
+            ProviderRegistration.unheldWithShutdownQueued(api, provider, this, untilSdkShutdown = false)
+          )(e => ZIO.fail(FeatureFlagError.ProviderInitializationFailed(e))) *>
             probe.at(Point.AwaitSdkShutDown) *>
             (provider.awaitShutDown(wait) <&> provider.awaitSdkShutDownOwed(wait)) *>
             lifecycle

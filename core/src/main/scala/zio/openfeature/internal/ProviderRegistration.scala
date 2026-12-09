@@ -65,18 +65,21 @@ private[openfeature] object ProviderRegistration {
 
   object ShutdownQueued {
 
-    /** A binding of a provider a registration that replaced it, still initializing, holds. */
+    /** A binding of a provider a registration that replaced it, still initializing, holds, or whose shutdown the SDK
+      * queued then has yet to run.
+      */
     def replaced(provider: OFFeatureProvider): ShutdownQueued =
       new ShutdownQueued(
         s"'${ProviderNames.of(provider)}' cannot be installed again until the registration that replaced it, still " +
-          "initializing, returns: the SDK shuts it down then"
+          "initializing, returns, or until the OpenFeature SDK has run the shutdown it queued then; retry once it has"
       )
 
     /** A binding of a provider no slot holds that another swap, or a build, in flight is moving off. */
     def swappedOff(provider: OFFeatureProvider): ShutdownQueued =
       new ShutdownQueued(
         s"'${ProviderNames.of(provider)}' cannot be installed while another registration is replacing it and no slot " +
-          "holds it: the SDK shuts it down once that registration's provider initializes; retry once it ends"
+          "holds it: the SDK shuts it down once that registration's provider initializes; retry once it ends and the " +
+          "SDK has run that shutdown"
       )
 
     /** A build's binding that would replace a provider another slot's swap or build in flight is moving off, or that a
@@ -86,7 +89,7 @@ private[openfeature] object ProviderRegistration {
       new ShutdownQueued(
         s"'${ProviderNames.of(provider)}' cannot be replaced in this slot while another registration is replacing it: " +
           "the SDK already queued its shutdown, and a rollback to it would install it again under a new registration; " +
-          "retry once that registration ends"
+          "retry once that registration ends and the SDK has run that shutdown"
       )
 
     /** A swap off a provider another swap in flight is moving off, or that a registration still initializing replaced.
@@ -94,7 +97,8 @@ private[openfeature] object ProviderRegistration {
     def swapOff(provider: OFFeatureProvider): ShutdownQueued =
       new ShutdownQueued(
         s"'${ProviderNames.of(provider)}' cannot be swapped off while another swap is replacing it or a registration " +
-          "that replaced it is still initializing: the SDK already queued its shutdown; retry once that one ends"
+          "that replaced it is still initializing: the SDK already queued its shutdown; retry once that one ends and " +
+          "the SDK has run that shutdown"
       )
   }
 
@@ -495,12 +499,21 @@ private[openfeature] object ProviderRegistration {
     * had then: held by a slot, the binding reuses that manager, which the shutdown then finds registered and leaves;
     * held by none, the binding gets a new manager, and the shutdown closes the provider under it. The claim of
     * `claimant` (the swapping instance, or `null`) is its own, so a rollback to the provider its own swap moved off
-    * binds.
+    * binds. That also covers a wrapper the SDK still owes the shutdown it queued when a registration that has since
+    * returned replaced it; with `untilSdkShutdown` false, only a registration still initializing counts, for a caller
+    * about to wait, bounded, for that shutdown.
     */
   def unheldWithShutdownQueued(
     api: OpenFeatureAPI,
     provider: OFFeatureProvider,
     claimant: AnyRef
+  ): Option[ShutdownQueued] = unheldWithShutdownQueued(api, provider, claimant, untilSdkShutdown = true)
+
+  def unheldWithShutdownQueued(
+    api: OpenFeatureAPI,
+    provider: OFFeatureProvider,
+    claimant: AnyRef,
+    untilSdkShutdown: Boolean
   ): Option[ShutdownQueued] = {
     val underlying = provider match {
       case wrapper: ManagedProvider => List(wrapper, wrapper.delegate)
@@ -509,7 +522,11 @@ private[openfeature] object ProviderRegistration {
     if (ProviderStateAccess.boundIn(api, null, provider) || ApiInstances.boundInAnySlot(api, provider)) None
     else if (underlying.exists(ApiInstances.swappedOffByAnother(api, _, claimant)))
       Some(ShutdownQueued.swappedOff(provider))
-    else if (underlying.exists(ApiInstances.shutdownQueued(api, _))) Some(ShutdownQueued.replaced(provider))
+    else if (
+      underlying.exists(p =>
+        if (untilSdkShutdown) ApiInstances.shutdownQueued(api, p) else ApiInstances.replacedByInitializing(api, p)
+      )
+    ) Some(ShutdownQueued.replaced(provider))
     else None
   }
 
@@ -540,7 +557,8 @@ private[openfeature] object ProviderRegistration {
     ) throw new StillInitializing(wrapper)
 
   // A dead registration's `initialize()` still running would run alongside the one this binding starts; the SDK's
-  // shutdown of a wrapper, queued until the registration that replaced it initializes, would close it once bound.
+  // shutdown of a wrapper, queued until the registration that replaced it initializes and run after that, would close
+  // it once bound.
   private def refuseReclaim(api: OpenFeatureAPI, wrapper: ManagedProvider): Unit =
     if (wrapper.initUnfinished) throw new StillInitializing(wrapper)
     else if (ApiInstances.shutdownQueued(api, wrapper)) throw ShutdownQueued.replaced(wrapper)

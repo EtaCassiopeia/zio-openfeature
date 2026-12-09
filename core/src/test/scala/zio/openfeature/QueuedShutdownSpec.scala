@@ -4,7 +4,9 @@ import zio._
 import zio.test._
 import zio.openfeature.SharedApiFixtures._
 import zio.openfeature.internal.{LifecycleProbe, ManagedProvider, ProviderRegistration}
-import dev.openfeature.sdk.{FeatureProvider, Metadata, OpenFeatureAPI}
+import dev.openfeature.sdk.{EvaluationContext => OFEvaluationContext, FeatureProvider, Metadata, OpenFeatureAPI}
+import java.util.concurrent.{ConcurrentLinkedQueue, CountDownLatch}
+import scala.jdk.CollectionConverters._
 
 /** The SDK queues the shutdown of the provider a swap replaces at the binding, keyed by that provider's state manager,
   * and runs it once the new provider's `initialize()` returns. A provider bound again meanwhile under a new state
@@ -89,7 +91,129 @@ object QueuedShutdownSpec extends ZIOSpecDefault {
     }
   }
 
+  // Records its initialize() and shutdown() calls in order.
+  final private class Logged(name: String) extends Gated(open = true) {
+    val calls                                               = new ConcurrentLinkedQueue[String]()
+    override def getMetadata: Metadata                      = new Metadata { override def getName: String = name }
+    override def initialize(ctx: OFEvaluationContext): Unit = { calls.add("initialize"); super.initialize(ctx) }
+    override def shutdown(): Unit                           = { calls.add("shutdown"); super.shutdown() }
+    def list: List[String]                                  = calls.asScala.toList
+  }
+
+  // Parks the SDK's thread once it has stored READY for this provider, before it shuts down the provider this one
+  // replaced: the thread that ran initialize() then reads getMetadata() to log the transition.
+  final private class ParksSdkAfterReady(name: String) extends Gated(open = true) {
+    val parked                         = new CountDownLatch(1)
+    val resume                         = new CountDownLatch(1)
+    @volatile private var sdk: Thread  = null
+    override def getMetadata: Metadata = {
+      if ((Thread.currentThread() eq sdk) && parked.getCount > 0) { parked.countDown(); resume.await() }
+      new Metadata { override def getName: String = name }
+    }
+    override def initialize(ctx: OFEvaluationContext): Unit = { sdk = Thread.currentThread(); super.initialize(ctx) }
+  }
+
+  // A swap to x refused while its shutdown is queued, or one that waits for it: x is never closed while a slot serves it.
+  private val shutDownBeforeServed = Set(
+    "refused" -> List("initialize", "shutdown"),
+    "swapped" -> List("initialize", "shutdown", "initialize")
+  )
+
   def spec = suite("QueuedShutdownSpec")(
+    test(
+      "a swap to a provider a sibling's ended swap moved off, before the SDK has shut it down, is refused or waits for it"
+    ) {
+      val api  = OpenFeatureAPI.createIsolated()
+      val own  = named("own")
+      val x    = new Logged("x")
+      val next = new ParksSdkAfterReady("next")
+      ZIO.scoped {
+        for {
+          _     <- ZIO.addFinalizer(ZIO.succeed(next.resume.countDown()))
+          _     <- ZIO.succeed(own.gate.countDown())
+          a     <- syncBuild(api, own, Some("a"), 10.seconds, owns = true)
+          b     <- syncBuild(api, x, Some("b"), 10.seconds)
+          moved <- b.setProvider(next).exit
+          // b's swap has ended; the SDK's shutdown of x is still queued behind the parked thread.
+          _       <- ZIO.attemptBlocking(next.parked.await())
+          toX     <- a.setProvider(x).exit.fork
+          _       <- suspendedOrDone(toX)
+          _       <- ZIO.succeed(next.resume.countDown())
+          swapped <- toX.join
+          _       <- shutdownsAfterSettling(x)
+          calls   <- ZIO.succeed(x.list)
+          kept    <- ZIO.succeed(holds(api, "a", own))
+          outcome =
+            if (swapped.isSuccess) "swapped"
+            else if (queued(swapped) && kept) "refused"
+            else swapped.causeOption.flatMap(_.failureOption).fold("died")(_.toString)
+        } yield assertTrue(moved.isSuccess) && assert(outcome -> calls)(Assertion.isOneOf(shutDownBeforeServed))
+      }
+    },
+    test(
+      "a swap to a provider that passed its checks while a sibling's slot held it is refused as it binds once that " +
+        "sibling's ended swap left its shutdown queued"
+    ) {
+      val api  = OpenFeatureAPI.createIsolated()
+      val own  = named("own")
+      val x    = new Logged("x")
+      val next = new ParksSdkAfterReady("next")
+      ZIO.scoped {
+        for {
+          _       <- ZIO.addFinalizer(ZIO.succeed(next.resume.countDown()))
+          _       <- ZIO.succeed(own.gate.countDown())
+          reached <- Promise.make[Nothing, Unit]
+          release <- Promise.make[Nothing, Unit]
+          a       <- probedBuild(api, own, "a", holdAt(LifecycleProbe.Point.SwapBind, reached, release), owns = true)
+          b       <- syncBuild(api, x, Some("b"), 10.seconds)
+          // Slot b still holds x: a's swap to it is let through, and waits at its binding.
+          toX          <- a.setProvider(x).exit.fork
+          _            <- reached.await
+          moved        <- b.setProvider(next).exit
+          _            <- ZIO.attemptBlocking(next.parked.await())
+          _            <- release.succeed(())
+          refused      <- toX.join
+          kept         <- ZIO.succeed(holds(api, "a", own))
+          _            <- ZIO.succeed(next.resume.countDown())
+          _            <- shutdownsAfterSettling(x)
+          afterRefusal <- ZIO.succeed(x.list)
+          // Waits for the shutdown, if it has not landed yet, then installs x again.
+          retried <- a.setProvider(x).exit
+          calls   <- ZIO.succeed(x.list)
+          read    <- a.boolean("flag", default = true).either
+        } yield assertTrue(
+          moved.isSuccess,
+          queued(refused),
+          kept,
+          afterRefusal == List("initialize", "shutdown"),
+          retried.isSuccess,
+          calls == List("initialize", "shutdown", "initialize"),
+          read == Right(true)
+        )
+      }
+    },
+    test("a build on a provider a sibling's ended swap moved off waits for the SDK's shutdown of it before binding") {
+      val api  = OpenFeatureAPI.createIsolated()
+      val x    = new Logged("x")
+      val next = new ParksSdkAfterReady("next")
+      ZIO.scoped {
+        for {
+          _     <- ZIO.addFinalizer(ZIO.succeed(next.resume.countDown()))
+          b     <- syncBuild(api, x, Some("b"), 10.seconds, owns = true)
+          moved <- b.setProvider(next).exit
+          _     <- ZIO.attemptBlocking(next.parked.await())
+          build <- ZIO.scoped(syncBuild(api, x, Some("c"), 10.seconds).flatMap(_.providerStatus)).exit.fork
+          _     <- suspendedOrDone(build)
+          _     <- ZIO.succeed(next.resume.countDown())
+          built <- build.join
+          calls <- ZIO.succeed(x.list)
+        } yield assertTrue(
+          moved.isSuccess,
+          built == Exit.succeed(ProviderStatus.Ready),
+          calls.take(3) == List("initialize", "shutdown", "initialize")
+        )
+      }
+    },
     test(
       "a swap off a provider a sibling's in-flight swap is replacing is refused, and the sibling's rollback keeps it"
     ) {

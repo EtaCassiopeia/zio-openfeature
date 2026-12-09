@@ -1,0 +1,266 @@
+TLC2 Version 2026.12.06.053005 (rev: ee917f6)
+Running breadth-first search Model-Checking with fp 17 and seed 4395748254758983732 with 1 worker on 10 cores with 981MB heap and 1024MB offheap memory [pid: 90404] (Mac OS X 27.2.1 aarch64, Eclipse Adoptium 21.0.5 64bit, OffHeapDiskFPSet, DiskStateQueue).
+Parsing file spec/MC.tla
+Parsing file spec/base.tla
+Parsing file $TMPDIR/tlc-4931578171803447766/TLC.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file $TMPDIR/tlc-4931578171803447766/_TLCTrace.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file spec/Acquire.tla
+Parsing file $TMPDIR/tlc-4931578171803447766/Naturals.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file $TMPDIR/tlc-4931578171803447766/Sequences.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file $TMPDIR/tlc-4931578171803447766/FiniteSets.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file $TMPDIR/tlc-4931578171803447766/TLCExt.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Parsing file $TMPDIR/tlc-4931578171803447766/Integers.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Semantic processing of module Naturals
+Semantic processing of module Acquire
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module base
+Semantic processing of module Integers
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module MC
+Linting of module Acquire
+Linting of module base
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module MC
+Starting... (2026-12-09 06:58:20)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-09 06:58:21.
+Error: Invariant ServingKeepsFallbackResources is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ relBegun = FALSE
+/\ att = 1
+/\ ab = << [ shuts |-> 0,
+     shutAfterClose |-> FALSE,
+     st |-> "none",
+     provider |-> FALSE,
+     scopeClosed |-> FALSE ],
+   [ shuts |-> 0,
+     shutAfterClose |-> FALSE,
+     st |-> "none",
+     provider |-> FALSE,
+     scopeClosed |-> FALSE ] >>
+/\ composed = FALSE
+/\ stackShut = FALSE
+/\ pc = "attempt"
+/\ swappedAway = FALSE
+/\ faults = [userSwap |-> 0, userShutdown |-> 0, ownerTeardown |-> 0, apiWaitElapsed |-> 0]
+/\ rej = <<"none", "none">>
+/\ rel = 0
+/\ fb = [scope |-> "none", shuts |-> 0, shutAfterClose |-> FALSE]
+/\ sdkPending = FALSE
+/\ realFrom = 1
+/\ apiDown = FALSE
+/\ ghost = [ switchedClosed |-> FALSE,
+  lateOwnerShut |-> FALSE,
+  fbLateOwnerShut |-> FALSE,
+  lateSdkShut |-> FALSE,
+  fbLateSdkShut |-> FALSE,
+  rejLate |-> FALSE ]
+/\ instDown = "no"
+/\ serving = FALSE
+/\ real = FALSE
+/\ usedClosed = FALSE
+/\ closed = FALSE
+/\ shutdowns = 0
+/\ owned = "none"
+
+State 2: <MCNext line 42, col 8 to line 42, col 36 of module MC>
+/\ relBegun = FALSE
+/\ att = 1
+/\ ab = << [ shuts |-> 0,
+     shutAfterClose |-> FALSE,
+     st |-> "none",
+     provider |-> FALSE,
+     scopeClosed |-> FALSE ],
+   [ shuts |-> 0,
+     shutAfterClose |-> FALSE,
+     st |-> "none",
+     provider |-> FALSE,
+     scopeClosed |-> FALSE ] >>
+/\ composed = FALSE
+/\ stackShut = FALSE
+/\ pc = "accepted"
+/\ swappedAway = FALSE
+/\ faults = [userSwap |-> 0, userShutdown |-> 0, ownerTeardown |-> 0, apiWaitElapsed |-> 0]
+/\ rej = <<"none", "none">>
+/\ rel = 0
+/\ fb = [scope |-> "none", shuts |-> 0, shutAfterClose |-> FALSE]
+/\ sdkPending = FALSE
+/\ realFrom = 1
+/\ apiDown = FALSE
+/\ ghost = [ switchedClosed |-> FALSE,
+  lateOwnerShut |-> FALSE,
+  fbLateOwnerShut |-> FALSE,
+  lateSdkShut |-> FALSE,
+  fbLateSdkShut |-> FALSE,
+  rejLate |-> FALSE ]
+/\ instDown = "no"
+/\ serving = FALSE
+/\ real = TRUE
+/\ usedClosed = FALSE
+/\ closed = FALSE
+/\ shutdowns = 0
+/\ owned = "real"
+
+State 3: <MCNext line 42, col 8 to line 42, col 36 of module MC>
+/\ relBegun = FALSE
+/\ att = 1
+/\ ab = << [ shuts |-> 0,
+     shutAfterClose |-> FALSE,
+     st |-> "none",
+     provider |-> FALSE,
+     scopeClosed |-> FALSE ],
+   [ shuts |-> 0,
+     shutAfterClose |-> FALSE,
+     st |-> "none",
+     provider |-> FALSE,
+     scopeClosed |-> FALSE ] >>
+/\ composed = TRUE
+/\ stackShut = FALSE
+/\ pc = "composed"
+/\ swappedAway = FALSE
+/\ faults = [userSwap |-> 0, userShutdown |-> 0, ownerTeardown |-> 0, apiWaitElapsed |-> 0]
+/\ rej = <<"none", "none">>
+/\ rel = 0
+/\ fb = [scope |-> "open", shuts |-> 0, shutAfterClose |-> FALSE]
+/\ sdkPending = FALSE
+/\ realFrom = 1
+/\ apiDown = FALSE
+/\ ghost = [ switchedClosed |-> FALSE,
+  lateOwnerShut |-> FALSE,
+  fbLateOwnerShut |-> FALSE,
+  lateSdkShut |-> FALSE,
+  fbLateSdkShut |-> FALSE,
+  rejLate |-> FALSE ]
+/\ instDown = "no"
+/\ serving = FALSE
+/\ real = TRUE
+/\ usedClosed = FALSE
+/\ closed = FALSE
+/\ shutdowns = 0
+/\ owned = "stack"
+
+State 4: <MCNext line 42, col 8 to line 42, col 36 of module MC>
+/\ relBegun = FALSE
+/\ att = 1
+/\ ab = << [ shuts |-> 0,
+     shutAfterClose |-> FALSE,
+     st |-> "none",
+     provider |-> FALSE,
+     scopeClosed |-> FALSE ],
+   [ shuts |-> 0,
+     shutAfterClose |-> FALSE,
+     st |-> "none",
+     provider |-> FALSE,
+     scopeClosed |-> FALSE ] >>
+/\ composed = TRUE
+/\ stackShut = FALSE
+/\ pc = "initialized"
+/\ swappedAway = FALSE
+/\ faults = [userSwap |-> 0, userShutdown |-> 0, ownerTeardown |-> 0, apiWaitElapsed |-> 0]
+/\ rej = <<"none", "none">>
+/\ rel = 0
+/\ fb = [scope |-> "open", shuts |-> 0, shutAfterClose |-> FALSE]
+/\ sdkPending = FALSE
+/\ realFrom = 1
+/\ apiDown = FALSE
+/\ ghost = [ switchedClosed |-> FALSE,
+  lateOwnerShut |-> FALSE,
+  fbLateOwnerShut |-> FALSE,
+  lateSdkShut |-> FALSE,
+  fbLateSdkShut |-> FALSE,
+  rejLate |-> FALSE ]
+/\ instDown = "no"
+/\ serving = FALSE
+/\ real = TRUE
+/\ usedClosed = FALSE
+/\ closed = FALSE
+/\ shutdowns = 0
+/\ owned = "stack"
+
+State 5: <MCNext line 42, col 8 to line 42, col 36 of module MC>
+/\ relBegun = FALSE
+/\ att = 1
+/\ ab = << [ shuts |-> 0,
+     shutAfterClose |-> FALSE,
+     st |-> "none",
+     provider |-> FALSE,
+     scopeClosed |-> FALSE ],
+   [ shuts |-> 0,
+     shutAfterClose |-> FALSE,
+     st |-> "none",
+     provider |-> FALSE,
+     scopeClosed |-> FALSE ] >>
+/\ composed = TRUE
+/\ stackShut = FALSE
+/\ pc = "live"
+/\ swappedAway = FALSE
+/\ faults = [userSwap |-> 0, userShutdown |-> 0, ownerTeardown |-> 0, apiWaitElapsed |-> 0]
+/\ rej = <<"none", "none">>
+/\ rel = 0
+/\ fb = [scope |-> "open", shuts |-> 0, shutAfterClose |-> FALSE]
+/\ sdkPending = FALSE
+/\ realFrom = 1
+/\ apiDown = FALSE
+/\ ghost = [ switchedClosed |-> FALSE,
+  lateOwnerShut |-> FALSE,
+  fbLateOwnerShut |-> FALSE,
+  lateSdkShut |-> FALSE,
+  fbLateSdkShut |-> FALSE,
+  rejLate |-> FALSE ]
+/\ instDown = "no"
+/\ serving = TRUE
+/\ real = TRUE
+/\ usedClosed = FALSE
+/\ closed = FALSE
+/\ shutdowns = 0
+/\ owned = "none"
+
+State 6: <MCNext line 42, col 8 to line 42, col 36 of module MC>
+/\ relBegun = TRUE
+/\ att = 1
+/\ ab = << [ shuts |-> 0,
+     shutAfterClose |-> FALSE,
+     st |-> "none",
+     provider |-> FALSE,
+     scopeClosed |-> FALSE ],
+   [ shuts |-> 0,
+     shutAfterClose |-> FALSE,
+     st |-> "none",
+     provider |-> FALSE,
+     scopeClosed |-> FALSE ] >>
+/\ composed = TRUE
+/\ stackShut = FALSE
+/\ pc = "live"
+/\ swappedAway = FALSE
+/\ faults = [userSwap |-> 0, userShutdown |-> 0, ownerTeardown |-> 0, apiWaitElapsed |-> 0]
+/\ rej = <<"none", "none">>
+/\ rel = 0
+/\ fb = [scope |-> "closed", shuts |-> 0, shutAfterClose |-> FALSE]
+/\ sdkPending = FALSE
+/\ realFrom = 1
+/\ apiDown = FALSE
+/\ ghost = [ switchedClosed |-> FALSE,
+  lateOwnerShut |-> FALSE,
+  fbLateOwnerShut |-> FALSE,
+  lateSdkShut |-> FALSE,
+  fbLateSdkShut |-> FALSE,
+  rejLate |-> FALSE ]
+/\ instDown = "no"
+/\ serving = TRUE
+/\ real = TRUE
+/\ usedClosed = FALSE
+/\ closed = FALSE
+/\ shutdowns = 0
+/\ owned = "none"
+
+266 states generated, 168 distinct states found, 86 states left on queue.
+The depth of the complete state graph search is 6.
+Checkpointing of run $METADIR/26-12-09-06-58-20.782
+Checkpointing completed at (2026-12-09 06:58:21)
+Finished in 00s at (2026-12-09 06:58:21)
+Trace exploration spec path: ./MC_TTrace_1796817500.tla

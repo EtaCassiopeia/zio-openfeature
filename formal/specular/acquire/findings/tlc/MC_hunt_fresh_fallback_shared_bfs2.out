@@ -1,0 +1,254 @@
+TLC2 Version 2026.12.06.053005 (rev: ee917f6)
+Running breadth-first search Model-Checking with fp 80 and seed -6244416022027073971 with 4 workers on 10 cores with 2944MB heap and 3072MB offheap memory [pid: 3846] (Mac OS X 27.2.1 aarch64, Eclipse Adoptium 21.0.5 64bit, OffHeapDiskFPSet, DiskStateQueue).
+Parsing file spec/MC.tla
+Parsing file spec/base.tla
+Parsing file $TMPDIR/tlc-13847871423332012877/TLC.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file $TMPDIR/tlc-13847871423332012877/_TLCTrace.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file spec/Acquire.tla
+Parsing file $TMPDIR/tlc-13847871423332012877/Naturals.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file $TMPDIR/tlc-13847871423332012877/Sequences.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file $TMPDIR/tlc-13847871423332012877/FiniteSets.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file $TMPDIR/tlc-13847871423332012877/TLCExt.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Parsing file $TMPDIR/tlc-13847871423332012877/Integers.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Semantic processing of module Naturals
+Semantic processing of module Acquire
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module base
+Semantic processing of module Integers
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module MC
+Linting of module Acquire
+Linting of module base
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module MC
+Starting... (2026-12-09 00:58:17)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-09 00:58:17.
+Error: Invariant NoSwitchToClosedResources is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ relBegun = FALSE
+/\ att = 1
+/\ ab = << [ shuts |-> 0,
+     shutAfterClose |-> FALSE,
+     st |-> "none",
+     provider |-> FALSE,
+     scopeClosed |-> FALSE ],
+   [ shuts |-> 0,
+     shutAfterClose |-> FALSE,
+     st |-> "none",
+     provider |-> FALSE,
+     scopeClosed |-> FALSE ] >>
+/\ composed = FALSE
+/\ stackShut = FALSE
+/\ pc = "attempt"
+/\ swappedAway = FALSE
+/\ faults = [userSwap |-> 0, userShutdown |-> 0, ownerTeardown |-> 0, apiWaitElapsed |-> 0]
+/\ rej = <<"none", "none">>
+/\ rel = 0
+/\ fb = [scope |-> "none", shuts |-> 0, shutAfterClose |-> FALSE]
+/\ sdkPending = FALSE
+/\ realFrom = 1
+/\ apiDown = FALSE
+/\ ghost = [ switchedClosed |-> FALSE,
+  lateOwnerShut |-> FALSE,
+  fbLateOwnerShut |-> FALSE,
+  rejLate |-> FALSE ]
+/\ instDown = "no"
+/\ serving = FALSE
+/\ real = FALSE
+/\ usedClosed = FALSE
+/\ closed = FALSE
+/\ shutdowns = 0
+/\ owned = "none"
+
+State 2: <MCNext line 42, col 8 to line 42, col 36 of module MC>
+/\ relBegun = FALSE
+/\ att = 1
+/\ ab = << [ shuts |-> 0,
+     shutAfterClose |-> FALSE,
+     st |-> "none",
+     provider |-> FALSE,
+     scopeClosed |-> FALSE ],
+   [ shuts |-> 0,
+     shutAfterClose |-> FALSE,
+     st |-> "none",
+     provider |-> FALSE,
+     scopeClosed |-> FALSE ] >>
+/\ composed = FALSE
+/\ stackShut = FALSE
+/\ pc = "accepted"
+/\ swappedAway = FALSE
+/\ faults = [userSwap |-> 0, userShutdown |-> 0, ownerTeardown |-> 0, apiWaitElapsed |-> 0]
+/\ rej = <<"none", "none">>
+/\ rel = 0
+/\ fb = [scope |-> "none", shuts |-> 0, shutAfterClose |-> FALSE]
+/\ sdkPending = FALSE
+/\ realFrom = 1
+/\ apiDown = FALSE
+/\ ghost = [ switchedClosed |-> FALSE,
+  lateOwnerShut |-> FALSE,
+  fbLateOwnerShut |-> FALSE,
+  rejLate |-> FALSE ]
+/\ instDown = "no"
+/\ serving = FALSE
+/\ real = TRUE
+/\ usedClosed = FALSE
+/\ closed = FALSE
+/\ shutdowns = 0
+/\ owned = "real"
+
+State 3: <MCNext line 42, col 8 to line 42, col 36 of module MC>
+/\ relBegun = FALSE
+/\ att = 1
+/\ ab = << [ shuts |-> 0,
+     shutAfterClose |-> FALSE,
+     st |-> "none",
+     provider |-> FALSE,
+     scopeClosed |-> FALSE ],
+   [ shuts |-> 0,
+     shutAfterClose |-> FALSE,
+     st |-> "none",
+     provider |-> FALSE,
+     scopeClosed |-> FALSE ] >>
+/\ composed = TRUE
+/\ stackShut = FALSE
+/\ pc = "composed"
+/\ swappedAway = FALSE
+/\ faults = [userSwap |-> 0, userShutdown |-> 0, ownerTeardown |-> 0, apiWaitElapsed |-> 0]
+/\ rej = <<"none", "none">>
+/\ rel = 0
+/\ fb = [scope |-> "open", shuts |-> 0, shutAfterClose |-> FALSE]
+/\ sdkPending = FALSE
+/\ realFrom = 1
+/\ apiDown = FALSE
+/\ ghost = [ switchedClosed |-> FALSE,
+  lateOwnerShut |-> FALSE,
+  fbLateOwnerShut |-> FALSE,
+  rejLate |-> FALSE ]
+/\ instDown = "no"
+/\ serving = FALSE
+/\ real = TRUE
+/\ usedClosed = FALSE
+/\ closed = FALSE
+/\ shutdowns = 0
+/\ owned = "stack"
+
+State 4: <MCNext line 42, col 8 to line 42, col 36 of module MC>
+/\ relBegun = FALSE
+/\ att = 1
+/\ ab = << [ shuts |-> 0,
+     shutAfterClose |-> FALSE,
+     st |-> "none",
+     provider |-> FALSE,
+     scopeClosed |-> FALSE ],
+   [ shuts |-> 0,
+     shutAfterClose |-> FALSE,
+     st |-> "none",
+     provider |-> FALSE,
+     scopeClosed |-> FALSE ] >>
+/\ composed = TRUE
+/\ stackShut = FALSE
+/\ pc = "initialized"
+/\ swappedAway = FALSE
+/\ faults = [userSwap |-> 0, userShutdown |-> 0, ownerTeardown |-> 0, apiWaitElapsed |-> 0]
+/\ rej = <<"none", "none">>
+/\ rel = 0
+/\ fb = [scope |-> "open", shuts |-> 0, shutAfterClose |-> FALSE]
+/\ sdkPending = FALSE
+/\ realFrom = 1
+/\ apiDown = FALSE
+/\ ghost = [ switchedClosed |-> FALSE,
+  lateOwnerShut |-> FALSE,
+  fbLateOwnerShut |-> FALSE,
+  rejLate |-> FALSE ]
+/\ instDown = "no"
+/\ serving = FALSE
+/\ real = TRUE
+/\ usedClosed = FALSE
+/\ closed = FALSE
+/\ shutdowns = 0
+/\ owned = "stack"
+
+State 5: <MCNext line 42, col 8 to line 42, col 36 of module MC>
+/\ relBegun = TRUE
+/\ att = 1
+/\ ab = << [ shuts |-> 0,
+     shutAfterClose |-> FALSE,
+     st |-> "none",
+     provider |-> FALSE,
+     scopeClosed |-> FALSE ],
+   [ shuts |-> 0,
+     shutAfterClose |-> FALSE,
+     st |-> "none",
+     provider |-> FALSE,
+     scopeClosed |-> FALSE ] >>
+/\ composed = TRUE
+/\ stackShut = FALSE
+/\ pc = "initialized"
+/\ swappedAway = FALSE
+/\ faults = [userSwap |-> 0, userShutdown |-> 0, ownerTeardown |-> 0, apiWaitElapsed |-> 0]
+/\ rej = <<"none", "none">>
+/\ rel = 0
+/\ fb = [scope |-> "closed", shuts |-> 0, shutAfterClose |-> FALSE]
+/\ sdkPending = FALSE
+/\ realFrom = 1
+/\ apiDown = FALSE
+/\ ghost = [ switchedClosed |-> FALSE,
+  lateOwnerShut |-> FALSE,
+  fbLateOwnerShut |-> FALSE,
+  rejLate |-> FALSE ]
+/\ instDown = "no"
+/\ serving = FALSE
+/\ real = TRUE
+/\ usedClosed = FALSE
+/\ closed = FALSE
+/\ shutdowns = 0
+/\ owned = "stack"
+
+State 6: <MCNext line 42, col 8 to line 42, col 36 of module MC>
+/\ relBegun = TRUE
+/\ att = 1
+/\ ab = << [ shuts |-> 0,
+     shutAfterClose |-> FALSE,
+     st |-> "none",
+     provider |-> FALSE,
+     scopeClosed |-> FALSE ],
+   [ shuts |-> 0,
+     shutAfterClose |-> FALSE,
+     st |-> "none",
+     provider |-> FALSE,
+     scopeClosed |-> FALSE ] >>
+/\ composed = TRUE
+/\ stackShut = FALSE
+/\ pc = "live"
+/\ swappedAway = FALSE
+/\ faults = [userSwap |-> 0, userShutdown |-> 0, ownerTeardown |-> 0, apiWaitElapsed |-> 0]
+/\ rej = <<"none", "none">>
+/\ rel = 0
+/\ fb = [scope |-> "closed", shuts |-> 0, shutAfterClose |-> FALSE]
+/\ sdkPending = FALSE
+/\ realFrom = 1
+/\ apiDown = FALSE
+/\ ghost = [ switchedClosed |-> TRUE,
+  lateOwnerShut |-> FALSE,
+  fbLateOwnerShut |-> FALSE,
+  rejLate |-> FALSE ]
+/\ instDown = "no"
+/\ serving = TRUE
+/\ real = TRUE
+/\ usedClosed = FALSE
+/\ closed = FALSE
+/\ shutdowns = 0
+/\ owned = "none"
+
+404 states generated, 247 distinct states found, 98 states left on queue.
+The depth of the complete state graph search is 7.
+Checkpointing of run $METADIR/26-12-09-00-58-16.901
+Checkpointing completed at (2026-12-09 00:58:17)
+Finished in 00s at (2026-12-09 00:58:17)
+Trace exploration spec path: ./MC_TTrace_1796795896.tla

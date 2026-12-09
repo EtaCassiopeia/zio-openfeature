@@ -1,0 +1,6 @@
+{"owning": true, "userShuts": false, "attempts": 1, "action": "AttemptOk", "attempt": 1, "owned": ""}
+{"owning": true, "userShuts": false, "attempts": 1, "action": "ComposeThrows", "attempt": 0, "owned": ""}
+{"owning": true, "userShuts": false, "attempts": 1, "action": "FixRelease1", "attempt": 0, "owned": ""}
+{"owning": true, "userShuts": false, "attempts": 1, "action": "FixRelease2", "attempt": 0, "owned": ""}
+{"owning": true, "userShuts": false, "attempts": 1, "action": "FixRelease3", "attempt": 0, "owned": "none"}
+{"owning": true, "userShuts": false, "attempts": 1, "action": "End", "attempt": 0, "owned": "", "resource": 1, "shuts": 1, "abShuts": [-1], "stack": 0, "closed": 1, "shutAfterClose": 0, "fbShuts": 1, "fbClosed": 1, "fbShutAfterClose": 0}

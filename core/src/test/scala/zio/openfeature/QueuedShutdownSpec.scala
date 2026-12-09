@@ -51,6 +51,42 @@ object QueuedShutdownSpec extends ZIOSpecDefault {
   private def buildQueued(exit: Exit[Throwable, Any]): Boolean =
     exit.causeOption.flatMap(_.failureOption).exists(_.isInstanceOf[ProviderRegistration.ShutdownQueued])
 
+  // A build retried as the refusal says while it is refused as queued: a build's claim is released on the SDK's thread.
+  private def buildOnceReleased(api: OpenFeatureAPI, provider: FeatureProvider, domain: Option[String]) =
+    ZIO
+      .scoped(syncBuild(api, provider, domain, 10.seconds).flatMap(_.providerStatus))
+      .retry(
+        Schedule.recurWhile[Throwable](e => buildQueued(Exit.fail(e))) && Schedule.spaced(10.millis) &&
+          Schedule.recurs(300)
+      )
+      .withClock(Clock.ClockLive)
+      .exit
+
+  // Slot d1 serves `shared`; a retry of d1 with `retry` replaces it, and while that retry's initialize() runs, a build
+  // on `shared` in `domain`, which no slot holds any more, is refused. Once the retry's call has failed, it goes through.
+  private def buildOnReplacedWhileRetryInitializes(domain: Option[String]) = {
+    val api    = OpenFeatureAPI.createIsolated()
+    val shared = named("shared")
+    val retry  = named("retry", Some("boom"))
+    ZIO.scoped {
+      for {
+        _       <- ZIO.succeed(shared.gate.countDown())
+        _       <- syncBuild(api, shared, Some("d1"), 10.seconds)
+        build   <- building(api, retry, "d1")
+        refused <- ZIO.scoped(syncBuild(api, shared, domain, 10.seconds)).exit
+        during  <- ZIO.succeed((shared.shutdowns.get(), shared.inits.get()))
+        _       <- ZIO.succeed(retry.gate.countDown())
+        built   <- build.join
+        retried <- buildOnceReleased(api, shared, domain)
+      } yield assertTrue(
+        buildQueued(refused),
+        during == (0, 1),
+        built.isFailure,
+        retried == Exit.succeed(ProviderStatus.Ready)
+      )
+    }
+  }
+
   // A build forked to bind `provider` and wait for its initialize(): resumes once that call has started or the build
   // has ended, whichever comes first.
   private def building(api: OpenFeatureAPI, provider: Counting, domain: String) =
@@ -417,6 +453,35 @@ object QueuedShutdownSpec extends ZIOSpecDefault {
           retried <- onceReleased(a.setProvider(shared))
           count   <- settled(shared)
         } yield assertTrue(queued(refused), kept, built.isFailure, retried.isSuccess, count == 0)
+      }
+    },
+    test("a default client built on a provider a retry replaced is refused until that retry's initialize() fails") {
+      buildOnReplacedWhileRetryInitializes(domain = None)
+    },
+    test("a client of another domain built on a provider a retry replaced is refused until the retry's call fails") {
+      buildOnReplacedWhileRetryInitializes(domain = Some("d2"))
+    },
+    test("a build on a provider a timed-out retry replaced is refused until that retry's initialize() fails") {
+      val api    = OpenFeatureAPI.createIsolated()
+      val shared = named("shared")
+      val retry  = named("retry", Some("boom"))
+      ZIO.scoped {
+        for {
+          _        <- ZIO.succeed(shared.gate.countDown())
+          _        <- syncBuild(api, shared, Some("d1"), 10.seconds)
+          timedOut <- ZIO.scoped(syncBuild(api, retry, Some("d1"), 300.millis)).exit
+          started  <- entered(retry)
+          refused  <- ZIO.scoped(syncBuild(api, shared, Some("d2"), 10.seconds)).exit
+          during   <- ZIO.succeed((shared.shutdowns.get(), shared.inits.get()))
+          _        <- ZIO.succeed(retry.gate.countDown())
+          retried  <- buildOnceReleased(api, shared, Some("d2"))
+        } yield assertTrue(
+          timedOut.isFailure,
+          started,
+          buildQueued(refused),
+          during == (0, 1),
+          retried == Exit.succeed(ProviderStatus.Ready)
+        )
       }
     },
     test("a build replacing a provider with one that is already ready leaves no claim on it") {

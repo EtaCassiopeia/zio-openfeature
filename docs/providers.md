@@ -121,11 +121,14 @@ One API has one default slot and one slot per domain, so instances on it are not
   whose build failed, with another provider, counts as a swap off that provider until the new provider's
   `initialize()` returns: the build fails the same way while another slot's swap moves off that provider, and a swap
   off it from another slot, or to it while no slot holds it, fails while the new provider initializes. Nothing
-  changes; retry once the other swap, or that late `initialize()`, has ended. Binding such a provider again with the
-  API yourself (`api.setProvider`) is unsupported: if that swap's provider then initializes, the SDK shuts yours down
-  while your slot serves it. A swap that has returned may still have that decision waiting on the SDK's executor,
-  which the library cannot see: a provider you registered yourself, swapped off one slot and then another in quick succession, can see
-  a second `shutdown()`, so make it safe to call twice. Providers the library wraps absorb it.
+  changes; retry once the other swap, or that late `initialize()`, has ended and the SDK has run the shutdown it queued
+  then. Binding such a provider again with the API yourself (`api.setProvider`) is unsupported: if that swap's
+  provider then initializes, the SDK shuts yours down while your slot serves it. A swap that has returned may still
+  have that shutdown waiting on the SDK's executor. The library tracks it for the providers it wraps, and refuses to
+  install one again until it has run. It cannot see it for a provider you registered yourself: installed again right
+  after a swap moved off it, that provider can be shut down by the queued call while it serves, so wait for its
+  `shutdown()` first. Swapped off one slot and then another in quick succession, it can also see a second
+  `shutdown()`, so make it safe to call twice. Providers the library wraps absorb it.
 - **What is per instance and what is shared.** `setGlobalContext` and `addZioApiHook` belong to this instance
   (`addZioApiHook` is API level in the hook order, not shared across instances). `addApiHook` and `clearApiHooks` act
   on the shared Java API.

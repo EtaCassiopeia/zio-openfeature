@@ -93,7 +93,9 @@ trait FeatureFlagsAdmin {
     * still holds it, this swap fails at once with `ProviderInitializationFailed` (cause `ShutdownQueued`) and changes
     * nothing; so does a swap to a provider another swap is moving off that no slot holds. A build that replaces a
     * provider in its slot, such as a `FeatureFlagRegistry` retry of a failed domain with another provider, counts as a
-    * swap off that provider until its own provider has initialized. Retry once that swap ends.
+    * swap off that provider until its own provider has initialized. A swap to a provider the library wraps fails the
+    * same way after such a swap has ended, until the SDK has run the shutdown it queued then. Retry once that swap ends
+    * and that shutdown has run.
     *
     * On an instance that has been shut down, the effect fails with `ProviderNotReady(NotReady)` and the provider is not
     * touched: a shut-down instance is never revived.

@@ -90,11 +90,30 @@ private[openfeature] object ApiInstances {
   def boundElsewhere(api: OpenFeatureAPI, self: FeatureFlagsLive, provider: FeatureProvider): Boolean =
     on(api).exists(instance => (instance ne self) && instance.slotHolds(provider))
 
-  /** Whether the SDK has a shutdown of `provider` queued on `api`: a live instance's swap or rollback replaced it with
-    * a registration still initializing.
+  /** Whether the SDK has a shutdown of `provider` queued: a live instance's swap or rollback on `api` replaced it with
+    * a registration still initializing, or the library's wrapper is still owed the shutdown the SDK queued when a
+    * registration replaced it and no slot held it ([[ManagedProvider.sdkShutDownOwed]]). The SDK runs that call only
+    * after the replacing `initialize()` has returned and READY is written, so a swap that replaced it can have ended
+    * while it is still to come. The user's own providers carry no such mark.
+    *
+    * Not covered: a swap off a provider another slot still holds sets no mark, as the SDK then skips its shutdown. If
+    * that slot moves off it too before the first swap's SDK thread reaches the shutdown, two are pending under one
+    * state manager, and the mark the second sets is cleared by the first. The library cannot tell whether the first has
+    * already run and skipped, so counting it would refuse the provider for good in the common case.
     */
   def shutdownQueued(api: OpenFeatureAPI, provider: FeatureProvider): Boolean =
+    sdkOwes(provider) || replacedByInitializing(api, provider)
+
+  /** Whether a live instance's swap or rollback on `api` replaced `provider` with a registration still initializing:
+    * the part of [[shutdownQueued]] that can last as long as that `initialize()`.
+    */
+  def replacedByInitializing(api: OpenFeatureAPI, provider: FeatureProvider): Boolean =
     on(api).exists(_.queuesShutdownOf(provider))
+
+  private def sdkOwes(provider: FeatureProvider): Boolean = provider match {
+    case wrapper: ManagedProvider => wrapper.sdkShutDownOwed
+    case _                        => false
+  }
 
   // The providers a swap or build in flight on each API is moving off, each with its claimant (the instance swapping,
   // or the attempt of the build's binding) and its slot: the SDK queued their shutdown at that binding, keyed by the

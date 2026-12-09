@@ -231,7 +231,9 @@ private[openfeature] object FeatureFlagsFactories {
     def pending(managed: ManagedProvider) = managed.shutDownRunning || managed.sdkShutDownOwed
     ZIO.foreachDiscard(ManagedProvider.existing(provider).filter(pending)) { managed =>
       val wait = OrphanedProviders.SdkShutDownWait
-      ZIO.foreachDiscard(ProviderRegistration.unheldWithShutdownQueued(api, managed, null))(ZIO.fail(_)) *>
+      ZIO.foreachDiscard(ProviderRegistration.unheldWithShutdownQueued(api, managed, null, untilSdkShutdown = false))(
+        ZIO.fail(_)
+      ) *>
         (managed.awaitShutDownReturned(wait) <&> managed.awaitSdkShutDownOwed(wait)) *>
         ZIO.when(pending(managed))(ZIO.fail(ManagedProvider.stillShuttingDown(managed))).unit
     }

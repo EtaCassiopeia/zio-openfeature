@@ -4,7 +4,8 @@ import zio._
 import zio.openfeature.EvictedInitBuildSpec.Gated
 import zio.test._
 
-import java.util.concurrent.CompletableFuture
+import dev.openfeature.sdk.NoOpProvider
+import java.util.concurrent.{CompletableFuture, CountDownLatch, TimeUnit}
 
 /** The shutdown the SDK owes a wrapper once a registration replaced it in a slot no other slot held it in: the mark
   * clears on the next `shutdown()` the wrapper receives, a call that finds it already shut down included, when the
@@ -45,6 +46,31 @@ object OwedSdkShutdownSpec extends ZIOSpecDefault {
       returned.complete(())
       assertTrue(afterFailure, w.sdkShutDownOwed)
     },
+    test("it stays owed until the SDK's shutdown() has returned") {
+      val entered = new CountDownLatch(1)
+      val release = new CountDownLatch(1)
+      val w       = ManagedProvider(new NoOpProvider {
+        override def shutdown(): Unit = { entered.countDown(); release.await(10, TimeUnit.SECONDS): Unit }
+      })
+      w.oweSdkShutDown(new CompletableFuture[Unit]())
+      val sdk = new Thread(() => w.shutdown())
+      sdk.start()
+      entered.await(10, TimeUnit.SECONDS)
+      val during = w.sdkShutDownOwed
+      release.countDown()
+      sdk.join(10000)
+      assertTrue(during, !w.sdkShutDownOwed)
+    },
+    test("a reader woken by the replacing call's failure finds nothing owed") {
+      val w    = wrapper()
+      val call = new CompletableFuture[Unit]()
+      w.oweSdkShutDown(call)
+      // A dependent added later runs first, as a swap awaiting the call does, before the mark's own cleanup.
+      val seen = new CompletableFuture[Boolean]()
+      call.whenComplete((_, _) => seen.complete(w.sdkShutDownOwed): Unit)
+      call.completeExceptionally(new RuntimeException("init failed"))
+      assertTrue(!seen.get(), !w.sdkShutDownOwed)
+    },
     test("nothing is owed behind a call that already failed") {
       val w      = wrapper()
       val failed = new CompletableFuture[Unit]()
@@ -70,6 +96,24 @@ object OwedSdkShutdownSpec extends ZIOSpecDefault {
         _       <- waiting.join.timeoutFail("the wait did not end")(10.seconds)
         bounded <- pending.awaitSdkShutDownOwed(200.millis).timed.map(_._1)
       } yield assertTrue(!cleared.sdkShutDownOwed, pending.sdkShutDownOwed, bounded < 10.seconds)
-    } @@ TestAspect.withLiveClock
+    } @@ TestAspect.withLiveClock,
+    test("a wrapper no slot holds reads as queued while it is owed, and not once the SDK's shutdown has run") {
+      val api = dev.openfeature.sdk.OpenFeatureAPI.createIsolated()
+      val w   = wrapper()
+      val raw = new Gated("raw", fails = false)
+      w.oweSdkShutDown(new CompletableFuture[Unit]())
+      val owed = (
+        ApiInstances.shutdownQueued(api, w),
+        ProviderRegistration.unheldWithShutdownQueued(api, w, null).isDefined,
+        ProviderRegistration.unheldWithShutdownQueued(api, w, null, untilSdkShutdown = false).isDefined
+      )
+      w.shutdown()
+      val cleared = (ApiInstances.shutdownQueued(api, w), ProviderRegistration.unheldWithShutdownQueued(api, w, null))
+      assertTrue(
+        owed == (true, true, false),
+        cleared == (false, None),
+        !ApiInstances.shutdownQueued(api, raw)
+      )
+    }
   )
 }

@@ -155,6 +155,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   closed the provider while the new instance reported `Ready`. The build now waits up to three seconds for that
   shutdown and then fails with `IllegalStateException` (`ProviderInitializationFailed` from a registry). The close also
   no longer logs that the new provider failed to initialize when it is still initializing.
+- **A swap or build of a provider a sibling's ended swap moved off no longer installs it ahead of the SDK's shutdown**
+  (#1099). On a shared API, a swap off a provider returns once its new provider is READY, while the SDK's shutdown of
+  the old one still waits on its executor. A sibling's `setProvider` of that provider, or a build on it, landing in
+  between installed it, and the queued shutdown closed it while the sibling reported `Ready`. Every check of a queued
+  shutdown now also reads whether the SDK still owes the library's wrapper that call, so these fail with the retryable
+  `ProviderInitializationFailed(ShutdownQueued)` and change nothing. A provider you registered yourself has no such
+  signal; wait for its `shutdown()` before installing it again.
 
 ## [2.2.1] — 2026-11-19
 

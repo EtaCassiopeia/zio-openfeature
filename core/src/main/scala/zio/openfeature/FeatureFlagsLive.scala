@@ -342,7 +342,7 @@ final private[openfeature] class FeatureFlagsLive(
         // by the binding (ProviderStateAccess.bindReclaiming); a provider of the user's, bound as it is, is reset here,
         // and only on the SDK's "already attached" refusal: any other failure propagates.
         ProviderRegistration
-          .register(api, domain, oldProvider, reclaimForeign = true, claimant = this)
+          .register(api, domain, oldProvider, reclaimForeign = true, claimant = this, replacing = newProvider.managed)
           .tap(_ => probe.at(Point.RollbackBind))
           .asSome
       }
@@ -813,7 +813,14 @@ final private[openfeature] class FeatureFlagsLive(
       //    hanging provider would wedge this swap, the rollback below and `api.shutdown()`.
       _            <- probe.at(Point.SwapBind)
       registration <- ProviderRegistration
-        .register(api, domain, incoming, shareInFlight = false, claimant = this)
+        .register(
+          api,
+          domain,
+          incoming,
+          shareInFlight = false,
+          claimant = this,
+          replacing = oldProvider.managed.filter(_ ne incoming.sdk)
+        )
         .tap(_ => probe.at(Point.SdkBind))
         .either
       settled <- ZIO
@@ -953,24 +960,34 @@ final private[openfeature] class FeatureFlagsLive(
           _.initUnfinished,
           _.initializing,
           _.released(_),
-          _.shutDownRunning
+          m => m.shutDownRunning || m.sdkShutDownOwed
         )
       )
       _ <- ZIO.foreachDiscard(outcome.effects) {
         case LifecycleEffect.Refuse(refusal) => ZIO.fail(refused(refusal))
-        // Bounded, by the same bound the orphan watcher uses, and the swap then proceeds: the SDK skips the shutdown of
-        // a provider still registered in another slot of a shared API, and its executor can be wedged. A shutdown that
-        // reached the provider and is still running then is refused instead: it would close the provider once
-        // installed. Interruptible, and before the swap changes anything.
+        // Bounded, by the same bound the orphan watcher uses. The swap then proceeds only when nothing is owed: a slot
+        // held the provider when it was replaced, so the SDK skips its shutdown. A shutdown that reached the provider
+        // and is still running is refused, and so is one the SDK queued when no slot held it and has not run yet:
+        // either would close the provider once installed. Interruptible, and before the swap changes anything. A
+        // provider another registration is still replacing, held by no slot, is refused at once: nothing it waits for
+        // here ends before that registration's initialize() does.
         case LifecycleEffect.AwaitSdkShutDown(provider) =>
-          probe.at(Point.AwaitSdkShutDown) *>
-            provider.awaitShutDown(OrphanedProviders.SdkShutDownWait) *>
-            lifecycle.run(LifecycleInput.SdkShutDownAwaited(provider, provider.shutDownRunning)).flatMap { awaited =>
-              ZIO.foreachDiscard(awaited.effects) {
-                case LifecycleEffect.Refuse(refusal) => ZIO.fail(refused(refusal))
-                case _                               => ZIO.unit
+          val wait = OrphanedProviders.SdkShutDownWait
+          ZIO.foreachDiscard(ProviderRegistration.unheldWithShutdownQueued(api, provider, this))(e =>
+            ZIO.fail(FeatureFlagError.ProviderInitializationFailed(e))
+          ) *>
+            probe.at(Point.AwaitSdkShutDown) *>
+            (provider.awaitShutDown(wait) <&> provider.awaitSdkShutDownOwed(wait)) *>
+            lifecycle
+              .run(
+                LifecycleInput.SdkShutDownAwaited(provider, provider.shutDownRunning || provider.sdkShutDownOwed)
+              )
+              .flatMap { awaited =>
+                ZIO.foreachDiscard(awaited.effects) {
+                  case LifecycleEffect.Refuse(refusal) => ZIO.fail(refused(refusal))
+                  case _                               => ZIO.unit
+                }
               }
-            }
         case _ => ZIO.unit
       }
     } yield ()

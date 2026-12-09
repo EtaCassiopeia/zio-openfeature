@@ -129,6 +129,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   queued shutdown then closes. At nightly scale these showed as model/code mismatches. The generator now leaves both
   out, as it already did for builds and swaps, its shape check fails if either comes back, and the replay's rollback
   step refuses to settle another binding's `initialize()`.
+- **A provider swapped back in before the SDK has run its queued shutdown of it is refused instead of closed** (#1096).
+  When a swap replaced a provider no other slot held, the SDK shuts it down once the new provider's `initialize()`
+  returns, on its own thread and after it has marked the slot READY. A `setProvider` of that provider landing in
+  between waited up to three seconds and then installed it, and the SDK's late shutdown closed it while the status
+  stayed `Ready`. It now fails with `ProviderInitializationFailed` and changes nothing; retry once the shutdown has run.
 
 ## [2.2.1] — 2026-11-19
 

@@ -61,7 +61,8 @@ private[openfeature] object FeatureFlagsFactories {
     * queued ahead of it) finishes first and a timed-out one records its orphan before `resolveAll`; it marks the
     * instance closed, so a later `setProvider` is refused. An instance that owns its API then tears it down, which
     * settles or interrupts a timed-out swap's pending initialization, and resolves the orphans; one that shares its API
-    * leaves the API, and every provider on it, to the API's owner.
+    * leaves the API, and every provider on it, to the API's owner. An owning build that was `refused` because another
+    * owner was tearing the API down bound nothing, and leaves the API to that owner too.
     */
   private def scopeFinalizer(
     ownsApi: Boolean,
@@ -69,19 +70,40 @@ private[openfeature] object FeatureFlagsFactories {
     orphans: OrphanedProviders,
     probe: LifecycleProbe,
     swapLock: Semaphore,
-    self: java.util.concurrent.atomic.AtomicReference[FeatureFlagsLive]
+    self: java.util.concurrent.atomic.AtomicReference[FeatureFlagsLive],
+    refused: java.util.concurrent.atomic.AtomicBoolean
   ): UIO[Unit] =
-    // An owner retires the other instances on the API first, as `shutdown` does, and before this one's lock.
-    ZIO.when(ownsApi)(probe.at(LifecycleProbe.Point.RetireSiblings) *> ApiInstances.retireSiblings(api, self.get())) *>
-      swapLock.withPermit(
-        ZIO.suspendSucceed(ZIO.foreachDiscard(Option(self.get()))(_.markClosed)) *>
-          probe.at(LifecycleProbe.Point.ScopeClose) *>
-          ZIO
-            .when(ownsApi)(
-              ProviderRegistration.boundedApiShutdown(api) *> orphans.resolveAll *> ApiInstances.releaseLeftBehind(api)
-            )
-            .unit
-      )
+    ZIO.suspendSucceed {
+      val tearsDown   = ownsApi && !refused.get()
+      val apiShutdown =
+        ProviderRegistration.boundedApiShutdown(api) *> orphans.resolveAll *> ApiInstances.releaseLeftBehind(api)
+      def teardown =
+        // An owner retires the other instances on the API first, as `shutdown` does, and before this one's lock.
+        ZIO.when(tearsDown)(
+          probe.at(LifecycleProbe.Point.RetireSiblings) *> ApiInstances.retireSiblings(api, self.get())
+        ) *>
+          swapLock.withPermit(
+            ZIO.suspendSucceed(ZIO.foreachDiscard(Option(self.get()))(_.markClosed)) *>
+              probe.at(LifecycleProbe.Point.ScopeClose) *>
+              ZIO.when(tearsDown)(apiShutdown).unit
+          )
+      if (tearsDown) ApiInstances.whileTearingDown(api)(teardown) else teardown
+    }
+
+  // Record the instance on its API, or fail the build while the API's owner is tearing that API down: the owner's
+  // retirement has already taken its snapshot, so the instance would serve on an API about to be shut down.
+  private def registerOrRefuse(
+    api: OpenFeatureAPI,
+    ff: FeatureFlagsLive,
+    domain: Option[String],
+    self: java.util.concurrent.atomic.AtomicReference[FeatureFlagsLive],
+    refused: java.util.concurrent.atomic.AtomicBoolean
+  ): Task[Unit] =
+    ZIO.suspendSucceed {
+      self.set(ff)
+      if (ApiInstances.registerUnlessTornDown(api, ff, domain)) ZIO.unit
+      else { refused.set(true); ZIO.fail(ApiInstances.refusedWhileTornDown) }
+    }
 
   /** Warn when the slot this build binds already holds another provider: the SDK shuts that one down once the new one
     * is ready, under whichever instance was using it. Never fails the build.
@@ -247,9 +269,10 @@ private[openfeature] object FeatureFlagsFactories {
       orphans = OrphanedProviders(api, probe)
       // Created before the finalizer, which takes the lock and sets the flag (see `scopeFinalizer`).
       swapLock <- Semaphore.make(1)
-      self = new java.util.concurrent.atomic.AtomicReference[FeatureFlagsLive](null)
+      self    = new java.util.concurrent.atomic.AtomicReference[FeatureFlagsLive](null)
+      refused = new java.util.concurrent.atomic.AtomicBoolean(false)
       // Every build, owning its API or not: the close marks the instance closed (see `scopeFinalizer`).
-      _  <- ZIO.addFinalizer(scopeFinalizer(addShutdownFinalizer, api, orphans, probe, swapLock, self))
+      _  <- ZIO.addFinalizer(scopeFinalizer(addShutdownFinalizer, api, orphans, probe, swapLock, self, refused))
       ff <- makeInstance(
         managed,
         api,
@@ -272,8 +295,8 @@ private[openfeature] object FeatureFlagsFactories {
         initDeadline
       )
       // Known to the instance that later tears this API down, which then retires this one; and the slot checked
-      // before it is bound.
-      _ <- ZIO.succeed { self.set(ff); ApiInstances.register(api, ff, domain) }
+      // before it is bound. Refused, before anything is bound, while the API's owner is tearing it down.
+      _ <- registerOrRefuse(api, ff, domain, self, refused)
       _ <- warnIfSlotBound(api, domain, managed)
       // The bridge is attached before the provider initializes, so exactly one PROVIDER_READY reaches it. See
       // `attachesBeforeRegistration`.
@@ -451,9 +474,10 @@ private[openfeature] object FeatureFlagsFactories {
       orphans = OrphanedProviders(api, probe)
       // Created before the finalizer, which takes the lock and sets the flag (see `scopeFinalizer`).
       swapLock <- Semaphore.make(1)
-      self = new java.util.concurrent.atomic.AtomicReference[FeatureFlagsLive](null)
+      self    = new java.util.concurrent.atomic.AtomicReference[FeatureFlagsLive](null)
+      refused = new java.util.concurrent.atomic.AtomicBoolean(false)
       // Every build, owning its API or not: the close marks the instance closed (see `scopeFinalizer`).
-      _  <- ZIO.addFinalizer(scopeFinalizer(addShutdownFinalizer, api, orphans, probe, swapLock, self))
+      _  <- ZIO.addFinalizer(scopeFinalizer(addShutdownFinalizer, api, orphans, probe, swapLock, self, refused))
       ff <- makeInstance(
         managed,
         api,
@@ -476,8 +500,8 @@ private[openfeature] object FeatureFlagsFactories {
         initDeadline
       )
       // Known to the instance that later tears this API down, which then retires this one; and the slot checked
-      // before it is bound.
-      _ <- ZIO.succeed { self.set(ff); ApiInstances.register(api, ff, domain) }
+      // before it is bound. Refused, before anything is bound, while the API's owner is tearing it down.
+      _ <- registerOrRefuse(api, ff, domain, self, refused)
       _ <- warnIfSlotBound(api, domain, managed)
       // As in the sync build: attach the bridge before the provider initializes, so exactly one PROVIDER_READY
       // reaches it — the post-init emission, or the SDK's replay for a provider that is already ready.

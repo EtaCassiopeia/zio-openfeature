@@ -12,6 +12,10 @@ import scala.jdk.CollectionConverters._
   * Weak both ways, compared by identity (neither type overrides `equals`). An instance holds its API, so a strong value
   * would keep every API, and every instance built on one, for the life of the JVM; a weak one keeps neither. An
   * instance that is gone cannot be retired, and retiring one whose scope already closed only repeats its teardown.
+  *
+  * An owner marks its API as being torn down before it takes the snapshot of the others it retires, and clears the mark
+  * once the API's shutdown has returned: a build that registers in between, which the snapshot does not see, is refused
+  * before it binds anything, rather than left serving on an API its owner is about to shut down.
   */
 private[openfeature] object ApiInstances {
 
@@ -22,15 +26,51 @@ private[openfeature] object ApiInstances {
   private val instances =
     new java.util.WeakHashMap[OpenFeatureAPI, java.util.WeakHashMap[FeatureFlagsLive, java.lang.Boolean]]()
 
-  def register(api: OpenFeatureAPI, ff: FeatureFlagsLive, domain: Option[String]): Unit = synchronized {
-    slots.put(api, Option(slots.get(api)).getOrElse(Set.empty) + domain)
-    val onApi = Option(instances.get(api)).getOrElse {
-      val fresh = new java.util.WeakHashMap[FeatureFlagsLive, java.lang.Boolean]()
-      instances.put(api, fresh)
-      fresh
+  // The teardowns in progress on each API, one token per owner tearing it down. Weak in the API.
+  private val tearingDown = new java.util.WeakHashMap[OpenFeatureAPI, List[AnyRef]]()
+
+  /** Record `ff` on `api`, as [[registerUnlessTornDown]] does, ignoring whether it was recorded. */
+  def register(api: OpenFeatureAPI, ff: FeatureFlagsLive, domain: Option[String]): Unit =
+    registerUnlessTornDown(api, ff, domain): Unit
+
+  /** Record `ff` on `api`, unless an owner is tearing `api` down: then nothing is recorded and the result is `false`,
+    * since the owner's retirement has already taken its snapshot of the instances to retire.
+    */
+  def registerUnlessTornDown(api: OpenFeatureAPI, ff: FeatureFlagsLive, domain: Option[String]): Boolean = synchronized {
+    if (Option(tearingDown.get(api)).exists(_.nonEmpty)) false
+    else {
+      slots.put(api, Option(slots.get(api)).getOrElse(Set.empty) + domain)
+      val onApi = Option(instances.get(api)).getOrElse {
+        val fresh = new java.util.WeakHashMap[FeatureFlagsLive, java.lang.Boolean]()
+        instances.put(api, fresh)
+        fresh
+      }
+      onApi.put(ff, java.lang.Boolean.TRUE)
+      true
     }
-    val _ = onApi.put(ff, java.lang.Boolean.TRUE)
   }
+
+  /** Run an owner's `teardown` of `api`, its retirement of the others included, with `api` marked as being torn down:
+    * builds that register meanwhile are refused. The mark goes on before `teardown` starts and comes off once it ends,
+    * interrupted included, so an interrupted teardown does not leave the API refusing builds for good.
+    */
+  def whileTearingDown[R, E, A](api: OpenFeatureAPI)(teardown: ZIO[R, E, A]): ZIO[R, E, A] =
+    ZIO.acquireReleaseWith(ZIO.succeed {
+      val token = new Object
+      synchronized(tearingDown.put(api, token :: Option(tearingDown.get(api)).getOrElse(Nil))): Unit
+      token
+    })(token =>
+      ZIO.succeed(synchronized {
+        val left = Option(tearingDown.get(api)).getOrElse(Nil).filterNot(_ eq token)
+        if (left.isEmpty) tearingDown.remove(api): Unit else tearingDown.put(api, left): Unit
+      })
+    )(_ => teardown)
+
+  /** The refusal of a build that registers while the owner of its API is tearing that API down. */
+  def refusedWhileTornDown: IllegalStateException =
+    new IllegalStateException(
+      "this OpenFeatureAPI is being shut down by the instance that owns it; build again once that shutdown has returned"
+    )
 
   private def on(api: OpenFeatureAPI): List[FeatureFlagsLive] = synchronized {
     Option(instances.get(api)).fold(List.empty[FeatureFlagsLive])(_.keySet.asScala.toList)

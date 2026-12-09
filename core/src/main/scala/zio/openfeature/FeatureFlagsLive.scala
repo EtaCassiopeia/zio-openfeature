@@ -1145,9 +1145,13 @@ final private[openfeature] class FeatureFlagsLive(
 
   // An instance that owns its API retires the others on it first: their provider goes with the API. Before taking its
   // own swap lock, and a retirement never retires anything itself, so two owners of one API cannot wait on each other.
+  // The API is marked as being torn down from before that retirement until its shutdown: a build meanwhile is refused.
   override def shutdown: UIO[Unit] =
-    ZIO.when(ownsApi)(probe.at(Point.RetireSiblings) *> ApiInstances.retireSiblings(api, this)) *>
-      teardown(tearDownApi = ownsApi)
+    if (ownsApi)
+      ApiInstances.whileTearingDown(api)(
+        probe.at(Point.RetireSiblings) *> ApiInstances.retireSiblings(api, this) *> teardown(tearDownApi = true)
+      )
+    else teardown(tearDownApi = false)
 
   /** The teardown of an instance that does not own its API, called when the instance that does tears it down: the
     * instance's own state goes, and its status ends `NotReady` as after its own `shutdown`.

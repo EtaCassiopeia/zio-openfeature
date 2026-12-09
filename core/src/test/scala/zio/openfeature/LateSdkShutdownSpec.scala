@@ -5,6 +5,7 @@ import zio.test._
 import zio.openfeature.SharedApiFixtures._
 import zio.openfeature.internal.ManagedProvider
 import dev.openfeature.sdk.{EvaluationContext => OFEvaluationContext, FeatureProvider, Metadata, OpenFeatureAPI}
+import dev.openfeature.sdk.exceptions.GeneralError
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicReference
 
@@ -41,6 +42,26 @@ object LateSdkShutdownSpec extends ZIOSpecDefault {
       super.initialize(ctx); initThread.set(Thread.currentThread())
     }
   }
+
+  // initialize() waits for `release` through the SDK's interrupt, as a blocking client may; shutdown() does not open it.
+  // With `fails`, it then throws.
+  final class HungInit(name: String, fails: Boolean = false) extends Gated(open = true) {
+    val release                                             = new CountDownLatch(1)
+    override def getMetadata: Metadata                      = new Metadata { override def getName: String = name }
+    override def initialize(ctx: OFEvaluationContext): Unit = {
+      var done = false
+      while (!done) try { release.await(); done = true }
+      catch { case _: InterruptedException => () }
+      if (fails) throw new GeneralError(s"$name failed after the close")
+    }
+  }
+
+  // An owning instance on `api`, serving `a`, swaps to `hung`, which times out; the scope then closes, shutting `a` down
+  // as the timed-out swap's orphan while `hung.initialize()` is still blocked. The close waits the SDK's own 3s for it.
+  private def closedWithHungSwap(api: OpenFeatureAPI, a: Recording, hung: HungInit) =
+    ZIO.scoped(syncBuild(api, a, Some("a"), 300.millis, owns = true).flatMap(_.setProvider(hung).exit))
+
+  private def owed(p: FeatureProvider): Boolean = ManagedProvider.existing(p).exists(_.sdkShutDownOwed)
 
   private def holds(api: OpenFeatureAPI, slot: String, provider: FeatureProvider): Boolean =
     ManagedProvider.existing(provider).exists(api.getProvider(slot) eq _)
@@ -145,6 +166,66 @@ object LateSdkShutdownSpec extends ZIOSpecDefault {
           served <- ZIO.succeed((a.inits, a.shutdowns.get(), holds(api, "a", a)))
         } yield assertTrue(back.isSuccess, served == (2, 1, true), closed.isEmpty)
       }
+    },
+    test(
+      "a provider a closed instance left to its hung swap is not built on another API until the SDK's shutdown runs"
+    ) {
+      val first  = OpenFeatureAPI.createIsolated()
+      val second = OpenFeatureAPI.createIsolated()
+      val a      = new Recording("a")
+      val hung   = new HungInit("hung")
+      for {
+        _          <- ZIO.addFinalizer(ZIO.succeed(hung.release.countDown()))
+        timedOut   <- closedWithHungSwap(first, a, hung)
+        afterClose <- ZIO.succeed(a.shutdowns.get())
+        // Waits SdkShutDownWait (3s, wall clock) for the shutdown the SDK still owes `a`, then refuses.
+        early <- ZIO.scoped(syncBuild(second, a, Some("b"), 10.seconds, owns = true)).either
+        _     <- ZIO.succeed(hung.release.countDown())
+        // The SDK's late call lands on the wrapper the close already shut down: a no-op on `a`.
+        cleared <- eventually(!owed(a), 5.seconds)
+        _       <- Live.live(ZIO.sleep(200.millis))
+        later   <- ZIO.scoped {
+          for {
+            ff     <- syncBuild(second, a, Some("b"), 10.seconds, owns = true)
+            closed <- closedWhileServed(ff, second, "b", a)
+            status <- ff.providerStatus
+          } yield (closed, status, a.shutdowns.get())
+        }.either
+        logs <- ZTestLogger.logOutput.map(_.map(_.message()).filter(_.contains("'hung'")))
+      } yield assertTrue(
+        timedOut.isFailure,
+        afterClose == 1,
+        early.left.exists(_.getMessage.contains("still shutting down")),
+        cleared,
+        later == Right((None, ProviderStatus.Ready, 1)),
+        logs.exists(_.contains("has not finished initializing")),
+        !logs.exists(_.contains("failed to initialize"))
+      )
+    },
+    test("a provider a closed instance left to a hung swap that then fails is built on another API without waiting") {
+      val first  = OpenFeatureAPI.createIsolated()
+      val second = OpenFeatureAPI.createIsolated()
+      val a      = new Recording("a")
+      val hung   = new HungInit("failing", fails = true)
+      for {
+        _         <- ZIO.addFinalizer(ZIO.succeed(hung.release.countDown()))
+        timedOut  <- closedWithHungSwap(first, a, hung)
+        stillOwed <- ZIO.succeed(owed(a))
+        _         <- ZIO.succeed(hung.release.countDown())
+        // The SDK skips shutDownOld when the replacing initialize() throws, so the mark is withdrawn instead.
+        cleared <- eventually(!owed(a), 5.seconds)
+        built   <- ZIO.scoped {
+          syncBuild(second, a, Some("b"), 10.seconds, owns = true).flatMap(ff =>
+            ff.providerStatus.zip(closedWhileServed(ff, second, "b", a))
+          )
+        }.timed
+      } yield assertTrue(
+        timedOut.isFailure,
+        stillOwed,
+        cleared,
+        built._2 == (ProviderStatus.Ready, None),
+        built._1 < 3.seconds
+      )
     }
   ) @@ TestAspect.sequential @@ TestAspect.withLiveClock @@ TestAspect.timeout(60.seconds)
 }

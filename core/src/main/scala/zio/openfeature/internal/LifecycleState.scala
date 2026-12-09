@@ -110,7 +110,10 @@ private[openfeature] object LifecycleInput {
   /** A signal of the status table: an event the bridge delivered, the watchdog, or a lifecycle outcome. */
   final case class Status(signal: Signal) extends LifecycleInput
 
-  /** The sync build's verified status, applied only while the status is still the initial `NotReady`. */
+  /** The sync build's verified status, applied only while the status is still the initial `NotReady` of an instance
+    * that has not been shut down, retired or closed. An instance retired while its build waited keeps its terminal
+    * `NotReady`.
+    */
   final case class Seed(status: ProviderStatus) extends LifecycleInput
 
   /** A test sets the status, as a provider report would, from any status: refused on a shut-down or closed instance,
@@ -258,7 +261,7 @@ private[openfeature] object LifecycleStep {
 
       case LifecycleInput.Seed(seed) =>
         state.status match {
-          case ProviderStatus.NotReady =>
+          case ProviderStatus.NotReady if !state.shutDown && !state.closed =>
             Outcome(state.copy(status = seed, everReady = state.everReady || usable(seed)), Some(seed), Chunk.empty)
           case _ => unchanged(state)
         }

@@ -635,7 +635,8 @@ final private[openfeature] class FeatureFlagsLive(
     * initial `NotReady`. The bridge is attached before the provider initializes, so an event it has applied already
     * read the slot at least as late. A provider that reports STALE from inside `initialize()` races the SDK's own READY
     * when `initialize()` returns, and the slot keeps whichever lands last; the provider's own state can disagree with
-    * it, and seeding that over an applied event would leave the status disagreeing with the SDK for good.
+    * it, and seeding that over an applied event would leave the status disagreeing with the SDK for good. An instance
+    * the API's owner retired while its build waited is not seeded: it keeps the `NotReady` of a shut-down instance.
     */
   private[openfeature] def seedStatus(verified: ProviderStatus): UIO[Unit] =
     ZIO

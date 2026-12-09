@@ -36,7 +36,8 @@ import zio._
   *     registration fails rather than serve a provider whose shutdown is still to come. A registration that replaces
   *     the wrapper in a slot no other slot holds it in marks the shutdown the SDK then queues as owed
   *     ([[oweSdkShutDown]]), until the next `shutdown()` arrives: installing it again meanwhile is refused, since that
-  *     shutdown would close it once installed.
+  *     shutdown would close it once installed. The library's own shutdowns of the wrapper go through
+  *     [[shutDownByLibrary]] instead, which ends the cycle the same way and leaves that mark alone.
   *   - '''Events''': a provider that is an `EventProvider` is attached here, not by the SDK, and each event it emits is
   *     re-emitted through an [[OrderedEmitter]], so the slot's state follows the order in which the wrapper received
   *     the events. Not covered: two emissions the provider issues back to back without awaiting them, which its own
@@ -276,10 +277,22 @@ final private[openfeature] class ManagedProvider private (
     * is never initialized after its shutdown.
     */
   override def shutdown(): Unit = {
-    val ended = cycleLock.synchronized {
-      // Whichever registration this call is for, it is the shutdown the SDK owed: a no-op call clears it too.
+    // Only the SDK reaches the wrapper through here; the library calls shutDownByLibrary. Whichever registration this
+    // call is for, it is the shutdown the SDK owed: a no-op call clears it too.
+    cycleLock.synchronized {
       owed = Nil
-      owedCleared.complete(())
+      owedCleared.complete(()): Unit
+    }
+    endCycle()
+  }
+
+  /** The library's own shutdown of the wrapper: it ends the cycle as the SDK's `shutdown()` does, but leaves any
+    * shutdown the SDK still owes the wrapper owed, so installing it again stays refused until that call arrives.
+    */
+  private[openfeature] def shutDownByLibrary(): Unit = endCycle()
+
+  private def endCycle(): Unit = {
+    val ended = cycleLock.synchronized {
       // A call the SDK was handed but has not started would otherwise initialize the provider after this shutdown, and
       // nothing would shut it down again. A wrapper already shut down cancels it too.
       val queued = attempt.get()

@@ -1,0 +1,10 @@
+{"action": "Check", "instance": "i1", "domain": "d1", "constants": {"instances": ["i1", "i2"], "providers": ["p1", "p2"], "domains": ["default", "d1"], "swaps": 0}}
+{"action": "Create", "instance": "i1", "provider": "p1", "own": false, "constants": {"instances": ["i1", "i2"], "providers": ["p1", "p2"], "domains": ["default", "d1"], "swaps": 0}}
+{"action": "BuildFail", "instance": "i1", "constants": {"instances": ["i1", "i2"], "providers": ["p1", "p2"], "domains": ["default", "d1"], "swaps": 0}}
+{"action": "Evict", "instance": "i1", "constants": {"instances": ["i1", "i2"], "providers": ["p1", "p2"], "domains": ["default", "d1"], "swaps": 0}}
+{"action": "Check", "instance": "i2", "domain": "d1", "constants": {"instances": ["i1", "i2"], "providers": ["p1", "p2"], "domains": ["default", "d1"], "swaps": 0}}
+{"action": "Create", "instance": "i2", "provider": "p2", "own": false, "constants": {"instances": ["i1", "i2"], "providers": ["p1", "p2"], "domains": ["default", "d1"], "swaps": 0}}
+{"action": "Complete", "instance": "i2", "constants": {"instances": ["i1", "i2"], "providers": ["p1", "p2"], "domains": ["default", "d1"], "swaps": 0}}
+{"action": "CloseInstance", "instance": "i2", "constants": {"instances": ["i1", "i2"], "providers": ["p1", "p2"], "domains": ["default", "d1"], "swaps": 0}}
+{"action": "RegistryClose", "constants": {"instances": ["i1", "i2"], "providers": ["p1", "p2"], "domains": ["default", "d1"], "swaps": 0}}
+{"action": "End", "shuts": {"p1": 1, "p2": 1}, "late": {"p1": 0, "p2": 0}, "constants": {"instances": ["i1", "i2"], "providers": ["p1", "p2"], "domains": ["default", "d1"], "swaps": 0}}

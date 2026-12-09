@@ -1,0 +1,74 @@
+TLC2 Version 2026.12.06.053005 (rev: ee917f6)
+Running breadth-first search Model-Checking with fp 44 and seed -8287576100406688872 with 5 workers on 10 cores with 3925MB heap and 2048MB offheap memory [pid: 49246] (Mac OS X 27.2.1 aarch64, Eclipse Adoptium 21.0.5 64bit, OffHeapDiskFPSet, DiskStateQueue).
+Parsing file spec/MC.tla
+Parsing file spec/base.tla
+Parsing file $TMPDIR/tlc-257343398238468982/_JsonTrace.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/_JsonTrace.tla)
+Parsing file $TMPDIR/tlc-257343398238468982/_TLCTrace.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file spec/Registry.tla
+Parsing file $TMPDIR/tlc-257343398238468982/Naturals.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file $TMPDIR/tlc-257343398238468982/FiniteSets.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file $TMPDIR/tlc-257343398238468982/TLC.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file $TMPDIR/tlc-257343398238468982/Sequences.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file $TMPDIR/tlc-257343398238468982/TLCExt.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Parsing file $TMPDIR/tlc-257343398238468982/Json.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Json.tla)
+Parsing file $TMPDIR/tlc-257343398238468982/Integers.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module Registry
+Semantic processing of module base
+Semantic processing of module Integers
+Semantic processing of module TLCExt
+Semantic processing of module Json
+Semantic processing of module _JsonTrace
+Semantic processing of module _TLCTrace
+Semantic processing of module MC
+Linting of module Registry
+Linting of module base
+Linting of module TLCExt
+Linting of module Json
+Linting of module _JsonTrace
+Linting of module _TLCTrace
+Linting of module MC
+Starting... (2026-12-08 11:09:37)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-08 11:09:37.
+Progress(9) at 2026-12-08 11:09:40: 208,913 states generated (208,913 s/min), 61,015 distinct states found (61,015 ds/min), 38,934 states left on queue.
+Progress(13) at 2026-12-08 11:10:40: 6,064,570 states generated (5,855,657 s/min), 1,592,228 distinct states found (1,531,213 ds/min), 759,242 states left on queue.
+Progress(14) at 2026-12-08 11:11:40: 12,568,627 states generated (6,504,057 s/min), 3,231,630 distinct states found (1,639,402 ds/min), 1,316,670 states left on queue.
+Progress(15) at 2026-12-08 11:12:40: 17,989,813 states generated (5,421,186 s/min), 4,578,197 distinct states found (1,346,567 ds/min), 1,581,472 states left on queue.
+Progress(16) at 2026-12-08 11:13:40: 23,393,815 states generated (5,404,002 s/min), 5,920,891 distinct states found (1,342,694 ds/min), 1,674,249 states left on queue.
+Progress(17) at 2026-12-08 11:14:40: 28,361,641 states generated (4,967,826 s/min), 7,116,891 distinct states found (1,196,000 ds/min), 1,635,920 states left on queue.
+Progress(18) at 2026-12-08 11:15:40: 33,326,977 states generated (4,965,336 s/min), 8,283,102 distinct states found (1,166,211 ds/min), 1,408,668 states left on queue.
+Progress(19) at 2026-12-08 11:16:40: 38,058,876 states generated (4,731,899 s/min), 9,302,630 distinct states found (1,019,528 ds/min), 837,233 states left on queue.
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 1.7E-5
+  based on the actual fingerprints:  val = 2.4E-5
+41617754 states generated, 9922411 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 23.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 16 and the 95th percentile is 3).
+Finished in 07min 47s at (2026-12-08 11:17:25)
+,855,657 s/min), 1,592,228 distinct states found (1,531,213 ds/min), 759,242 states left on queue.
+Progress(14) at 2026-12-08 11:11:40: 12,568,627 states generated (6,504,057 s/min), 3,231,630 distinct states found (1,639,402 ds/min), 1,316,670 states left on queue.
+Progress(15) at 2026-12-08 11:12:40: 17,989,813 states generated (5,421,186 s/min), 4,578,197 distinct states found (1,346,567 ds/min), 1,581,472 states left on queue.
+Progress(16) at 2026-12-08 11:13:40: 23,393,815 states generated (5,404,002 s/min), 5,920,891 distinct states found (1,342,694 ds/min), 1,674,249 states left on queue.
+Progress(17) at 2026-12-08 11:14:40: 28,361,641 states generated (4,967,826 s/min), 7,116,891 distinct states found (1,196,000 ds/min), 1,635,920 states left on queue.
+Progress(18) at 2026-12-08 11:15:40: 33,326,977 states generated (4,965,336 s/min), 8,283,102 distinct states found (1,166,211 ds/min), 1,408,668 states left on queue.
+Progress(19) at 2026-12-08 11:16:40: 38,058,876 states generated (4,731,899 s/min), 9,302,630 distinct states found (1,019,528 ds/min), 837,233 states left on queue.
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 1.7E-5
+  based on the actual fingerprints:  val = 2.4E-5
+41617754 states generated, 9922411 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 23.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 16 and the 95th percentile is 3).
+Finished in 07min 47s at (2026-12-08 11:17:25)
+
+[0;32m================================[0m
+[0;32m✓ Completed successfully[0m
+[0;32mNo errors found[0m
+[0;32m================================[0m

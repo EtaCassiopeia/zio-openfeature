@@ -29,10 +29,14 @@ private[openfeature] object ApiInstances {
   // The teardowns in progress on each API, one token per owner tearing it down. Weak in the API.
   private val tearingDown = new java.util.WeakHashMap[OpenFeatureAPI, List[AnyRef]]()
 
+  /** Record `ff` on `api`, as [[registerUnlessTornDown]] does, ignoring whether it was recorded. */
+  def register(api: OpenFeatureAPI, ff: FeatureFlagsLive, domain: Option[String]): Unit =
+    registerUnlessTornDown(api, ff, domain): Unit
+
   /** Record `ff` on `api`, unless an owner is tearing `api` down: then nothing is recorded and the result is `false`,
     * since the owner's retirement has already taken its snapshot of the instances to retire.
     */
-  def register(api: OpenFeatureAPI, ff: FeatureFlagsLive, domain: Option[String]): Boolean = synchronized {
+  def registerUnlessTornDown(api: OpenFeatureAPI, ff: FeatureFlagsLive, domain: Option[String]): Boolean = synchronized {
     if (Option(tearingDown.get(api)).exists(_.nonEmpty)) false
     else {
       slots.put(api, Option(slots.get(api)).getOrElse(Set.empty) + domain)

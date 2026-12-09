@@ -101,7 +101,7 @@ private[openfeature] object FeatureFlagsFactories {
   ): Task[Unit] =
     ZIO.suspendSucceed {
       self.set(ff)
-      if (ApiInstances.register(api, ff, domain)) ZIO.unit
+      if (ApiInstances.registerUnlessTornDown(api, ff, domain)) ZIO.unit
       else { refused.set(true); ZIO.fail(ApiInstances.refusedWhileTornDown) }
     }
 

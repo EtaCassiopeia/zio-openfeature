@@ -8,7 +8,8 @@ import java.util.concurrent.CompletableFuture
 
 /** The shutdown the SDK owes a wrapper once a registration replaced it in a slot no other slot held it in: the mark
   * clears on the next `shutdown()` the wrapper receives, a call that finds it already shut down included, when the
-  * replacing call fails, since the SDK then skips the shutdown, or when the binding that set it is withdrawn.
+  * replacing call fails, since the SDK then skips the shutdown, or when the binding that set it is withdrawn. The
+  * library's own shutdown of the wrapper leaves it.
   */
 object OwedSdkShutdownSpec extends ZIOSpecDefault {
 
@@ -24,6 +25,14 @@ object OwedSdkShutdownSpec extends ZIOSpecDefault {
       val owed = w.sdkShutDownOwed
       w.shutdown()
       assertTrue(owed, !w.sdkShutDownOwed)
+    },
+    test("the library's own shutdown ends the cycle and leaves it owed") {
+      val w = wrapper()
+      w.oweSdkShutDown(new CompletableFuture[Unit]())
+      w.shutDownByLibrary()
+      val owedAfterLibrary = w.sdkShutDownOwed
+      w.shutdown()
+      assertTrue(owedAfterLibrary, w.shutDownInCycle, !w.sdkShutDownOwed)
     },
     test("the replacing call failing clears it; returning normally does not") {
       val w        = wrapper()

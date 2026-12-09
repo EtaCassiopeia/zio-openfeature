@@ -21,7 +21,9 @@ import zio._
   * directly, and settles once:
   *   - it returned: the SDK then shuts the previous provider down (`shutDownOld`, on its own executor), which the
   *     wrapper signals ([[ManagedProvider.shutDownSignal]]); one the SDK has not shut down within its own executor
-  *     bound, because the slot was rebound meanwhile, is shut down here. A foreign previous provider is left to the
+  *     bound is shut down here, so a wedged SDK thread does not keep its resources. The SDK's call is still certain to
+  *     come (it is keyed by the state manager the provider had, which no slot holds any more), so the provider stays
+  *     marked as owed it and installing it again is refused until it lands. A foreign previous provider is left to the
   *     SDK.
   *   - it threw: the previous provider is shut down here. A call the SDK had not started when the provider it
   *     initializes was shut down fails this way too, without reaching that provider.
@@ -129,8 +131,9 @@ final private[openfeature] class OrphanedProviders(api: OpenFeatureAPI, probe: L
                           m.awaitShutDown(OrphanedProviders.SdkShutDownWait, closing) *>
                             ZIO.unless(m.shutDownInCycle)(
                               ZIO.logWarning(
-                                s"shutting down the previous provider '${entry.previousName}': '${entry.incomingName}' " +
-                                  "initialized, but the OpenFeature SDK did not shut it down (the slot was bound again meanwhile)"
+                                s"'${entry.incomingName}' initialized but the OpenFeature SDK has not run its queued " +
+                                  s"shutdown of '${entry.previousName}' within ${OrphanedProviders.SdkShutDownWait.toSeconds}s; " +
+                                  s"shutting it down here. Installing '${entry.previousName}' again fails until the SDK's shutdown runs"
                               ) *> shutDown(entry)
                             )
                       }

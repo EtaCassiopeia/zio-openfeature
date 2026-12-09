@@ -77,6 +77,27 @@ object LateSdkShutdownSpec extends ZIOSpecDefault {
         } yield assertTrue(held, landed, closed.isEmpty)
       }
     },
+    test(
+      "a timed-out swap's previous provider the watcher shut down is not installed again ahead of the SDK's shutdown"
+    ) {
+      val api      = OpenFeatureAPI.createIsolated()
+      val previous = new Recording("previous")
+      val incoming = new StallsAfterInit(open = false)
+      ZIO.scoped {
+        for {
+          _        <- ZIO.addFinalizer(ZIO.succeed { incoming.gate.countDown(); incoming.resume.countDown() })
+          ff       <- syncBuild(api, previous, Some("a"), 300.millis, owns = true)
+          timedOut <- ff.setProvider(incoming).exit
+          _        <- ZIO.succeed(incoming.gate.countDown())
+          // The watcher waits SdkShutDownWait (3s, wall clock) for the SDK's shutdown, then shuts previous down itself.
+          watcher <- eventually(previous.shutdowns.get() == 1, 10.seconds)
+          back    <- ff.setProvider(previous).exit
+          _       <- ZIO.succeed(incoming.resume.countDown())
+          _       <- eventually(previous.shutdowns.get() > 1, 2.seconds)
+          closed  <- closedWhileServed(ff, api, "a", previous)
+        } yield assertTrue(timedOut.isFailure, watcher, back.isFailure, closed.isEmpty)
+      }
+    },
     test("once the SDK's late shutdown has landed, the provider swapped back in installs and serves") {
       val api = OpenFeatureAPI.createIsolated()
       val a   = new Recording("a")

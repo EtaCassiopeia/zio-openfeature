@@ -650,7 +650,8 @@ private[openfeature] object ProviderRegistration {
     * down here while it is still bound to its slot (a failed build's, the async init watchdog's) is shut down again by
     * the SDK, at `api.shutdown()` or when a later registration replaces it, and absorbs that second call: the SDK has
     * no way to unbind a provider without that. A provider the user registered has no wrapper to absorb that call, so it
-    * comes here only once no slot holds it.
+    * comes here only once no slot holds it. A wrapper shut down here keeps any shutdown the SDK still owes it: that
+    * call still comes, and installing the wrapper again stays refused until it has.
     */
   def boundedProviderShutdown(
     provider: OFFeatureProvider,
@@ -660,7 +661,10 @@ private[openfeature] object ProviderRegistration {
     Timeouts
       .boundedFinalizer(
         ProviderCalls
-          .blocking(provider.shutdown())
+          .blocking(provider match {
+            case wrapper: ManagedProvider => wrapper.shutDownByLibrary()
+            case other                    => other.shutdown()
+          })
           .tapErrorCause(c => ZIO.logWarningCause(s"$label: provider shutdown failed", c)),
         timeout
       )(ZIO.logWarning(s"$label: provider shutdown exceeded $timeout; not waiting for it"))

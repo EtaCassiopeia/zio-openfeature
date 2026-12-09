@@ -79,9 +79,10 @@ jobs:
   build-matrix:
     runs-on: ubuntu-latest
     # A test deadlock (e.g. a provider whose background poller is never reaped) would otherwise run to GitHub's
-    # 6-hour default, leaving the run dangling `in_progress` and blocking the `build` gate. Tests complete in ~2-3
-    # minutes; 20 turns a hang into a fast, diagnosable failure. See #212.
-    timeout-minutes: 20
+    # 6-hour default, leaving the run dangling `in_progress` and blocking the `build` gate. A leg takes 16-19 minutes
+    # on Scala 2.13 and less on Scala 3; 30 leaves room for a slow runner and still turns a hang into a fast,
+    # diagnosable failure. See #212.
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:

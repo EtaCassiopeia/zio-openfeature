@@ -222,13 +222,20 @@ private[openfeature] object FeatureFlagsFactories {
 
   /** A build never goes through a swap's admission, so it checks the same signal itself, before anything is bound: a
     * `shutdown()` of this provider still running (another API replaced or closed it) would close it once initialized
-    * here. Waits for that call as a swap does, then refuses if it still runs.
+    * here. So would a shutdown the OpenFeature SDK still owes it from an earlier registration, on any API: the SDK runs
+    * that call once the provider that replaced it has initialized, even after the library shut it down itself. Waits
+    * for both as a swap does, then refuses if either still holds. A shutdown that waits on a registration of this API
+    * still initializing is refused at once, as the binding would refuse it: that call may take far longer.
     */
-  private def awaitEarlierShutDown(provider: OFFeatureProvider): Task[Unit] =
-    ZIO.foreachDiscard(ManagedProvider.existing(provider).filter(_.shutDownRunning)) { managed =>
-      managed.awaitShutDownReturned(OrphanedProviders.SdkShutDownWait) *>
-        ZIO.when(managed.shutDownRunning)(ZIO.fail(ManagedProvider.stillShuttingDown(managed))).unit
+  private def awaitEarlierShutDown(api: OpenFeatureAPI, provider: OFFeatureProvider): Task[Unit] = {
+    def pending(managed: ManagedProvider) = managed.shutDownRunning || managed.sdkShutDownOwed
+    ZIO.foreachDiscard(ManagedProvider.existing(provider).filter(pending)) { managed =>
+      val wait = OrphanedProviders.SdkShutDownWait
+      ZIO.foreachDiscard(ProviderRegistration.unheldWithShutdownQueued(api, managed, null))(ZIO.fail(_)) *>
+        (managed.awaitShutDownReturned(wait) <&> managed.awaitSdkShutDownOwed(wait)) *>
+        ZIO.when(pending(managed))(ZIO.fail(ManagedProvider.stillShuttingDown(managed))).unit
     }
+  }
 
   /** Shared initialization logic for all factory methods. */
   def build(
@@ -251,7 +258,7 @@ private[openfeature] object FeatureFlagsFactories {
   ): ZIO[Scope, Throwable, FeatureFlagsLive] =
     for {
       api <- ZIO.succeed(apiOverride.getOrElse(OpenFeatureAPI.getInstance()))
-      _   <- awaitEarlierShutDown(provider)
+      _   <- awaitEarlierShutDown(api, provider)
       // The SDK registers the library's wrapper, which observes the provider's initialization, shutdown and events; or
       // the provider itself, when this API already holds it.
       bound <- ZIO.attempt(Bound.of(api, domain, provider, probe))
@@ -457,7 +464,7 @@ private[openfeature] object FeatureFlagsFactories {
   ): ZIO[Scope, Throwable, FeatureFlagsLive] =
     for {
       api <- ZIO.succeed(apiOverride.getOrElse(OpenFeatureAPI.getInstance()))
-      _   <- awaitEarlierShutDown(provider)
+      _   <- awaitEarlierShutDown(api, provider)
       // The SDK registers the library's wrapper, which observes the provider's initialization, shutdown and events; or
       // the provider itself, when this API already holds it.
       bound <- ZIO.attempt(Bound.of(api, domain, provider, probe))

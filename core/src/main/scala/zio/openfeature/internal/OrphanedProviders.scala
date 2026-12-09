@@ -28,8 +28,10 @@ import zio._
   *   - it threw: the previous provider is shut down here. A call the SDK had not started when the provider it
   *     initializes was shut down fails this way too, without reaching that provider.
   *   - neither when the owner shuts down or its scope closes: the previous provider is shut down here. An
-  *     `initialize()` that ignores the SDK's interrupt and succeeds after that gets it shut down by the SDK as well,
-  *     which its wrapper turns into a no-op.
+  *     `initialize()` that ignores the SDK's interrupt and succeeds after that gets it shut down by the SDK as well.
+  *     That call is a no-op on the wrapper only while no new cycle has started, so the provider stays marked as owed
+  *     it: installing it again, in any instance on any API, is refused until the call lands or the `initialize()`
+  *     throws.
   *
   * A previous provider a slot the library can see held when the entry was recorded, or holds when it settles, the
   * default one or an instance's, is left alone in all of these: a sibling instance serves the library's wrapper from
@@ -70,7 +72,7 @@ final private[openfeature] class OrphanedProviders(api: OpenFeatureAPI, probe: L
         previous,
         previousName,
         incomingName,
-        incoming.provider,
+        incoming,
         done,
         settled,
         heldByVisibleSlot(previous)
@@ -81,7 +83,7 @@ final private[openfeature] class OrphanedProviders(api: OpenFeatureAPI, probe: L
       // wait itself must stay interruptible whatever region the caller is in, since a fork inherits it: a rollback records
       // from inside the swap's uninterruptible region, and the call may never run, so only a resolve can end this wait.
       fiber <- incoming.initOutcome.interruptible.exit
-        .flatMap(outcome => settle(entry, Some(outcome.isSuccess)).uninterruptible)
+        .flatMap(outcome => settle(entry, if (outcome.isInterrupted) None else Some(outcome.isSuccess)).uninterruptible)
         .forkDaemon
       _ <- ZIO.succeed(entry.watcher.set(Some(fiber)))
     } yield ()
@@ -103,19 +105,22 @@ final private[openfeature] class OrphanedProviders(api: OpenFeatureAPI, probe: L
   def resolveAll: UIO[Unit] =
     ZIO.succeed(closing.complete(null)) *>
       ZIO.foreachDiscard(entries.get)(entry =>
-        ZIO.foreachDiscard(entry.watcher.get)(_.interrupt) *> settle(entry, initialized = None) *> entry.done.await
+        ZIO.foreachDiscard(entry.watcher.get)(_.interrupt) *> settle(entry, observed = None) *> entry.done.await
       )
 
-  /** `initialized`: whether the incoming `initialize()` returned (`Some(true)`), threw (`Some(false)`), or has not
-    * finished (`None`, a forced resolve).
+  /** `observed`: how the watcher saw the incoming `initialize()` end, returned (`Some(true)`) or threw (`Some(false)`),
+    * or `None` when it was cut short by a forced resolve. How the call actually stands, as its wrapper reports it, wins
+    * over that: a watcher interrupted by a resolve has not seen the call end, and a call that ended before the resolve
+    * has.
     */
-  private def settle(entry: Entry, initialized: Option[Boolean]): UIO[Unit] =
+  private def settle(entry: Entry, observed: Option[Boolean]): UIO[Unit] =
     ZIO
       .succeed(entry.claimed.compareAndSet(false, true))
       .flatMap { won =>
+        val initialized = entry.incoming.initReturnedNormally.orElse(observed)
         ZIO.when(won)(
           probe.at(
-            LifecycleProbe.Point.OrphanResolved(entry.previous.sdk, entry.watch)
+            LifecycleProbe.Point.OrphanResolved(entry.previous.sdk, entry.incoming.provider)
           ) *> (if (entry.heldWhenRecorded || heldByVisibleSlot(entry.previous))
                   ZIO.logDebug(
                     s"setProvider: leaving '${entry.previousName}': a slot of the API holds it, or did when it was replaced"
@@ -154,7 +159,7 @@ final private[openfeature] class OrphanedProviders(api: OpenFeatureAPI, probe: L
             // waits for `done`, so none starts before the drop is recorded.
             entry.settled *>
               probe.at(
-                LifecycleProbe.Point.OrphanDropped(entry.previous.sdk, entry.watch)
+                LifecycleProbe.Point.OrphanDropped(entry.previous.sdk, entry.incoming.provider)
               ) *>
               ZIO.succeed(entries.updateAndGet(_.filterNot(_ eq entry))) *> entry.done.succeed(())
           )
@@ -201,7 +206,7 @@ private[openfeature] object OrphanedProviders {
     val previous: Bound,
     val previousName: String,
     val incomingName: String,
-    val watch: OFFeatureProvider,
+    val incoming: ProviderRegistration.Registration,
     val done: Promise[Nothing, Unit],
     val settled: UIO[Unit],
     // Read when recorded: a slot that lets go of it later, or the API's shutdown, leaves its shutdown to the SDK.

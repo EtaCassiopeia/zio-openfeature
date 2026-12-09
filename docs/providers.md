@@ -368,10 +368,14 @@ evaluations keep going. To initialize a provider again, install a new instance.
   provider (`fromProvider`, `fromProviderAsync`, a registry client), for example one another API has just replaced or
   closed, waits for that `shutdown()` the same three seconds and then fails with `IllegalStateException`
   (`ProviderInitializationFailed` from a registry's `getClient`), rather than initialize a provider the call would then
-  close. A failed swap's rollback applies the same rule to the provider it goes back to: if that provider's
-  `shutdown()` is still running after the three seconds (the async init watchdog shut it down before the swap, for
-  example), it is not registered again, and the failed provider stays installed with status `Error` until a later
-  `setProvider` succeeds. A provider whose earlier `initialize()` has
+  close. A build waits and fails the same way on a provider the SDK still owes a shutdown, on any API: one a timed-out
+  swap left behind, which the scope's close or the owner's `shutdown` shut down before the new provider's
+  `initialize()` returned. The SDK still runs that shutdown once the call returns, and it would close the provider in
+  its new instance. The build goes through once the call has returned and the SDK's shutdown has run, or the call has
+  thrown; if it never returns, construct a new instance of the provider. A failed swap's rollback applies the same rule
+  to the provider it goes back to: if that provider's `shutdown()` is still running after the three seconds (the async
+  init watchdog shut it down before the swap, for example), it is not registered again, and the failed provider stays
+  installed with status `Error` until a later `setProvider` succeeds. A provider whose earlier `initialize()` has
   not returned (the one an async start was built with, one a timed-out swap or rollback installed, or one another
   instance is initializing under a different slot) is refused the same way, however many swaps have happened since,
   until that call returns, and the provider this slot holds stays in place. So is a build on one whose earlier

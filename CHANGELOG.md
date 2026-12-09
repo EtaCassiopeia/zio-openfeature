@@ -149,6 +149,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   within three seconds, the instance shut the old one down itself, which counted as the SDK's: a swap back to it then
   installed it, and the SDK's shutdown closed it while it served. The library's own shutdowns now leave the SDK's
   shutdown owed, so that swap back is refused until it has run. The log line no longer says the slot was rebound.
+- **A provider a closed instance left to its hung swap is no longer shut down under a new instance on another API**
+  (#1098). The close shut the old provider down while the new provider's `initialize()` still ran, and a build of the
+  same provider object then passed. When that call finally returned, the old API's SDK ran its queued shutdown, which
+  closed the provider while the new instance reported `Ready`. The build now waits up to three seconds for that
+  shutdown and then fails with `IllegalStateException` (`ProviderInitializationFailed` from a registry). The close also
+  no longer logs that the new provider failed to initialize when it is still initializing.
 
 ## [2.2.1] — 2026-11-19
 

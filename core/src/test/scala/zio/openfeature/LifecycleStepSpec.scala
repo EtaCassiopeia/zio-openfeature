@@ -463,6 +463,20 @@ object LifecycleStepSpec extends ZIOSpecDefault {
           moved.state.status == ProviderStatus.Error,
           moved.transitioned.isEmpty
         )
+      },
+      test("the seed does not move a shut-down or closed instance") {
+        val (down, _)   = run(ready, event(Signal.ShutdownStarted), event(Signal.ShutdownCompleted))
+        val (closed, _) = run(LifecycleState.initial(p0, p0Name), LifecycleInput.ScopeClose)
+        val afterDown   = LifecycleStep.step(down, LifecycleInput.Seed(ProviderStatus.Ready))
+        val afterClose  = LifecycleStep.step(closed, LifecycleInput.Seed(ProviderStatus.Ready))
+        assertTrue(
+          afterDown.state.status == ProviderStatus.NotReady,
+          afterDown.transitioned.isEmpty,
+          afterDown.state.everReady == down.everReady,
+          afterClose.state.status == ProviderStatus.NotReady,
+          afterClose.transitioned.isEmpty,
+          !afterClose.state.everReady
+        )
       }
     ),
     suite("properties")(
@@ -473,11 +487,12 @@ object LifecycleStepSpec extends ZIOSpecDefault {
           assertTrue(!refused || outcome.state == state)
         }
       },
-      test("after a completed shutdown, no event and no watchdog moves the status") {
-        check(Gen.listOfBounded(0, 20)(genEventOrWatchdog)) { inputs =>
-          val (down, _) = run(ready, event(Signal.ShutdownStarted), event(Signal.ShutdownCompleted))
-          val (s, eff)  = run(down, inputs: _*)
-          assertTrue(s.status == ProviderStatus.NotReady, eff.isEmpty)
+      test("after a completed shutdown, no event, no watchdog and no seed moves the status") {
+        check(Gen.listOfBounded(0, 20)(Gen.oneOf(genEventOrWatchdog, genStatus.map(LifecycleInput.Seed(_))))) {
+          inputs =>
+            val (down, _) = run(ready, event(Signal.ShutdownStarted), event(Signal.ShutdownCompleted))
+            val (s, eff)  = run(down, inputs: _*)
+            assertTrue(s.status == ProviderStatus.NotReady, eff.isEmpty)
         }
       },
       test("while a swap's gate is up, no event and no watchdog moves the status") {

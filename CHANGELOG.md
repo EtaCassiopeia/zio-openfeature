@@ -32,6 +32,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A non-owning instance retired while its build is still initializing is no longer handed out `Ready`** (#1100).
+  When the API's owner shuts down or closes its scope, it retires every other instance on the API. A sibling whose
+  sync build was still waiting on its provider's `initialize()` then had its initial status seeded over the retirement,
+  and reported `Ready` on an API the owner was about to tear down. It now keeps the `NotReady` of a shut-down instance,
+  as a sibling retired after its build does (`docs/providers.md`).
 - **A failed swap's rollback no longer gets its provider shut down by a registry retry** (#1088). A
   `FeatureFlagRegistry` retry of a domain whose build failed, with another provider, replaces the failed provider in
   that domain's slot, and the SDK queues that provider's shutdown until the new one initializes. When the default client

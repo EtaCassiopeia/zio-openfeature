@@ -119,9 +119,15 @@ private[openfeature] object ApiInstances {
   /** Whether the slot of any instance ever built on `api` holds `provider`. The SDK does not list an API's slots, so
     * these and the default slot are the ones the library can see.
     */
-  def boundInAnySlot(api: OpenFeatureAPI, provider: FeatureProvider): Boolean = {
+  def boundInAnySlot(api: OpenFeatureAPI, provider: FeatureProvider): Boolean = boundIn(api, provider)(_ => true)
+
+  /** Whether the slot of an instance ever built on `api`, other than `domain`'s, holds `provider`. */
+  def boundInOtherSlot(api: OpenFeatureAPI, provider: FeatureProvider, domain: Option[String]): Boolean =
+    boundIn(api, provider)(_ != domain)
+
+  private def boundIn(api: OpenFeatureAPI, provider: FeatureProvider)(counts: Option[String] => Boolean): Boolean = {
     val known = synchronized(Option(slots.get(api)).getOrElse(Set.empty[Option[String]]))
-    known.exists(domain => ProviderStateAccess.boundIn(api, domain.orNull, provider))
+    known.exists(domain => counts(domain) && ProviderStateAccess.boundIn(api, domain.orNull, provider))
   }
 
   // The library's wrappers that a timed-out swap of an instance not owning `api` replaced, each with the count of

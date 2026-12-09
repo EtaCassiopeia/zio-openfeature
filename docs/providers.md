@@ -355,8 +355,12 @@ evaluations keep going. To initialize a provider again, install a new instance.
   waits the same way after a swap or rollback that did not time out. Three seconds is also how long installing again a
   provider another slot of a shared API still serves takes: the SDK does not shut that one down, and the swap then
   proceeds. If the provider's own `shutdown()` has started and is still running when that wait ends, `setProvider`
-  fails with `ProviderInitializationFailed` rather than install a provider that call would then close. Call it again
-  once the shutdown has returned; each refused call waits the three seconds again. Building an instance with such a
+  fails with `ProviderInitializationFailed` rather than install a provider that call would then close. So does a
+  provider no slot held when it was replaced whose queued shutdown the SDK has not run within the three seconds: that
+  shutdown is certain to come, and would close the provider once installed. Nothing changes: the slot keeps the
+  provider it holds. Call it again once the shutdown has run; each refused call waits the three seconds again. If the
+  SDK never runs it (its executor is wedged, or the new provider's `getMetadata()` throws as it turns READY), that
+  provider object is refused for good: construct a new instance of it. Building an instance with such a
   provider (`fromProvider`, `fromProviderAsync`, a registry client), for example one another API has just replaced or
   closed, waits for that `shutdown()` the same three seconds and then fails with `IllegalStateException`
   (`ProviderInitializationFailed` from a registry's `getClient`), rather than initialize a provider the call would then

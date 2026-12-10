@@ -19,8 +19,8 @@ guidance/<model>.md          the guidance file a run used
 
 Permanent: `guidance/`, `<model>/findings/`, the harness scripts, and the instructions below.
 
-Temporary, until the run is ported into `formal/<model>` (for `lifecycle`, #1103; for `registry` and `acquire`, a
-porting issue under #1078):
+Temporary, until the run is ported into `formal/<model>` (for `lifecycle`, #1103; for `registry`, `acquire` and
+`lane`, a porting issue under #1078):
 
 - `<model>/spec/` is the extension Specular generated on top of `formal/<model>`. It is held only as the input for the
   port, and the port's PR deletes it. After that, a rerun uses `--byom formal/<model>`. It holds generated files only;
@@ -34,6 +34,7 @@ porting issue under #1078):
 | `lifecycle` | `zof-lifecycle-1` (#1079), source `a566340` | [7 reproduced](lifecycle/findings/README.md), #1096-#1102 |
 | `registry` | `zof-registry-1` (#1080), source `cc27e9c` | [6 reproduced](registry/findings/README.md), #1088, #1096, #1099, #1106-#1111 |
 | `acquire` | `zof-acquire-1` (#1081), source `15b2e35` | [7 reproduced](acquire/findings/README.md), #1124-#1130 |
+| `lane` | `zof-lane-1` (#1081), source `ed72250` | [10 reproduced](lane/findings/README.md), #1134-#1142 |
 
 ## Running Specular
 

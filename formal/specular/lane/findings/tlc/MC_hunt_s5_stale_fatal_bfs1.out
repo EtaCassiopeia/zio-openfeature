@@ -1,0 +1,913 @@
+TLC2 Version 2026.12.06.053005 (rev: ee917f6)
+Running breadth-first search Model-Checking with fp 18 and seed -2465474172829859653 with 4 workers on 10 cores with 3925MB heap and 2048MB offheap memory [pid: 60990] (Mac OS X 27.2.1 aarch64, Eclipse Adoptium 21.0.5 64bit, OffHeapDiskFPSet, DiskStateQueue).
+Parsing file spec/MC.tla
+Parsing file spec/base.tla
+Parsing file $TMPDIR/tlc-9260410265697176154/_TLCTrace.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file $TMPDIR/tlc-9260410265697176154/Naturals.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file $TMPDIR/tlc-9260410265697176154/Sequences.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file $TMPDIR/tlc-9260410265697176154/FiniteSets.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file $TMPDIR/tlc-9260410265697176154/TLC.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file $TMPDIR/tlc-9260410265697176154/TLCExt.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Parsing file $TMPDIR/tlc-9260410265697176154/Integers.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module base
+Semantic processing of module Integers
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module MC
+Linting of module base
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module MC
+Starting... (2026-12-09 18:01:16)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-09 18:01:16.
+Error: Invariant NoStaleFatal is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ emits = [x |-> 0, y |-> 0, c |-> 0]
+/\ lq = <<<<>>, <<>>, <<>>, <<>>>>
+/\ irun = {}
+/\ att = [a |-> TRUE, b |-> FALSE]
+/\ mst = <<"READY", "NOT_READY", "NOT_READY">>
+/\ lane = [a |-> 1, b |-> 2, X |-> 3]
+/\ shuts = {}
+/\ lowner = <<"a", "b", "X", "none">>
+/\ cur = [a |-> "x", b |-> "y"]
+/\ etasks = {}
+/\ nl = 3
+/\ nm = 1
+/\ oldCycW = FALSE
+/\ stl = [a |-> FALSE, b |-> FALSE]
+/\ dropB = FALSE
+/\ prev = "none"
+/\ skipInit = FALSE
+/\ lpc = "idle"
+/\ mlast = <<"init", "none", "none">>
+/\ evals = 0
+/\ slot = 1
+/\ brk = "closed"
+/\ htasks = {}
+/\ datt = [a |-> TRUE, b |-> FALSE]
+/\ dtasks = {}
+/\ strag = FALSE
+/\ xexec = TRUE
+/\ rb = FALSE
+/\ nameRef = "x"
+/\ fc = [initFail |-> 0, timeout |-> 0]
+/\ lostW = FALSE
+/\ ecyc = [a |-> "idle", b |-> "idle"]
+/\ lsn = [a |-> 1, b |-> 0]
+/\ si = 1
+/\ dto = [x |-> "a", y |-> "none", c |-> "none", X |-> "none"]
+/\ lst = <<"open", "open", "open", "open">>
+/\ cbq = {}
+/\ fatalOf = {}
+/\ xshut = FALSE
+/\ ecap = [a |-> [g |-> 0, l |-> 0], b |-> [g |-> 0, l |-> 0]]
+/\ gate = FALSE
+/\ down = [a |-> FALSE, b |-> FALSE]
+/\ mprov = <<"a", "none", "none">>
+/\ lwait = <<FALSE, FALSE, FALSE, FALSE>>
+/\ mpq = {}
+/\ inst = "a"
+/\ swDone = FALSE
+/\ status = "Ready"
+/\ gen = [a |-> 0, b |-> 0]
+/\ wl = "free"
+/\ inits = {}
+/\ recon = "none"
+/\ attempt = [a |-> "ok", b |-> "none"]
+/\ ipub = {}
+
+State 2: <MCNext line 40, col 8 to line 40, col 67 of module MC>
+/\ emits = [x |-> 1, y |-> 0, c |-> 0]
+/\ lq = <<<<>>, <<>>, <<>>, <<>>>>
+/\ irun = {}
+/\ att = [a |-> TRUE, b |-> FALSE]
+/\ mst = <<"READY", "NOT_READY", "NOT_READY">>
+/\ lane = [a |-> 1, b |-> 2, X |-> 3]
+/\ shuts = {}
+/\ lowner = <<"a", "b", "X", "none">>
+/\ cur = [a |-> "x", b |-> "y"]
+/\ etasks = {}
+/\ nl = 3
+/\ nm = 1
+/\ oldCycW = FALSE
+/\ stl = [a |-> FALSE, b |-> FALSE]
+/\ dropB = FALSE
+/\ prev = "none"
+/\ skipInit = FALSE
+/\ lpc = "idle"
+/\ mlast = <<"init", "none", "none">>
+/\ evals = 0
+/\ slot = 1
+/\ brk = "closed"
+/\ htasks = {}
+/\ datt = [a |-> TRUE, b |-> FALSE]
+/\ dtasks = { [ d |-> "x",
+    ev |-> [e |-> "FATAL", g |-> 0, k |-> 0, src |-> "x", n |-> 1],
+    to |-> "a" ] }
+/\ strag = FALSE
+/\ xexec = TRUE
+/\ rb = FALSE
+/\ nameRef = "x"
+/\ fc = [initFail |-> 0, timeout |-> 0]
+/\ lostW = FALSE
+/\ ecyc = [a |-> "idle", b |-> "idle"]
+/\ lsn = [a |-> 1, b |-> 0]
+/\ si = 1
+/\ dto = [x |-> "a", y |-> "none", c |-> "none", X |-> "none"]
+/\ lst = <<"open", "open", "open", "open">>
+/\ cbq = {}
+/\ fatalOf = {"a"}
+/\ xshut = FALSE
+/\ ecap = [a |-> [g |-> 0, l |-> 0], b |-> [g |-> 0, l |-> 0]]
+/\ gate = FALSE
+/\ down = [a |-> FALSE, b |-> FALSE]
+/\ mprov = <<"a", "none", "none">>
+/\ lwait = <<FALSE, FALSE, FALSE, FALSE>>
+/\ mpq = {}
+/\ inst = "a"
+/\ swDone = FALSE
+/\ status = "Ready"
+/\ gen = [a |-> 0, b |-> 0]
+/\ wl = "free"
+/\ inits = {}
+/\ recon = "none"
+/\ attempt = [a |-> "ok", b |-> "none"]
+/\ ipub = {}
+
+State 3: <MCNext line 40, col 8 to line 40, col 67 of module MC>
+/\ emits = [x |-> 1, y |-> 0, c |-> 0]
+/\ lq = <<<<>>, <<>>, <<>>, <<>>>>
+/\ irun = {}
+/\ att = [a |-> TRUE, b |-> FALSE]
+/\ mst = <<"READY", "NOT_READY", "NOT_READY">>
+/\ lane = [a |-> 1, b |-> 2, X |-> 3]
+/\ shuts = {}
+/\ lowner = <<"a", "b", "X", "none">>
+/\ cur = [a |-> "x", b |-> "y"]
+/\ etasks = {}
+/\ nl = 3
+/\ nm = 1
+/\ oldCycW = FALSE
+/\ stl = [a |-> FALSE, b |-> FALSE]
+/\ dropB = FALSE
+/\ prev = "none"
+/\ skipInit = FALSE
+/\ lpc = "idle"
+/\ mlast = <<"init", "none", "none">>
+/\ evals = 0
+/\ slot = 1
+/\ brk = "closed"
+/\ htasks = {}
+/\ datt = [a |-> TRUE, b |-> FALSE]
+/\ dtasks = {}
+/\ strag = FALSE
+/\ xexec = TRUE
+/\ rb = FALSE
+/\ nameRef = "x"
+/\ fc = [initFail |-> 0, timeout |-> 0]
+/\ lostW = FALSE
+/\ ecyc = [a |-> "idle", b |-> "idle"]
+/\ lsn = [a |-> 1, b |-> 0]
+/\ si = 1
+/\ dto = [x |-> "a", y |-> "none", c |-> "none", X |-> "none"]
+/\ lst = <<"open", "open", "open", "open">>
+/\ cbq = {}
+/\ fatalOf = {"a"}
+/\ xshut = FALSE
+/\ ecap = [a |-> [g |-> 0, l |-> 0], b |-> [g |-> 0, l |-> 0]]
+/\ gate = FALSE
+/\ down = [a |-> FALSE, b |-> FALSE]
+/\ mprov = <<"a", "none", "none">>
+/\ lwait = <<FALSE, FALSE, FALSE, FALSE>>
+/\ mpq = {[w |-> "a", ev |-> [e |-> "FATAL", g |-> 0, k |-> 0, src |-> "x", n |-> 1]]}
+/\ inst = "a"
+/\ swDone = FALSE
+/\ status = "Ready"
+/\ gen = [a |-> 0, b |-> 0]
+/\ wl = "free"
+/\ inits = {}
+/\ recon = "none"
+/\ attempt = [a |-> "ok", b |-> "none"]
+/\ ipub = {}
+
+State 4: <MCNext line 40, col 8 to line 40, col 67 of module MC>
+/\ emits = [x |-> 1, y |-> 0, c |-> 0]
+/\ lq = << <<[e |-> "FATAL", g |-> 0, k |-> 0, src |-> "x", n |-> 1]>>,
+   <<>>,
+   <<>>,
+   <<>> >>
+/\ irun = {}
+/\ att = [a |-> TRUE, b |-> FALSE]
+/\ mst = <<"READY", "NOT_READY", "NOT_READY">>
+/\ lane = [a |-> 1, b |-> 2, X |-> 3]
+/\ shuts = {}
+/\ lowner = <<"a", "b", "X", "none">>
+/\ cur = [a |-> "x", b |-> "y"]
+/\ etasks = {}
+/\ nl = 3
+/\ nm = 1
+/\ oldCycW = FALSE
+/\ stl = [a |-> FALSE, b |-> FALSE]
+/\ dropB = FALSE
+/\ prev = "none"
+/\ skipInit = FALSE
+/\ lpc = "idle"
+/\ mlast = <<"init", "none", "none">>
+/\ evals = 0
+/\ slot = 1
+/\ brk = "closed"
+/\ htasks = {}
+/\ datt = [a |-> TRUE, b |-> FALSE]
+/\ dtasks = {}
+/\ strag = FALSE
+/\ xexec = TRUE
+/\ rb = FALSE
+/\ nameRef = "x"
+/\ fc = [initFail |-> 0, timeout |-> 0]
+/\ lostW = FALSE
+/\ ecyc = [a |-> "idle", b |-> "idle"]
+/\ lsn = [a |-> 1, b |-> 0]
+/\ si = 1
+/\ dto = [x |-> "a", y |-> "none", c |-> "none", X |-> "none"]
+/\ lst = <<"open", "open", "open", "open">>
+/\ cbq = {}
+/\ fatalOf = {"a"}
+/\ xshut = FALSE
+/\ ecap = [a |-> [g |-> 0, l |-> 0], b |-> [g |-> 0, l |-> 0]]
+/\ gate = FALSE
+/\ down = [a |-> FALSE, b |-> FALSE]
+/\ mprov = <<"a", "none", "none">>
+/\ lwait = <<FALSE, FALSE, FALSE, FALSE>>
+/\ mpq = {}
+/\ inst = "a"
+/\ swDone = FALSE
+/\ status = "Ready"
+/\ gen = [a |-> 0, b |-> 0]
+/\ wl = "free"
+/\ inits = {}
+/\ recon = "none"
+/\ attempt = [a |-> "ok", b |-> "none"]
+/\ ipub = {}
+
+State 5: <MCNext line 40, col 8 to line 40, col 67 of module MC>
+/\ emits = [x |-> 1, y |-> 0, c |-> 0]
+/\ lq = <<<<>>, <<>>, <<>>, <<>>>>
+/\ irun = {}
+/\ att = [a |-> TRUE, b |-> FALSE]
+/\ mst = <<"READY", "NOT_READY", "NOT_READY">>
+/\ lane = [a |-> 1, b |-> 2, X |-> 3]
+/\ shuts = {}
+/\ lowner = <<"a", "b", "X", "none">>
+/\ cur = [a |-> "x", b |-> "y"]
+/\ etasks = { [ o |-> "a",
+    ev |-> [e |-> "FATAL", g |-> 0, k |-> 0, src |-> "x", n |-> 1],
+    l |-> 1,
+    m |-> 1,
+    a |-> TRUE ] }
+/\ nl = 3
+/\ nm = 1
+/\ oldCycW = FALSE
+/\ stl = [a |-> FALSE, b |-> FALSE]
+/\ dropB = FALSE
+/\ prev = "none"
+/\ skipInit = FALSE
+/\ lpc = "idle"
+/\ mlast = <<"init", "none", "none">>
+/\ evals = 0
+/\ slot = 1
+/\ brk = "closed"
+/\ htasks = {}
+/\ datt = [a |-> TRUE, b |-> FALSE]
+/\ dtasks = {}
+/\ strag = FALSE
+/\ xexec = TRUE
+/\ rb = FALSE
+/\ nameRef = "x"
+/\ fc = [initFail |-> 0, timeout |-> 0]
+/\ lostW = FALSE
+/\ ecyc = [a |-> "idle", b |-> "idle"]
+/\ lsn = [a |-> 1, b |-> 0]
+/\ si = 1
+/\ dto = [x |-> "a", y |-> "none", c |-> "none", X |-> "none"]
+/\ lst = <<"open", "open", "open", "open">>
+/\ cbq = {}
+/\ fatalOf = {"a"}
+/\ xshut = FALSE
+/\ ecap = [a |-> [g |-> 0, l |-> 0], b |-> [g |-> 0, l |-> 0]]
+/\ gate = FALSE
+/\ down = [a |-> FALSE, b |-> FALSE]
+/\ mprov = <<"a", "none", "none">>
+/\ lwait = <<TRUE, FALSE, FALSE, FALSE>>
+/\ mpq = {}
+/\ inst = "a"
+/\ swDone = FALSE
+/\ status = "Ready"
+/\ gen = [a |-> 0, b |-> 0]
+/\ wl = "free"
+/\ inits = {}
+/\ recon = "none"
+/\ attempt = [a |-> "ok", b |-> "none"]
+/\ ipub = {}
+
+State 6: <MCNext line 40, col 8 to line 40, col 67 of module MC>
+/\ emits = [x |-> 1, y |-> 0, c |-> 0]
+/\ lq = <<<<>>, <<>>, <<>>, <<>>>>
+/\ irun = {}
+/\ att = [a |-> TRUE, b |-> FALSE]
+/\ mst = <<"FATAL", "NOT_READY", "NOT_READY">>
+/\ lane = [a |-> 1, b |-> 2, X |-> 3]
+/\ shuts = {}
+/\ lowner = <<"a", "b", "X", "none">>
+/\ cur = [a |-> "x", b |-> "y"]
+/\ etasks = {}
+/\ nl = 3
+/\ nm = 1
+/\ oldCycW = FALSE
+/\ stl = [a |-> FALSE, b |-> FALSE]
+/\ dropB = FALSE
+/\ prev = "none"
+/\ skipInit = FALSE
+/\ lpc = "idle"
+/\ mlast = <<"x", "none", "none">>
+/\ evals = 0
+/\ slot = 1
+/\ brk = "closed"
+/\ htasks = { [ st |-> "new",
+    ev |-> [e |-> "FATAL", g |-> 0, k |-> 0, src |-> "x", n |-> 1],
+    name |-> "x" ] }
+/\ datt = [a |-> TRUE, b |-> FALSE]
+/\ dtasks = {}
+/\ strag = FALSE
+/\ xexec = TRUE
+/\ rb = FALSE
+/\ nameRef = "x"
+/\ fc = [initFail |-> 0, timeout |-> 0]
+/\ lostW = FALSE
+/\ ecyc = [a |-> "idle", b |-> "idle"]
+/\ lsn = [a |-> 1, b |-> 0]
+/\ si = 1
+/\ dto = [x |-> "a", y |-> "none", c |-> "none", X |-> "none"]
+/\ lst = <<"open", "open", "open", "open">>
+/\ cbq = {}
+/\ fatalOf = {"a"}
+/\ xshut = FALSE
+/\ ecap = [a |-> [g |-> 0, l |-> 0], b |-> [g |-> 0, l |-> 0]]
+/\ gate = FALSE
+/\ down = [a |-> FALSE, b |-> FALSE]
+/\ mprov = <<"a", "none", "none">>
+/\ lwait = <<FALSE, FALSE, FALSE, FALSE>>
+/\ mpq = {}
+/\ inst = "a"
+/\ swDone = FALSE
+/\ status = "Ready"
+/\ gen = [a |-> 0, b |-> 0]
+/\ wl = "free"
+/\ inits = {}
+/\ recon = "none"
+/\ attempt = [a |-> "ok", b |-> "none"]
+/\ ipub = {}
+
+State 7: <MCNext line 40, col 8 to line 40, col 67 of module MC>
+/\ emits = [x |-> 1, y |-> 0, c |-> 0]
+/\ lq = <<<<>>, <<>>, <<>>, <<>>>>
+/\ irun = {}
+/\ att = [a |-> TRUE, b |-> FALSE]
+/\ mst = <<"FATAL", "NOT_READY", "NOT_READY">>
+/\ lane = [a |-> 1, b |-> 2, X |-> 3]
+/\ shuts = {}
+/\ lowner = <<"a", "b", "X", "none">>
+/\ cur = [a |-> "x", b |-> "y"]
+/\ etasks = {}
+/\ nl = 3
+/\ nm = 1
+/\ oldCycW = FALSE
+/\ stl = [a |-> FALSE, b |-> FALSE]
+/\ dropB = FALSE
+/\ prev = "none"
+/\ skipInit = FALSE
+/\ lpc = "idle"
+/\ mlast = <<"x", "none", "none">>
+/\ evals = 0
+/\ slot = 1
+/\ brk = "closed"
+/\ htasks = { [ st |-> "adm",
+    ev |-> [e |-> "FATAL", g |-> 0, k |-> 0, src |-> "x", n |-> 1],
+    name |-> "x" ] }
+/\ datt = [a |-> TRUE, b |-> FALSE]
+/\ dtasks = {}
+/\ strag = FALSE
+/\ xexec = TRUE
+/\ rb = FALSE
+/\ nameRef = "x"
+/\ fc = [initFail |-> 0, timeout |-> 0]
+/\ lostW = FALSE
+/\ ecyc = [a |-> "idle", b |-> "idle"]
+/\ lsn = [a |-> 1, b |-> 0]
+/\ si = 1
+/\ dto = [x |-> "a", y |-> "none", c |-> "none", X |-> "none"]
+/\ lst = <<"open", "open", "open", "open">>
+/\ cbq = {}
+/\ fatalOf = {"a"}
+/\ xshut = FALSE
+/\ ecap = [a |-> [g |-> 0, l |-> 0], b |-> [g |-> 0, l |-> 0]]
+/\ gate = FALSE
+/\ down = [a |-> FALSE, b |-> FALSE]
+/\ mprov = <<"a", "none", "none">>
+/\ lwait = <<FALSE, FALSE, FALSE, FALSE>>
+/\ mpq = {}
+/\ inst = "a"
+/\ swDone = FALSE
+/\ status = "Ready"
+/\ gen = [a |-> 0, b |-> 0]
+/\ wl = "free"
+/\ inits = {}
+/\ recon = "none"
+/\ attempt = [a |-> "ok", b |-> "none"]
+/\ ipub = {}
+
+State 8: <MCNext line 40, col 8 to line 40, col 67 of module MC>
+/\ emits = [x |-> 1, y |-> 0, c |-> 0]
+/\ lq = <<<<>>, <<>>, <<>>, <<>>>>
+/\ irun = {}
+/\ att = [a |-> TRUE, b |-> FALSE]
+/\ mst = <<"FATAL", "NOT_READY", "NOT_READY">>
+/\ lane = [a |-> 1, b |-> 2, X |-> 3]
+/\ shuts = {}
+/\ lowner = <<"a", "b", "X", "none">>
+/\ cur = [a |-> "x", b |-> "y"]
+/\ etasks = {}
+/\ nl = 3
+/\ nm = 1
+/\ oldCycW = FALSE
+/\ stl = [a |-> FALSE, b |-> FALSE]
+/\ dropB = FALSE
+/\ prev = "a"
+/\ skipInit = FALSE
+/\ lpc = "bind"
+/\ mlast = <<"x", "none", "none">>
+/\ evals = 0
+/\ slot = 1
+/\ brk = "closed"
+/\ htasks = { [ st |-> "adm",
+    ev |-> [e |-> "FATAL", g |-> 0, k |-> 0, src |-> "x", n |-> 1],
+    name |-> "x" ] }
+/\ datt = [a |-> TRUE, b |-> TRUE]
+/\ dtasks = {}
+/\ strag = FALSE
+/\ xexec = TRUE
+/\ rb = FALSE
+/\ nameRef = "y"
+/\ fc = [initFail |-> 0, timeout |-> 0]
+/\ lostW = FALSE
+/\ ecyc = [a |-> "idle", b |-> "idle"]
+/\ lsn = [a |-> 1, b |-> 0]
+/\ si = 1
+/\ dto = [x |-> "a", y |-> "b", c |-> "none", X |-> "none"]
+/\ lst = <<"open", "open", "open", "open">>
+/\ cbq = {}
+/\ fatalOf = {"a"}
+/\ xshut = FALSE
+/\ ecap = [a |-> [g |-> 0, l |-> 0], b |-> [g |-> 0, l |-> 0]]
+/\ gate = TRUE
+/\ down = [a |-> FALSE, b |-> FALSE]
+/\ mprov = <<"a", "none", "none">>
+/\ lwait = <<FALSE, FALSE, FALSE, FALSE>>
+/\ mpq = {}
+/\ inst = "b"
+/\ swDone = FALSE
+/\ status = "NotReady"
+/\ gen = [a |-> 0, b |-> 0]
+/\ wl = "free"
+/\ inits = {}
+/\ recon = "none"
+/\ attempt = [a |-> "ok", b |-> "none"]
+/\ ipub = {}
+
+State 9: <MCNext line 40, col 8 to line 40, col 67 of module MC>
+/\ emits = [x |-> 1, y |-> 0, c |-> 0]
+/\ lq = <<<<>>, <<>>, <<>>, <<>>>>
+/\ irun = {}
+/\ att = [a |-> TRUE, b |-> TRUE]
+/\ mst = <<"FATAL", "NOT_READY", "NOT_READY">>
+/\ lane = [a |-> 1, b |-> 2, X |-> 3]
+/\ shuts = {}
+/\ lowner = <<"a", "b", "X", "none">>
+/\ cur = [a |-> "x", b |-> "y"]
+/\ etasks = {}
+/\ nl = 3
+/\ nm = 2
+/\ oldCycW = FALSE
+/\ stl = [a |-> FALSE, b |-> FALSE]
+/\ dropB = FALSE
+/\ prev = "a"
+/\ skipInit = FALSE
+/\ lpc = "settle"
+/\ mlast = <<"x", "none", "none">>
+/\ evals = 0
+/\ slot = 2
+/\ brk = "closed"
+/\ htasks = { [ st |-> "adm",
+    ev |-> [e |-> "FATAL", g |-> 0, k |-> 0, src |-> "x", n |-> 1],
+    name |-> "x" ] }
+/\ datt = [a |-> TRUE, b |-> TRUE]
+/\ dtasks = {}
+/\ strag = FALSE
+/\ xexec = TRUE
+/\ rb = FALSE
+/\ nameRef = "y"
+/\ fc = [initFail |-> 0, timeout |-> 0]
+/\ lostW = FALSE
+/\ ecyc = [a |-> "idle", b |-> "idle"]
+/\ lsn = [a |-> 1, b |-> 2]
+/\ si = 1
+/\ dto = [x |-> "a", y |-> "b", c |-> "none", X |-> "none"]
+/\ lst = <<"open", "open", "open", "open">>
+/\ cbq = {}
+/\ fatalOf = {"a"}
+/\ xshut = FALSE
+/\ ecap = [a |-> [g |-> 0, l |-> 0], b |-> [g |-> 0, l |-> 0]]
+/\ gate = TRUE
+/\ down = [a |-> FALSE, b |-> FALSE]
+/\ mprov = <<"a", "b", "none">>
+/\ lwait = <<FALSE, FALSE, FALSE, FALSE>>
+/\ mpq = {}
+/\ inst = "b"
+/\ swDone = FALSE
+/\ status = "NotReady"
+/\ gen = [a |-> 0, b |-> 0]
+/\ wl = "free"
+/\ inits = {[w |-> "b", old |-> 1, m |-> 2]}
+/\ recon = "none"
+/\ attempt = [a |-> "ok", b |-> "armed"]
+/\ ipub = {}
+
+State 10: <MCNext line 40, col 8 to line 40, col 67 of module MC>
+/\ emits = [x |-> 1, y |-> 0, c |-> 0]
+/\ lq = <<<<>>, <<>>, <<>>, <<>>>>
+/\ irun = {[w |-> "b", old |-> 1, m |-> 2]}
+/\ att = [a |-> TRUE, b |-> TRUE]
+/\ mst = <<"FATAL", "NOT_READY", "NOT_READY">>
+/\ lane = [a |-> 1, b |-> 2, X |-> 3]
+/\ shuts = {}
+/\ lowner = <<"a", "b", "X", "none">>
+/\ cur = [a |-> "x", b |-> "y"]
+/\ etasks = {}
+/\ nl = 3
+/\ nm = 2
+/\ oldCycW = FALSE
+/\ stl = [a |-> FALSE, b |-> FALSE]
+/\ dropB = FALSE
+/\ prev = "a"
+/\ skipInit = FALSE
+/\ lpc = "settle"
+/\ mlast = <<"x", "none", "none">>
+/\ evals = 0
+/\ slot = 2
+/\ brk = "closed"
+/\ htasks = { [ st |-> "adm",
+    ev |-> [e |-> "FATAL", g |-> 0, k |-> 0, src |-> "x", n |-> 1],
+    name |-> "x" ] }
+/\ datt = [a |-> TRUE, b |-> TRUE]
+/\ dtasks = {}
+/\ strag = FALSE
+/\ xexec = TRUE
+/\ rb = FALSE
+/\ nameRef = "y"
+/\ fc = [initFail |-> 0, timeout |-> 0]
+/\ lostW = FALSE
+/\ ecyc = [a |-> "idle", b |-> "idle"]
+/\ lsn = [a |-> 1, b |-> 2]
+/\ si = 1
+/\ dto = [x |-> "a", y |-> "b", c |-> "none", X |-> "none"]
+/\ lst = <<"open", "open", "open", "open">>
+/\ cbq = {}
+/\ fatalOf = {"a"}
+/\ xshut = FALSE
+/\ ecap = [a |-> [g |-> 0, l |-> 0], b |-> [g |-> 0, l |-> 0]]
+/\ gate = TRUE
+/\ down = [a |-> FALSE, b |-> FALSE]
+/\ mprov = <<"a", "b", "none">>
+/\ lwait = <<FALSE, FALSE, FALSE, FALSE>>
+/\ mpq = {}
+/\ inst = "b"
+/\ swDone = FALSE
+/\ status = "NotReady"
+/\ gen = [a |-> 0, b |-> 0]
+/\ wl = "free"
+/\ inits = {}
+/\ recon = "none"
+/\ attempt = [a |-> "ok", b |-> "entered"]
+/\ ipub = {}
+
+State 11: <MCNext line 40, col 8 to line 40, col 67 of module MC>
+/\ emits = [x |-> 1, y |-> 0, c |-> 0]
+/\ lq = <<<<>>, <<>>, <<>>, <<>>>>
+/\ irun = {}
+/\ att = [a |-> TRUE, b |-> TRUE]
+/\ mst = <<"FATAL", "NOT_READY", "NOT_READY">>
+/\ lane = [a |-> 1, b |-> 2, X |-> 3]
+/\ shuts = {}
+/\ lowner = <<"a", "b", "X", "none">>
+/\ cur = [a |-> "x", b |-> "y"]
+/\ etasks = {}
+/\ nl = 3
+/\ nm = 2
+/\ oldCycW = FALSE
+/\ stl = [a |-> FALSE, b |-> FALSE]
+/\ dropB = FALSE
+/\ prev = "a"
+/\ skipInit = FALSE
+/\ lpc = "settle"
+/\ mlast = <<"x", "none", "none">>
+/\ evals = 0
+/\ slot = 2
+/\ brk = "closed"
+/\ htasks = { [ st |-> "adm",
+    ev |-> [e |-> "FATAL", g |-> 0, k |-> 0, src |-> "x", n |-> 1],
+    name |-> "x" ] }
+/\ datt = [a |-> TRUE, b |-> TRUE]
+/\ dtasks = {}
+/\ strag = FALSE
+/\ xexec = TRUE
+/\ rb = FALSE
+/\ nameRef = "y"
+/\ fc = [initFail |-> 0, timeout |-> 0]
+/\ lostW = FALSE
+/\ ecyc = [a |-> "idle", b |-> "idle"]
+/\ lsn = [a |-> 1, b |-> 2]
+/\ si = 1
+/\ dto = [x |-> "a", y |-> "b", c |-> "none", X |-> "none"]
+/\ lst = <<"open", "open", "open", "open">>
+/\ cbq = {}
+/\ fatalOf = {"a"}
+/\ xshut = FALSE
+/\ ecap = [a |-> [g |-> 0, l |-> 0], b |-> [g |-> 0, l |-> 0]]
+/\ gate = TRUE
+/\ down = [a |-> FALSE, b |-> FALSE]
+/\ mprov = <<"a", "b", "none">>
+/\ lwait = <<FALSE, FALSE, FALSE, FALSE>>
+/\ mpq = {}
+/\ inst = "b"
+/\ swDone = FALSE
+/\ status = "NotReady"
+/\ gen = [a |-> 0, b |-> 0]
+/\ wl = "free"
+/\ inits = {}
+/\ recon = "none"
+/\ attempt = [a |-> "ok", b |-> "ok"]
+/\ ipub = {[w |-> "b", old |-> 1, m |-> 2, ok |-> TRUE]}
+
+State 12: <MCNext line 40, col 8 to line 40, col 67 of module MC>
+/\ emits = [x |-> 1, y |-> 0, c |-> 0]
+/\ lq = <<<<>>, <<>>, <<>>, <<>>>>
+/\ irun = {}
+/\ att = [a |-> FALSE, b |-> TRUE]
+/\ mst = <<"FATAL", "READY", "NOT_READY">>
+/\ lane = [a |-> 1, b |-> 2, X |-> 3]
+/\ shuts = {"a"}
+/\ lowner = <<"a", "b", "X", "none">>
+/\ cur = [a |-> "x", b |-> "y"]
+/\ etasks = {}
+/\ nl = 3
+/\ nm = 2
+/\ oldCycW = FALSE
+/\ stl = [a |-> FALSE, b |-> FALSE]
+/\ dropB = FALSE
+/\ prev = "a"
+/\ skipInit = FALSE
+/\ lpc = "settle"
+/\ mlast = <<"x", "init", "none">>
+/\ evals = 0
+/\ slot = 2
+/\ brk = "closed"
+/\ htasks = { [ st |-> "new",
+    ev |-> [e |-> "READY", g |-> 0, k |-> 0, src |-> "init", n |-> 2],
+    name |-> "y" ],
+  [ st |-> "adm",
+    ev |-> [e |-> "FATAL", g |-> 0, k |-> 0, src |-> "x", n |-> 1],
+    name |-> "x" ] }
+/\ datt = [a |-> TRUE, b |-> TRUE]
+/\ dtasks = {}
+/\ strag = FALSE
+/\ xexec = TRUE
+/\ rb = FALSE
+/\ nameRef = "y"
+/\ fc = [initFail |-> 0, timeout |-> 0]
+/\ lostW = FALSE
+/\ ecyc = [a |-> "idle", b |-> "idle"]
+/\ lsn = [a |-> 1, b |-> 2]
+/\ si = 1
+/\ dto = [x |-> "a", y |-> "b", c |-> "none", X |-> "none"]
+/\ lst = <<"open", "open", "open", "open">>
+/\ cbq = {}
+/\ fatalOf = {"a"}
+/\ xshut = FALSE
+/\ ecap = [a |-> [g |-> 0, l |-> 0], b |-> [g |-> 0, l |-> 0]]
+/\ gate = TRUE
+/\ down = [a |-> FALSE, b |-> FALSE]
+/\ mprov = <<"a", "b", "none">>
+/\ lwait = <<FALSE, FALSE, FALSE, FALSE>>
+/\ mpq = {}
+/\ inst = "b"
+/\ swDone = FALSE
+/\ status = "NotReady"
+/\ gen = [a |-> 0, b |-> 0]
+/\ wl = "free"
+/\ inits = {}
+/\ recon = "none"
+/\ attempt = [a |-> "ok", b |-> "ok"]
+/\ ipub = {}
+
+State 13: <MCNext line 40, col 8 to line 40, col 67 of module MC>
+/\ emits = [x |-> 1, y |-> 0, c |-> 0]
+/\ lq = <<<<>>, <<>>, <<>>, <<>>>>
+/\ irun = {}
+/\ att = [a |-> FALSE, b |-> TRUE]
+/\ mst = <<"FATAL", "READY", "NOT_READY">>
+/\ lane = [a |-> 1, b |-> 2, X |-> 3]
+/\ shuts = {"a"}
+/\ lowner = <<"a", "b", "X", "none">>
+/\ cur = [a |-> "x", b |-> "y"]
+/\ etasks = {}
+/\ nl = 3
+/\ nm = 2
+/\ oldCycW = FALSE
+/\ stl = [a |-> FALSE, b |-> FALSE]
+/\ dropB = FALSE
+/\ prev = "a"
+/\ skipInit = FALSE
+/\ lpc = "gatedown"
+/\ mlast = <<"x", "init", "none">>
+/\ evals = 0
+/\ slot = 2
+/\ brk = "closed"
+/\ htasks = { [ st |-> "new",
+    ev |-> [e |-> "READY", g |-> 0, k |-> 0, src |-> "init", n |-> 2],
+    name |-> "y" ],
+  [ st |-> "adm",
+    ev |-> [e |-> "FATAL", g |-> 0, k |-> 0, src |-> "x", n |-> 1],
+    name |-> "x" ] }
+/\ datt = [a |-> TRUE, b |-> TRUE]
+/\ dtasks = {}
+/\ strag = FALSE
+/\ xexec = TRUE
+/\ rb = FALSE
+/\ nameRef = "y"
+/\ fc = [initFail |-> 0, timeout |-> 0]
+/\ lostW = FALSE
+/\ ecyc = [a |-> "idle", b |-> "idle"]
+/\ lsn = [a |-> 1, b |-> 2]
+/\ si = 1
+/\ dto = [x |-> "a", y |-> "b", c |-> "none", X |-> "none"]
+/\ lst = <<"open", "open", "open", "open">>
+/\ cbq = {}
+/\ fatalOf = {"a"}
+/\ xshut = FALSE
+/\ ecap = [a |-> [g |-> 0, l |-> 0], b |-> [g |-> 0, l |-> 0]]
+/\ gate = TRUE
+/\ down = [a |-> FALSE, b |-> FALSE]
+/\ mprov = <<"a", "b", "none">>
+/\ lwait = <<FALSE, FALSE, FALSE, FALSE>>
+/\ mpq = {}
+/\ inst = "b"
+/\ swDone = FALSE
+/\ status = "Ready"
+/\ gen = [a |-> 0, b |-> 0]
+/\ wl = "free"
+/\ inits = {}
+/\ recon = "none"
+/\ attempt = [a |-> "ok", b |-> "ok"]
+/\ ipub = {}
+
+State 14: <MCNext line 40, col 8 to line 40, col 67 of module MC>
+/\ emits = [x |-> 1, y |-> 0, c |-> 0]
+/\ lq = <<<<>>, <<>>, <<>>, <<>>>>
+/\ irun = {}
+/\ att = [a |-> FALSE, b |-> TRUE]
+/\ mst = <<"FATAL", "READY", "NOT_READY">>
+/\ lane = [a |-> 1, b |-> 2, X |-> 3]
+/\ shuts = {"a"}
+/\ lowner = <<"a", "b", "X", "none">>
+/\ cur = [a |-> "x", b |-> "y"]
+/\ etasks = {}
+/\ nl = 3
+/\ nm = 2
+/\ oldCycW = FALSE
+/\ stl = [a |-> FALSE, b |-> FALSE]
+/\ dropB = FALSE
+/\ prev = "a"
+/\ skipInit = FALSE
+/\ lpc = "recread"
+/\ mlast = <<"x", "init", "none">>
+/\ evals = 0
+/\ slot = 2
+/\ brk = "closed"
+/\ htasks = { [ st |-> "new",
+    ev |-> [e |-> "READY", g |-> 0, k |-> 0, src |-> "init", n |-> 2],
+    name |-> "y" ],
+  [ st |-> "adm",
+    ev |-> [e |-> "FATAL", g |-> 0, k |-> 0, src |-> "x", n |-> 1],
+    name |-> "x" ] }
+/\ datt = [a |-> TRUE, b |-> TRUE]
+/\ dtasks = {}
+/\ strag = FALSE
+/\ xexec = TRUE
+/\ rb = FALSE
+/\ nameRef = "y"
+/\ fc = [initFail |-> 0, timeout |-> 0]
+/\ lostW = FALSE
+/\ ecyc = [a |-> "idle", b |-> "idle"]
+/\ lsn = [a |-> 1, b |-> 2]
+/\ si = 1
+/\ dto = [x |-> "a", y |-> "b", c |-> "none", X |-> "none"]
+/\ lst = <<"open", "open", "open", "open">>
+/\ cbq = {}
+/\ fatalOf = {"a"}
+/\ xshut = FALSE
+/\ ecap = [a |-> [g |-> 0, l |-> 0], b |-> [g |-> 0, l |-> 0]]
+/\ gate = FALSE
+/\ down = [a |-> FALSE, b |-> FALSE]
+/\ mprov = <<"a", "b", "none">>
+/\ lwait = <<FALSE, FALSE, FALSE, FALSE>>
+/\ mpq = {}
+/\ inst = "b"
+/\ swDone = FALSE
+/\ status = "Ready"
+/\ gen = [a |-> 0, b |-> 0]
+/\ wl = "free"
+/\ inits = {}
+/\ recon = "none"
+/\ attempt = [a |-> "ok", b |-> "ok"]
+/\ ipub = {}
+
+State 15: <MCNext line 40, col 8 to line 40, col 67 of module MC>
+/\ emits = [x |-> 1, y |-> 0, c |-> 0]
+/\ lq = <<<<>>, <<>>, <<>>, <<>>>>
+/\ irun = {}
+/\ att = [a |-> FALSE, b |-> TRUE]
+/\ mst = <<"FATAL", "READY", "NOT_READY">>
+/\ lane = [a |-> 1, b |-> 2, X |-> 3]
+/\ shuts = {"a"}
+/\ lowner = <<"a", "b", "X", "none">>
+/\ cur = [a |-> "x", b |-> "y"]
+/\ etasks = {}
+/\ nl = 3
+/\ nm = 2
+/\ oldCycW = FALSE
+/\ stl = [a |-> FALSE, b |-> FALSE]
+/\ dropB = FALSE
+/\ prev = "a"
+/\ skipInit = FALSE
+/\ lpc = "recread"
+/\ mlast = <<"x", "init", "none">>
+/\ evals = 0
+/\ slot = 2
+/\ brk = "closed"
+/\ htasks = { [ st |-> "new",
+    ev |-> [e |-> "READY", g |-> 0, k |-> 0, src |-> "init", n |-> 2],
+    name |-> "y" ] }
+/\ datt = [a |-> TRUE, b |-> TRUE]
+/\ dtasks = {}
+/\ strag = FALSE
+/\ xexec = TRUE
+/\ rb = FALSE
+/\ nameRef = "y"
+/\ fc = [initFail |-> 0, timeout |-> 0]
+/\ lostW = FALSE
+/\ ecyc = [a |-> "idle", b |-> "idle"]
+/\ lsn = [a |-> 1, b |-> 2]
+/\ si = 1
+/\ dto = [x |-> "a", y |-> "b", c |-> "none", X |-> "none"]
+/\ lst = <<"open", "open", "open", "open">>
+/\ cbq = {}
+/\ fatalOf = {"a"}
+/\ xshut = FALSE
+/\ ecap = [a |-> [g |-> 0, l |-> 0], b |-> [g |-> 0, l |-> 0]]
+/\ gate = FALSE
+/\ down = [a |-> FALSE, b |-> FALSE]
+/\ mprov = <<"a", "b", "none">>
+/\ lwait = <<FALSE, FALSE, FALSE, FALSE>>
+/\ mpq = {}
+/\ inst = "b"
+/\ swDone = FALSE
+/\ status = "Fatal"
+/\ gen = [a |-> 0, b |-> 0]
+/\ wl = "free"
+/\ inits = {}
+/\ recon = "none"
+/\ attempt = [a |-> "ok", b |-> "ok"]
+/\ ipub = {}
+
+1808 states generated, 630 distinct states found, 44 states left on queue.
+The depth of the complete state graph search is 18.
+Checkpointing of run $METADIR/26-12-09-18-01-15.987
+Checkpointing completed at (2026-12-09 18:01:16)
+Finished in 00s at (2026-12-09 18:01:16)
+Trace exploration spec path: ./MC_TTrace_1796857275.tla

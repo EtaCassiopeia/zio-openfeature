@@ -1,0 +1,15 @@
+{"seq":0,"action":"Begin","provider":"x","xkind":"none"}
+{"seq":1,"action":"SwapStart","provider":"y"}
+{"seq":2,"action":"ApplySignal","signal":"SwapStarted"}
+{"seq":3,"action":"SwapBind"}
+{"seq":4,"action":"InitEntering"}
+{"seq":5,"action":"SdkBind"}
+{"seq":6,"action":"InitEntered"}
+{"seq":7,"action":"InitOutcome","provider":"y","ok":true}
+{"seq":8,"action":"InitReturned"}
+{"seq":9,"action":"ApplySignal","signal":"SwapSucceeded","settled":"Ready"}
+{"seq":10,"action":"StatusWritten","status":"Ready"}
+{"seq":11,"action":"SwapDone"}
+{"seq":12,"action":"GateDown"}
+{"seq":13,"action":"SwapReconcile"}
+{"seq":14,"action":"ApplySignal","signal":"EventReady"}

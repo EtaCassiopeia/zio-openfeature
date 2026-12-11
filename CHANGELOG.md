@@ -32,6 +32,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A provider the init watchdog shut down is initialized again by the registry's next `getClient` instead of served
+  `Ready`** (#1110). When a domain's provider outlasted `initTimeout`, the watchdog shut it down while its
+  `initialize()` still ran; that call then returned normally, the SDK recorded the registration `READY`, and the next
+  `getClient` skipped the retry and handed out a `Ready` client on the shut-down provider. The retry now resets that
+  registration and initializes the provider again, and fails while the earlier `initialize()` or the watchdog's
+  `shutdown()` is still running (`docs/providers.md`).
 - **A timed-out registry retry waiting behind another no longer initializes its provider after the registry closed**
   (#1109). A `getClient` retry of a failed provider keeps its `initialize()` running past `initTimeout`, and a second
   one waits behind it in the SDK. Closing the registry shut the provider down, and the waiting retry then initialized

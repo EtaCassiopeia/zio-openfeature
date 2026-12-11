@@ -409,6 +409,17 @@ object ManagedProviderSpec extends ZIOSpecDefault {
         delegate.initsSeen.get() == 2
       )
     },
+    test("a shutdown() inside resettingRegistration neither reaches the provider nor counts as a shutdown") {
+      val delegate = new Delegate
+      val wrapper  = ManagedProvider(delegate)
+      for {
+        _ <- initOn(wrapper, None).flatMap(_.join)
+        seen = wrapper.shutdownsReceived
+        _ <- ZIO.attemptBlocking(wrapper.resettingRegistration(wrapper.shutdown()))
+        quiet = (delegate.shutdowns.get(), wrapper.shutdownsReceived - seen, wrapper.shutDownInCycle)
+        _ <- ZIO.attemptBlocking(wrapper.shutdown())
+      } yield assertTrue(quiet == ((0, 0L, false)), delegate.shutdowns.get() == 1)
+    },
     test("a shutdown the wrapper absorbs still fences a retry decided before it") {
       val delegate = new Delegate
       val wrapper  = ManagedProvider(delegate)

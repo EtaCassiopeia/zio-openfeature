@@ -689,9 +689,11 @@ private[openfeature] object ProviderRegistration {
       .unit
 
   /** Run `provider`'s initialization again when its registration in `domain`'s slot (the default slot for `None`) is
-    * `ERROR` because its last `initialize()` failed: the SDK would otherwise reuse that registration and never call
-    * `initialize()` again. Anything else — another provider in the slot, `FATAL`, a provider that is initializing or
-    * initialized once — is left alone. Fails with what `initialize()` throws, or a `TimeoutException` after `timeout`.
+    * `ERROR` because its last `initialize()` failed, or when the library shut its wrapper down since that call started
+    * (the init watchdog does): the SDK would otherwise reuse that registration and never call `initialize()` again.
+    * Anything else — another provider in the slot, `FATAL`, a provider that is initializing or initialized once and not
+    * shut down since — is left alone. Fails with what `initialize()` throws, with `StillInitializing` while a shut-down
+    * provider's earlier `initialize()` has not settled, or a `TimeoutException` after `timeout`.
     *
     * A retry outlives its timeout and may wait behind another, so it is refused rather than run when its provider's
     * wrapper was shut down after the retry began, and fails with an `IllegalStateException` when `closing` reads true:
@@ -712,13 +714,38 @@ private[openfeature] object ProviderRegistration {
         if (closing())
           throw new IllegalStateException("the registry is closing; its providers are not initialized again")
         fenced match {
-          case Some((wrapper, seen)) =>
-            wrapper.unlessShutDownSince(seen)(ProviderStateAccess.retryFailedInit(api, domain.orNull, wrapper))
-          case None => ProviderStateAccess.retryFailedInit(api, domain.orNull, provider)
+          case Some((wrapper, seen)) => retryWrapped(api, domain.orNull, wrapper, seen)
+          case None                  => ProviderStateAccess.retryFailedInit(api, domain.orNull, provider)
         }
       }.disconnect,
       timeout,
       new TimeoutException(s"Provider initialization exceeded $timeout")
+    )
+
+  /** The retry of a wrapper's registration in `domain`'s slot (null: the default slot), decided when the wrapper had
+    * received `seen` shutdowns. A registration whose wrapper was shut down since its last `initialize()` started is
+    * reset and initialized again, unless that `shutdown()` or an `initialize()` of the wrapper is still running, or
+    * another shutdown has arrived since `seen`: the retry then fails and leaves the registration as it is.
+    */
+  private[openfeature] def retryWrapped(
+    api: OpenFeatureAPI,
+    domain: String,
+    wrapper: ManagedProvider,
+    seen: Long
+  ): Unit =
+    wrapper.unlessShutDownSince(seen)(
+      ProviderStateAccess.retryFailedInit(
+        api,
+        domain,
+        wrapper,
+        shutDownSinceInit = () => wrapper.shutDownInCycle,
+        refuseReset = () =>
+          if (wrapper.shutdownsReceived != seen) Some(new ManagedProvider.ShutDownBeforeInitialize(wrapper.delegate))
+          else if (wrapper.shutDownRunning) Some(ManagedProvider.stillShuttingDown(wrapper))
+          else if (wrapper.initsInFlightAnywhere > 0) Some(new StillInitializing(wrapper))
+          else None,
+        resetQuietly = reset => wrapper.resettingRegistration(reset())
+      )
     )
 
   /** How long a failure path the caller is waiting on gives the failed provider's `shutdown()`: the initialization

@@ -77,6 +77,8 @@ final private[openfeature] class ManagedProvider private (
   private val lane = new AtomicReference[OrderedEmitter](new OrderedEmitter(this))
   // Set by unlessShutDownSince around a retry's blocking call; the SDK's manager runs initialize() on that thread.
   private val retryFence = new ThreadLocal[java.lang.Long]()
+  // Set by resettingRegistration around the SDK manager's reset, which calls shutdown() on that thread.
+  private val resetting = new ThreadLocal[java.lang.Boolean]()
   // Guarded by cycleLock. `shutDowns` is the signal of the cycle in progress, or of the next one once a shutdown ended
   // the last: a shutdown captures its own before replacing it. `received` counts every shutdown, absorbed ones too.
   private var shutDown   = false
@@ -288,12 +290,25 @@ final private[openfeature] class ManagedProvider private (
     // call is for, it is the shutdown the SDK owed: a no-op call clears it too. Cleared once the cycle's shutdown has
     // returned, not before it starts: a binding that waits on the mark would otherwise find neither it nor a shutdown
     // running, and have its call cancelled by this one.
-    try endCycle()
-    finally
-      cycleLock.synchronized {
-        owed = Nil
-        owedCleared.complete(()): Unit
-      }
+    if (!java.lang.Boolean.TRUE.equals(resetting.get())) {
+      try endCycle()
+      finally
+        cycleLock.synchronized {
+          owed = Nil
+          owedCleared.complete(()): Unit
+        }
+    }
+
+  /** Runs `body`, in which a `shutdown()` on this thread does nothing: the SDK's state manager reaches the wrapper's
+    * `shutdown()` when the registry resets the registration of a cycle the library already shut down, and that call is
+    * neither a shutdown of the provider nor the one the SDK owes.
+    */
+  private[openfeature] def resettingRegistration[A](body: => A): A = {
+    val outer = resetting.get()
+    resetting.set(java.lang.Boolean.TRUE)
+    try body
+    finally if (outer == null) resetting.remove() else resetting.set(outer)
+  }
 
   /** The library's own shutdown of the wrapper: it ends the cycle as the SDK's `shutdown()` does, but leaves any
     * shutdown the SDK still owes the wrapper owed, so installing it again stays refused until that call arrives.

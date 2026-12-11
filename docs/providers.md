@@ -295,7 +295,10 @@ A domain names a client, so different parts of an app can use different provider
   `ProviderInitializationFailed`, and the failed client is released. The next `getClient` runs the provider's
   `initialize()` again (with its own `initTimeout`) unless the failure was `PROVIDER_FATAL`, which is final and fails at
   once. A retry that times out leaves that `initialize()` running, and later attempts fail until it returns. Closing
-  the registry refuses retries still waiting to run, so no provider is initialized after the close.
+  the registry refuses retries still waiting to run, so no provider is initialized after the close. If the init
+  watchdog shut the provider down, the next `getClient` runs its `initialize()` again rather than serve it, and fails
+  while that provider's earlier `initialize()` or its `shutdown()` is still running. A provider that cannot start again
+  after a shutdown then fails that retry.
 - `addZioApiHook(hook)` adds an [API-level hook](hooks.md) to every client, current and future.
 - `fromProvider(defaultProvider, config)` applies `version`, initial hooks, the evaluation and init timeouts, context
   source, fallback logging, `maxAbandonedCalls` and init mode to every client (with `withAsyncInit`, `getClient`

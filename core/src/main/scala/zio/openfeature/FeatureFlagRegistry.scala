@@ -269,8 +269,10 @@ final private class FeatureFlagRegistryLive(
   // every domain (and every OpenFeatureAPI instance in the JVM) — the async `setProvider` only holds it
   // for the registration itself, so domains genuinely initialize in parallel.
   //
-  // A provider whose last initialization failed is initialized again first: registering it would otherwise reuse the
-  // SDK's failed registration and replay its error. Each build then owns a child of the registry scope. A successful
+  // A provider whose last initialization failed, or that the init watchdog shut down, is initialized again first:
+  // registering it would otherwise reuse the SDK's registration and replay its error, or its READY. A shutdown of it
+  // still running is waited for first, as a build does, so the retry never initializes a provider that call then
+  // closes. Each build then owns a child of the registry scope. A successful
   // client lives until the registry closes; a failed one is released at once, since its event bridge and init watchdog
   // would otherwise outlive it, and the watchdog would later shut down the provider a retry brought up. A retry that
   // outlives its caller's timeout may still be waiting when the registry closes, so the retry reads the close's flag.
@@ -280,8 +282,8 @@ final private class FeatureFlagRegistryLive(
         case Some(d) => providers.get.map(_.getOrElse(d, defaultProvider))
         case None    => ZIO.succeed(defaultProvider)
       }
-      _ <- ProviderRegistration
-        .retryFailedInitialization(api, domain, provider, config.initTimeout, () => closing.get)
+      _ <- (FeatureFlagsFactories.awaitEarlierShutDown(api, provider) *>
+        ProviderRegistration.retryFailedInitialization(api, domain, provider, config.initTimeout, () => closing.get))
         .mapError(t => FeatureFlagError.ProviderInitializationFailed(t))
       // A retry with another provider replaces the domain's last failed provider in its slot, and only the retry's
       // initialize() holds it then: the SDK shuts it down if that call returns, and the release below runs if the
@@ -328,7 +330,8 @@ final private class FeatureFlagRegistryLive(
     } yield client
 
   // The provider and client of each domain's last failed build. A failed provider is left running, so that a later
-  // `getClient` can initialize it again: a provider that owns its client cannot come back from a shutdown. The SDK
+  // `getClient` can initialize it again: a provider that owns its client cannot come back from a shutdown. The init
+  // watchdog may still have shut it down; the retry then initializes it again, which such a provider fails. The SDK
   // shuts it down once another provider in that slot initializes; when that one fails too, `releaseReplacedFailure`
   // does, or the registry's close when it interrupts that build first.
   private val lastFailed =

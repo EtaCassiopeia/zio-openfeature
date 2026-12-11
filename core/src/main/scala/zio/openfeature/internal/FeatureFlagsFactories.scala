@@ -227,7 +227,7 @@ private[openfeature] object FeatureFlagsFactories {
     * for both as a swap does, then refuses if either still holds. A shutdown that waits on a registration of this API
     * still initializing is refused at once, as the binding would refuse it: that call may take far longer.
     */
-  private def awaitEarlierShutDown(api: OpenFeatureAPI, provider: OFFeatureProvider): Task[Unit] = {
+  private[openfeature] def awaitEarlierShutDown(api: OpenFeatureAPI, provider: OFFeatureProvider): Task[Unit] = {
     def pending(managed: ManagedProvider) = managed.shutDownRunning || managed.sdkShutDownOwed
     ZIO.foreachDiscard(ManagedProvider.existing(provider).filter(pending)) { managed =>
       val wait = OrphanedProviders.SdkShutDownWait

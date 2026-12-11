@@ -20,17 +20,38 @@ object ProviderStateAccess {
     * initialized successfully once (an `ERROR` it raised at run time is its own to recover from: the manager skips a
     * second initialization). Throws what `initialize()` throws, and blocks for as long as it runs.
     *
+    * A provider shut down since its last `initialize()` started (`shutDownSinceInit`) is initialized again whatever the
+    * manager reports, since a `READY` it records then is the shut-down provider's: the manager is reset through its
+    * `shutdown()`, run inside `resetQuietly`, and initialized afresh. `refuseReset` runs first, under the same lock,
+    * and a failure it returns is thrown instead, with the manager left as it is.
+    *
     * Concurrent retries of one manager are serialized: the manager keeps reporting `ERROR` while a retry runs, so a
     * second caller would otherwise skip it and register against that stale `ERROR`. The SDK emits no `PROVIDER_READY`
     * for a retry made this way; a client registered afterwards learns the state from the SDK's replay.
     */
-  def retryFailedInit(api: OpenFeatureAPI, domain: String, provider: FeatureProvider): Unit = {
+  def retryFailedInit(api: OpenFeatureAPI, domain: String, provider: FeatureProvider): Unit =
+    retryFailedInit(api, domain, provider, () => false, () => None, reset => reset())
+
+  def retryFailedInit(
+    api: OpenFeatureAPI,
+    domain: String,
+    provider: FeatureProvider,
+    shutDownSinceInit: () => Boolean,
+    refuseReset: () => Option[Throwable],
+    resetQuietly: (() => Unit) => Unit
+  ): Unit = {
     val manager = api.getFeatureProviderStateManager(domain)
     if (manager.getProvider eq provider) {
       if (manager.getState == ProviderState.FATAL)
         throw new exceptions.FatalError("Provider is in a fatal state and is not initialized again")
       manager.synchronized {
-        if (manager.getState == ProviderState.ERROR) manager.initialize(api.getEvaluationContext, domain)
+        if (shutDownSinceInit()) {
+          refuseReset().foreach(throw _)
+          resetQuietly(() => manager.shutdown())
+          manager.initialize(api.getEvaluationContext, domain)
+        } else if (manager.getState == ProviderState.ERROR) {
+          manager.initialize(api.getEvaluationContext, domain)
+        }
       }
     }
   }

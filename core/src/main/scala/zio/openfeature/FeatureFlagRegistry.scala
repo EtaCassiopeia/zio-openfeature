@@ -1,6 +1,7 @@
 package zio.openfeature
 
 import dev.openfeature.sdk.{FeatureProvider => OFFeatureProvider, OpenFeatureAPI, ProviderStateAccess}
+import java.util.concurrent.atomic.AtomicBoolean
 import zio._
 import zio.openfeature.internal.{
   ApiInstances,
@@ -91,6 +92,7 @@ object FeatureFlagRegistry {
         defaultRef     <- Ref.make(Option.empty[Promise[FeatureFlagError, FeatureFlagsLive]])
         lock           <- Semaphore.make(1)
         zioApiHooksRef <- Ref.make(List.empty[FeatureHook])
+        closing        <- ZIO.succeed(new AtomicBoolean(false))
         registry = new FeatureFlagRegistryLive(
           defaultProvider,
           api,
@@ -102,11 +104,13 @@ object FeatureFlagRegistry {
           zioApiHooksRef,
           config,
           probe,
-          initDeadline
+          initDeadline,
+          closing
         )
         // The registry owns its API: its clients go NotReady with it rather than serve the SDK's No-op answers.
         _ <- ZIO.addFinalizer(
-          probe(None).at(LifecycleProbe.Point.ApiShutdown) *> ApiInstances.retireAll(api) *>
+          ZIO.succeed(closing.set(true)) *>
+            probe(None).at(LifecycleProbe.Point.ApiShutdown) *> ApiInstances.retireAll(api) *>
             ProviderRegistration.boundedApiShutdown(api) *> ApiInstances.releaseLeftBehind(api)
         )
       } yield registry
@@ -137,7 +141,9 @@ final private class FeatureFlagRegistryLive(
   zioApiHooksRef: Ref[List[FeatureHook]],
   config: FeatureFlagsConfig,
   probe: Option[String] => LifecycleProbe,
-  initDeadline: InitDeadline = InitDeadline.default
+  initDeadline: InitDeadline,
+  // Set first thing in the registry's close, never cleared: a retry still to run then initializes nothing.
+  closing: AtomicBoolean
 ) extends FeatureFlagRegistry {
 
   /** The registry's private API and the domains holding a promise (`None`: the default client), for a model replay. */
@@ -266,7 +272,8 @@ final private class FeatureFlagRegistryLive(
   // A provider whose last initialization failed is initialized again first: registering it would otherwise reuse the
   // SDK's failed registration and replay its error. Each build then owns a child of the registry scope. A successful
   // client lives until the registry closes; a failed one is released at once, since its event bridge and init watchdog
-  // would otherwise outlive it, and the watchdog would later shut down the provider a retry brought up.
+  // would otherwise outlive it, and the watchdog would later shut down the provider a retry brought up. A retry that
+  // outlives its caller's timeout may still be waiting when the registry closes, so the retry reads the close's flag.
   private def buildClient(domain: Option[String]): IO[FeatureFlagError, FeatureFlagsLive] =
     for {
       provider <- domain match {
@@ -274,7 +281,7 @@ final private class FeatureFlagRegistryLive(
         case None    => ZIO.succeed(defaultProvider)
       }
       _ <- ProviderRegistration
-        .retryFailedInitialization(api, domain, provider, config.initTimeout)
+        .retryFailedInitialization(api, domain, provider, config.initTimeout, () => closing.get)
         .mapError(t => FeatureFlagError.ProviderInitializationFailed(t))
       // A retry with another provider replaces the domain's last failed provider in its slot, and only the retry's
       // initialize() holds it then: the SDK shuts it down if that call returns, and the release below runs if the

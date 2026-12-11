@@ -692,25 +692,31 @@ private[openfeature] object ProviderRegistration {
     * `ERROR` because its last `initialize()` failed: the SDK would otherwise reuse that registration and never call
     * `initialize()` again. Anything else — another provider in the slot, `FATAL`, a provider that is initializing or
     * initialized once — is left alone. Fails with what `initialize()` throws, or a `TimeoutException` after `timeout`.
+    *
+    * A retry outlives its timeout and may wait behind another, so it is refused rather than run when its provider's
+    * wrapper was shut down after the retry began, and fails with an `IllegalStateException` when `closing` reads true:
+    * the provider is never initialized again once its owner has let it go.
     */
   def retryFailedInitialization(
     api: OpenFeatureAPI,
     domain: Option[String],
     provider: OFFeatureProvider,
-    timeout: Duration
+    timeout: Duration,
+    closing: () => Boolean
   ): Task[Unit] =
     Timeouts.failAfter(
-      ProviderCalls
-        // The slot's manager holds the provider's wrapper, when the library registered it.
-        .blocking(
-          ProviderStateAccess
-            .retryFailedInit(
-              api,
-              domain.orNull,
-              ManagedProvider.existing(provider).fold[OFFeatureProvider](provider)(m => m)
-            )
-        )
-        .disconnect,
+      ProviderCalls.blocking {
+        // The slot's manager holds the provider's wrapper, when the library registered it. The count is read before
+        // `closing`: a retry that finds the flag unset counted before the close's shutdown, which then fences it.
+        val fenced = ManagedProvider.existing(provider).map(m => (m, m.shutdownsReceived))
+        if (closing())
+          throw new IllegalStateException("the registry is closing; its providers are not initialized again")
+        fenced match {
+          case Some((wrapper, seen)) =>
+            wrapper.unlessShutDownSince(seen)(ProviderStateAccess.retryFailedInit(api, domain.orNull, wrapper))
+          case None => ProviderStateAccess.retryFailedInit(api, domain.orNull, provider)
+        }
+      }.disconnect,
       timeout,
       new TimeoutException(s"Provider initialization exceeded $timeout")
     )

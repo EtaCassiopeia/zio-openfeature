@@ -32,6 +32,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A timed-out registry retry waiting behind another no longer initializes its provider after the registry closed**
+  (#1109). A `getClient` retry of a failed provider keeps its `initialize()` running past `initTimeout`, and a second
+  one waits behind it in the SDK. Closing the registry shut the provider down, and the waiting retry then initialized
+  it again, leaving it running with no owner. The provider's wrapper now counts the shutdowns it receives, the SDK's
+  and the library's, and refuses an `initialize()` a retry decided before one of them; a retry that starts while the
+  registry closes fails at once (`docs/providers.md`).
 - **A non-owning instance retired while its build is still initializing is no longer handed out `Ready`** (#1100).
   When the API's owner shuts down or closes its scope, it retires every other instance on the API. A sibling whose
   sync build was still waiting on its provider's `initialize()` then had its initial status seeded over the retirement,

@@ -294,7 +294,8 @@ A domain names a client, so different parts of an app can use different provider
 - A provider that fails or is not ready within `initTimeout` (30 seconds by default) gives
   `ProviderInitializationFailed`, and the failed client is released. The next `getClient` runs the provider's
   `initialize()` again (with its own `initTimeout`) unless the failure was `PROVIDER_FATAL`, which is final and fails at
-  once. A retry that times out leaves that `initialize()` running, and later attempts fail until it returns.
+  once. A retry that times out leaves that `initialize()` running, and later attempts fail until it returns. Closing
+  the registry refuses retries still waiting to run, so no provider is initialized after the close.
 - `addZioApiHook(hook)` adds an [API-level hook](hooks.md) to every client, current and future.
 - `fromProvider(defaultProvider, config)` applies `version`, initial hooks, the evaluation and init timeouts, context
   source, fallback logging, `maxAbandonedCalls` and init mode to every client (with `withAsyncInit`, `getClient`

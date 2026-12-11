@@ -370,6 +370,90 @@ object ManagedProviderSpec extends ZIOSpecDefault {
         ManagedProvider.unwrap(delegate) eq delegate,
         wrapper.getMetadata.getName == "delegate"
       )
+    },
+    test("an initialize() fenced before a shutdown does not reach the provider") {
+      val delegate = new Delegate
+      val wrapper  = ManagedProvider(delegate)
+      for {
+        _ <- initOn(wrapper, None).flatMap(_.join)
+        seen = wrapper.shutdownsReceived
+        _ <- ZIO.attemptBlocking(wrapper.shutdown())
+        before = (delegate.initsSeen.get(), wrapper.initsStarted)
+        fenced <- ZIO.attemptBlocking(wrapper.unlessShutDownSince(seen)(wrapper.initialize(ctx))).either
+        after    = (delegate.initsSeen.get(), wrapper.initsStarted, wrapper.initsInFlightAnywhere)
+        stillOff = wrapper.shutDownInCycle
+        _ <- initOn(wrapper, None).flatMap(_.join)
+      } yield assertTrue(
+        fenced.left.exists(_.isInstanceOf[ManagedProvider.ShutDownBeforeInitialize]),
+        before == ((1, 1L)),
+        after == ((1, 1L, 0)),
+        stillOff,
+        delegate.initsSeen.get() == 2,
+        !wrapper.shutDownInCycle
+      )
+    },
+    test("a fence ends with its call: a later initialize() on the same thread reaches the provider") {
+      val delegate = new Delegate
+      val wrapper  = ManagedProvider(delegate)
+      for {
+        _ <- initOn(wrapper, None).flatMap(_.join)
+        seen = wrapper.shutdownsReceived
+        _        <- ZIO.attemptBlocking(wrapper.shutdown())
+        outcomes <- ZIO.attemptBlocking {
+          val fenced = scala.util.Try(wrapper.unlessShutDownSince(seen)(wrapper.initialize(ctx)))
+          (fenced, scala.util.Try(wrapper.initialize(ctx)))
+        }
+      } yield assertTrue(
+        outcomes._1.failed.toOption.exists(_.isInstanceOf[ManagedProvider.ShutDownBeforeInitialize]),
+        outcomes._2.isSuccess,
+        delegate.initsSeen.get() == 2
+      )
+    },
+    test("a shutdown the wrapper absorbs still fences a retry decided before it") {
+      val delegate = new Delegate
+      val wrapper  = ManagedProvider(delegate)
+      for {
+        _ <- initOn(wrapper, None).flatMap(_.join)
+        _ <- ZIO.attemptBlocking(wrapper.shutdown())
+        seen = wrapper.shutdownsReceived
+        _      <- ZIO.attemptBlocking(wrapper.shutdown())
+        fenced <- ZIO.attemptBlocking(wrapper.unlessShutDownSince(seen)(wrapper.initialize(ctx))).either
+      } yield assertTrue(
+        delegate.shutdowns.get() == 1,
+        fenced.left.exists(_.isInstanceOf[ManagedProvider.ShutDownBeforeInitialize]),
+        delegate.initsSeen.get() == 1
+      )
+    },
+    test("a library shutdown fences a retry decided before it") {
+      val delegate = new Delegate
+      val wrapper  = ManagedProvider(delegate)
+      for {
+        _ <- initOn(wrapper, None).flatMap(_.join)
+        seen = wrapper.shutdownsReceived
+        _      <- ZIO.attemptBlocking(wrapper.shutDownByLibrary())
+        fenced <- ZIO.attemptBlocking(wrapper.unlessShutDownSince(seen)(wrapper.initialize(ctx))).either
+      } yield assertTrue(
+        delegate.shutdowns.get() == 1,
+        fenced.left.exists(_.isInstanceOf[ManagedProvider.ShutDownBeforeInitialize]),
+        delegate.initsSeen.get() == 1
+      )
+    },
+    test("a retry decided after the last shutdown initializes the provider afresh") {
+      val delegate = new Delegate
+      val wrapper  = ManagedProvider(delegate)
+      for {
+        _ <- initOn(wrapper, None).flatMap(_.join)
+        _ <- ZIO.attemptBlocking(wrapper.shutdown())
+        seen = wrapper.shutdownsReceived
+        retried <- ZIO.attemptBlocking(wrapper.unlessShutDownSince(seen)(wrapper.initialize(ctx))).either
+        fresh = wrapper.shutDownInCycle
+        _ <- ZIO.attemptBlocking(wrapper.shutdown())
+      } yield assertTrue(
+        retried == Right(()),
+        delegate.initsSeen.get() == 2,
+        !fresh,
+        delegate.shutdowns.get() == 2
+      )
     }
   ) @@ TestAspect.sequential @@ TestAspect.timeout(2.minutes)
 }

@@ -37,7 +37,9 @@ import zio._
   *     the wrapper in a slot no other slot holds it in marks the shutdown the SDK then queues as owed
   *     ([[oweSdkShutDown]]), until the next `shutdown()` arrives: installing it again meanwhile is refused, since that
   *     shutdown would close it once installed. The library's own shutdowns of the wrapper go through
-  *     [[shutDownByLibrary]] instead, which ends the cycle the same way and leaves that mark alone.
+  *     [[shutDownByLibrary]] instead, which ends the cycle the same way and leaves that mark alone. Either kind of
+  *     shutdown also refuses an `initialize()` the registry's retry decided before it ([[unlessShutDownSince]]), as a
+  *     cancelled call is refused.
   *   - '''Events''': a provider that is an `EventProvider` is attached here, not by the SDK, and each event it emits is
   *     re-emitted through an [[OrderedEmitter]], so the slot's state follows the order in which the wrapper received
   *     the events. Not covered: two emissions the provider issues back to back without awaiting them, which its own
@@ -73,10 +75,13 @@ final private[openfeature] class ManagedProvider private (
   private val attempt = new AtomicReference[Attempt](new Attempt)
   // Replaced under cycleLock, read without it: the provider's emitter threads read it and never take cycleLock.
   private val lane = new AtomicReference[OrderedEmitter](new OrderedEmitter(this))
+  // Set by unlessShutDownSince around a retry's blocking call; the SDK's manager runs initialize() on that thread.
+  private val retryFence = new ThreadLocal[java.lang.Long]()
   // Guarded by cycleLock. `shutDowns` is the signal of the cycle in progress, or of the next one once a shutdown ended
-  // the last: a shutdown captures its own before replacing it.
+  // the last: a shutdown captures its own before replacing it. `received` counts every shutdown, absorbed ones too.
   private var shutDown   = false
   private var generation = 0L
+  private var received   = 0L
   private var shutDowns  = new CompletableFuture[Unit]()
   // Guarded by cycleLock. The signal of the cycle the last shutdown ended, which completes once that shutdown has run.
   // Only a shutdown's entry replaces it, so an initialize() entering meanwhile does not hide a shutdown still running.
@@ -275,8 +280,8 @@ final private[openfeature] class ManagedProvider private (
   }
 
   /** Reaches the provider once per cycle, then stops that cycle's lane and releases the event attachment, unless a new
-    * cycle took it over meanwhile. Cancels a call the SDK was handed and has not started, in every cycle: the provider
-    * is never initialized after its shutdown.
+    * cycle took it over meanwhile. Cancels a call the SDK was handed and has not started, in every cycle, and refuses a
+    * retry decided before it: the provider is never initialized after its shutdown.
     */
   override def shutdown(): Unit =
     // Only the SDK reaches the wrapper through here; the library calls shutDownByLibrary. Whichever registration this
@@ -295,8 +300,23 @@ final private[openfeature] class ManagedProvider private (
     */
   private[openfeature] def shutDownByLibrary(): Unit = endCycle()
 
+  /** How many shutdowns the wrapper has received, the library's and the SDK's, including those it absorbed. */
+  private[openfeature] def shutdownsReceived: Long = cycleLock.synchronized(received)
+
+  /** Runs `body`, in which an `initialize()` on this thread is refused, as a cancelled call is, if the wrapper has
+    * received a shutdown since it had received `seen`: a retry decided before a shutdown never initializes the provider
+    * after it.
+    */
+  private[openfeature] def unlessShutDownSince[A](seen: Long)(body: => A): A = {
+    val outer = retryFence.get()
+    retryFence.set(seen)
+    try body
+    finally if (outer == null) retryFence.remove() else retryFence.set(outer)
+  }
+
   private def endCycle(): Unit = {
     val ended = cycleLock.synchronized {
+      received += 1
       // A call the SDK was handed but has not started would otherwise initialize the provider after this shutdown, and
       // nothing would shut it down again. A wrapper already shut down cancels it too.
       val queued = attempt.get()
@@ -334,10 +354,12 @@ final private[openfeature] class ManagedProvider private (
     val k = key(domain)
     // Counted before it enters its attempt, so a reader never sees it neither queued nor in flight.
     inFlight.computeIfAbsent(k, _ => new AtomicInteger(0)).incrementAndGet()
+    val fence = retryFence.get()
     val claim = cycleLock.synchronized {
       val armed = attempt.get()
       // Decided under the lock a shutdown cancels under: a call either entered first, or finds itself cancelled.
-      if (armed.cancelled && !armed.outcome.isDone && armed.enter()) Left(armed)
+      if (fence != null && fence.longValue != received) Left(None)
+      else if (armed.cancelled && !armed.outcome.isDone && armed.enter()) Left(Some(armed))
       else {
         startCycle()
         // A second initialize() alongside a running one, or one after the last completed, gets an attempt of its own.
@@ -351,7 +373,7 @@ final private[openfeature] class ManagedProvider private (
       }
     }
     // A cancelled attempt has one caller: within an API the SDK makes one call per registration, and a second
-    // binding is refused while this one is unfinished.
+    // binding is refused while this one is unfinished. A fenced retry has no attempt of its own to complete.
     claim match {
       case Left(cancelled) => refuseCancelled(k, cancelled)
       case Right(current)  => runAttempt(k, current)(body)
@@ -360,13 +382,13 @@ final private[openfeature] class ManagedProvider private (
 
   // A cancelled call starts no cycle and never reaches the provider. It is not counted as started or ended, so the
   // provider does not read as initialized; it fails as a call that threw, which the SDK reports for the registration.
-  private def refuseCancelled(k: String, cancelled: Attempt): Unit = {
+  private def refuseCancelled(k: String, cancelled: Option[Attempt]): Unit = {
     val target  = delegate
     val failure = new ManagedProvider.ShutDownBeforeInitialize(target)
     try at(LifecycleProbe.Point.InitOutcome(target, ok = false))
     finally {
       inFlight.get(k).decrementAndGet()
-      cancelled.outcome.completeExceptionally(failure)
+      cancelled.foreach(_.outcome.completeExceptionally(failure))
       at(LifecycleProbe.Point.InitReturned)
     }
     throw failure

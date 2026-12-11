@@ -286,9 +286,10 @@ final private class FeatureFlagRegistryLive(
         ProviderRegistration.retryFailedInitialization(api, domain, provider, config.initTimeout, () => closing.get))
         .mapError(t => FeatureFlagError.ProviderInitializationFailed(t))
       // A retry with another provider replaces the domain's last failed provider in its slot, and only the retry's
-      // initialize() holds it then: the SDK shuts it down if that call returns, and the release below runs if the
-      // build fails. A registry close interrupts the build before either, so it is left for the close as well: the
-      // library's wrapper only, when the slot holds it, as a provider registered outside the library stays the SDK's.
+      // initialize() holds it then, unless another domain or the default client still holds it for its own retry: the
+      // SDK shuts it down if that call returns, and the release below runs if the build fails. A registry close
+      // interrupts the build before either, so it is left for the close as well: the library's wrapper only, when the
+      // slot holds it, as a provider registered outside the library stays the SDK's.
       _ <- ZIO.succeed(Option(lastFailed.get(domain)).foreach { case (previous, _) =>
         if (!(previous eq provider))
           ManagedProvider
@@ -333,13 +334,14 @@ final private class FeatureFlagRegistryLive(
   // `getClient` can initialize it again: a provider that owns its client cannot come back from a shutdown. The init
   // watchdog may still have shut it down; the retry then initializes it again, which such a provider fails. The SDK
   // shuts it down once another provider in that slot initializes; when that one fails too, `releaseReplacedFailure`
-  // does, or the registry's close when it interrupts that build first.
+  // does unless another slot still holds it, or the registry's close when it interrupts that build first.
   private val lastFailed =
     new java.util.concurrent.ConcurrentHashMap[Option[String], (OFFeatureProvider, FeatureFlagsLive)]()
 
   /** After a build of `provider` failed: release the domain's earlier failed provider, if `provider` replaced it. The
     * failed client decides, as a failed build does, so a provider registered outside the registry, or one another
-    * instance serves, is left alone.
+    * instance serves, is left alone; so is one another slot still holds for its own retry, as the SDK's `shutDownOld`
+    * leaves it.
     */
   private def releaseReplacedFailure(domain: Option[String], provider: OFFeatureProvider): UIO[Unit] =
     Option(lastFailed.get(domain)) match {

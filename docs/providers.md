@@ -299,6 +299,10 @@ A domain names a client, so different parts of an app can use different provider
   watchdog shut the provider down, the next `getClient` runs its `initialize()` again rather than serve it, and fails
   while that provider's earlier `initialize()` or its `shutdown()` is still running. A provider that cannot start again
   after a shutdown then fails that retry.
+- With the default init mode, a domain's retry with another provider that fails too shuts down the provider it
+  replaced, unless another domain or the default client still holds it for its own retry; that one is shut down once
+  no slot holds it, or when the registry closes. With `withAsyncInit` the replaced provider runs until the registry
+  closes.
 - `addZioApiHook(hook)` adds an [API-level hook](hooks.md) to every client, current and future.
 - `fromProvider(defaultProvider, config)` applies `version`, initial hooks, the evaluation and init timeouts, context
   source, fallback logging, `maxAbandonedCalls` and init mode to every client (with `withAsyncInit`, `getClient`

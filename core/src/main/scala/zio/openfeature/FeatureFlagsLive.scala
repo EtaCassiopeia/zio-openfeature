@@ -565,6 +565,15 @@ final private[openfeature] class FeatureFlagsLive(
     registration: Bound,
     label: String,
     timeout: Duration = ProviderRegistration.DefaultShutdownTimeout
+  ): UIO[Boolean] = decideFailedShutdown(registration, label, timeout, sparedWhileSlotted = false)
+
+  // With `sparedWhileSlotted`, a wrapper any slot still holds is left as well: that slot keeps it for its own retry,
+  // and the SDK or the API's shutdown reaches it later.
+  private def decideFailedShutdown(
+    registration: Bound,
+    label: String,
+    timeout: Duration,
+    sparedWhileSlotted: Boolean
   ): UIO[Boolean] =
     markFailed(registration.sdk) *> ZIO.suspendSucceed {
       // A provider's metadata may throw, and this runs on a path already reporting a failure.
@@ -574,7 +583,11 @@ final private[openfeature] class FeatureFlagsLive(
       val decide = probe.step(ZIO.succeed(registration match {
         case Bound.Foreign(_)                                                         => false
         case Bound.Managed(wrapper) if ApiInstances.heldByAnother(api, this, wrapper) => false
-        case Bound.Managed(_)                                                         => true
+        case Bound.Managed(wrapper)
+            if sparedWhileSlotted &&
+              (ProviderStateAccess.boundIn(api, null, wrapper) || ApiInstances.boundInAnySlot(api, wrapper)) =>
+          false
+        case Bound.Managed(_) => true
       }))(shut => Point.FailDecided(registration.sdk, shut))
       decide.flatMap { shut =>
         registration match {
@@ -589,7 +602,7 @@ final private[openfeature] class FeatureFlagsLive(
               .as(false)
           case Bound.Managed(wrapper) if !shut =>
             nameOf(wrapper)
-              .flatMap(name => ZIO.logDebug(s"$label: another instance is bound to '$name'; leaving it"))
+              .flatMap(name => ZIO.logDebug(s"$label: another instance or slot holds '$name'; leaving it"))
               .as(false)
           case Bound.Managed(wrapper) =>
             ProviderRegistration.boundedProviderShutdown(wrapper, label, timeout).as(true)
@@ -604,10 +617,12 @@ final private[openfeature] class FeatureFlagsLive(
   /** Release the registration this instance was built with, whose initialization failed, once its caller knows nothing
     * else will: the async build hands the instance out before its provider is ready, so the build's own failure path
     * never runs. As there, the bridge's handlers are removed first, and `shutDownFailedRegistration` decides what to
-    * leave alone.
+    * leave alone. It releases a provider a registry retry replaced, so it leaves that provider while any slot still
+    * holds it, as the SDK's `shutDownOld` does.
     */
   private[openfeature] def shutDownFailedBuild(label: String, timeout: Duration): UIO[Boolean] =
-    stopEventBridge *> shutDownFailedRegistration(Bound.ofRegistered(initialProvider), label, timeout)
+    stopEventBridge *>
+      decideFailedShutdown(Bound.ofRegistered(initialProvider), label, timeout, sparedWhileSlotted = true)
 
   /** Async-init watchdog escalation. Only when the machine actually transitions (the provider never became usable — the
     * `everReady` gate) does it publish a terminal Error event with code PROVIDER_FATAL, release the onReady latch, and

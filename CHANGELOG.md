@@ -32,6 +32,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A domain's failed retry with another provider no longer shuts down the provider another domain still holds**
+  (#1111). Domains without a provider of their own share the default one, and a failed build leaves it in each slot
+  for that domain's retry. When one domain then retried with another provider that failed too, the release of the
+  provider it replaced shut the shared one down, and a provider that cannot restart (the Optimizely provider) then
+  failed every later `getClient` of the other domain. The release now leaves a provider any slot still holds, as the
+  SDK does when the replacing provider succeeds (`docs/providers.md`).
 - **A provider the init watchdog shut down is initialized again by the registry's next `getClient` instead of served
   `Ready`** (#1110). When a domain's provider outlasted `initTimeout`, the watchdog shut it down while its
   `initialize()` still ran; that call then returned normally, the SDK recorded the registration `READY`, and the next

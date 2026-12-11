@@ -66,7 +66,7 @@ SwapDecided(n) ==
 
 (* The decision the domain's previous failed client made about the provider a retry replaced, when the retry failed
    too: ReleaseReplaced's own. *)
-ReleaseDecided(n) == LET q == builtOn[n] IN Agrees(q, LibraryShuts(n, q), Step.shut)
+ReleaseDecided(n) == LET q == builtOn[n] IN Agrees(q, ReleaseShuts(n, q), Step.shut)
 
 (* Whether a timed-out swap recorded the provider it replaced in its orphan list (`recorded`, 1 when it did): only an
    instance that owns its API does, as the model's SwapTimeout. *)

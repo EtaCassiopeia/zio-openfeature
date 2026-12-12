@@ -1085,7 +1085,8 @@ object FeatureFlags extends FeatureFlagsTransactionAccessors {
     *     survive the swap; the composed stack's events reach them through the switch. An initialization that fails or
     *     exceeds `initTimeout` is a swap failure: the composed stack is shut down, the fallback keeps serving, and the
     *     state becomes `Failed`. A user `setProvider` that lands before the switch wins: the acquired provider is
-    *     discarded and the state becomes `Failed`.
+    *     discarded and the state becomes `Failed`. So does a shutdown of the instance, or its retirement by the API's
+    *     owner, before the switch, with the cause `ProviderSwapFailed(ProviderNotReady(NotReady))`.
     *   - **Teardown.** The library shuts down every provider `acquire` returns, exactly once: the one it swapped in
     *     with the API, when the instance owns the API, and any other as soon as it is out of the running. Don't call
     *     `shutdown()` from a finalizer `acquire` registers. Its `Scope` is for the provider's other resources, such as

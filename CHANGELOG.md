@@ -32,6 +32,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A shutdown or retirement during `fromAcquireAsync` construction is no longer reported as a `setProvider`
+  replacement** (#1126). When the instance was shut down, or retired by its API's owner, before the switch, the
+  state became `Failed` and `onConstructionError` ran with "provider replaced by setProvider", a call nobody made.
+  The cause is now `ProviderSwapFailed(ProviderNotReady(NotReady))`, which a callback can match to skip its own
+  shutdown. A user `setProvider` that wins the switch is reported as before (`docs/providers.md`).
 - **A provider whose `shutdown()` never returns no longer keeps the other members of a `multiProvider` chain from
   shutting down** (#1125). The chain shut its members down one after another on the caller's thread, so a hung real
   provider kept `fromAcquireAsync`'s fresh fallback, the next member of the default compose, from ever being shut

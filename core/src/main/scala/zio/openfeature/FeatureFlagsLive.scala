@@ -1041,7 +1041,7 @@ final private[openfeature] class FeatureFlagsLive(
           s"'${ProviderNames.of(provider)}' cannot be installed again until '${ProviderNames.of(holder)}', which replaced it, finishes " +
             "initializing"
         )
-      // Only a switch is refused this way, and a switch reports it as `false`, not as an error.
+      // Only a switch is refused this way, and the switch returns the refusal to its caller, not this error.
       case Refusal.NotInstalled(provider) =>
         failed(s"'${ProviderNames.of(provider)}' is no longer the installed provider")
       // Only a status override is refused this way, and the testkit reports it as a defect.
@@ -1089,30 +1089,37 @@ final private[openfeature] class FeatureFlagsLive(
 
   /** `fromAcquireAsync`'s swap: point the registered switchable [[ManagedProvider]] at `next`, an already-initialized
     * provider, without going through the SDK — so status never leaves `Ready` and the SDK never refuses an evaluation.
-    * Serialized with [[setProvider]] by `swapLock`. Returns `false`, changing nothing, when the step refuses the
-    * switch: the instance shut down or closed, or a user `setProvider` installed another provider first; the caller
-    * then owns `next`. On `true` the replaced delegate has been shut down (bounded). Uninterruptible: a failure means
-    * `switchTo` threw and the switch still holds the replaced delegate, so the caller may discard `next`.
+    * Serialized with [[setProvider]] by `swapLock`. Returns the step's refusal, changing nothing, when it refuses the
+    * switch: `Closed` when the instance shut down or closed, `NotInstalled` when a user `setProvider` installed another
+    * provider first; the caller then owns `next`. On `Right` the replaced delegate has been shut down (bounded).
+    * Uninterruptible: a failure means `switchTo` threw and the switch still holds the replaced delegate, so the caller
+    * may discard `next`.
     */
-  private[openfeature] def switchProvider(switch: ManagedProvider, next: OFFeatureProvider): Task[Boolean] =
+  private[openfeature] def switchProvider(
+    switch: ManagedProvider,
+    next: OFFeatureProvider
+  ): Task[Either[Refusal, Unit]] =
     swapLock
       .withPermit {
         val name = ProviderNames.afterInit(next)
         // The step renames before the flip: the SDK stamps the switch's (now `next`'s) name on every event, and the
         // identity guard compares that against the name. Renaming first drops a straggler event from the old delegate
         // rather than one from `next`.
-        lifecycle.runWith(st => (LifecycleInput.Switch(switch, name), st.name)).flatMap {
-          case (_, outcome) if outcome.effects.nonEmpty => ZIO.none
-          case (oldName, _)                             =>
-            ZIO
-              .attempt(Some(switch.switchTo(next)))
-              .tapError(_ => lifecycle.run(LifecycleInput.Reinstall(switch, oldName)))
+        lifecycle.runWith(st => (LifecycleInput.Switch(switch, name), st.name)).flatMap { case (oldName, outcome) =>
+          // The step's only effect is its refusal.
+          outcome.effects.collectFirst { case LifecycleEffect.Refuse(r) => r } match {
+            case Some(refusal) => ZIO.left(refusal)
+            case None          =>
+              ZIO
+                .attempt(Right(switch.switchTo(next)))
+                .tapError(_ => lifecycle.run(LifecycleInput.Reinstall(switch, oldName)))
+          }
         }
       }
       .flatMap {
-        case Some(old) =>
-          ProviderRegistration.boundedProviderShutdown(old, "fromAcquireAsync (replaced fallback)").as(true)
-        case None => ZIO.succeed(false)
+        case Right(old) =>
+          ProviderRegistration.boundedProviderShutdown(old, "fromAcquireAsync (replaced fallback)").as(Right(()))
+        case Left(refusal) => ZIO.left(refusal)
       }
       // The replaced delegate's shutdown too: an interrupt there (the layer's release) would fail the swap after the
       // flip, and the caller would then discard `next`, which now serves. The shutdown is bounded.

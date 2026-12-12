@@ -269,7 +269,9 @@ fallback; for ongoing health wrap it in a [`CircuitBreakerProvider`](extras.md#c
 
 The swap never fails evaluations with `ProviderNotReady`. If initializing the composed provider fails or exceeds
 `initTimeout`, the fallback keeps serving and the state becomes `Failed(ProviderSwapFailed(error))`. If you call
-`setProvider` yourself first, your provider wins and the state becomes `Failed`.
+`setProvider` yourself first, your provider wins and the state becomes `Failed`. If the instance is shut down, or
+retired by its API's owner, before the swap, the acquired provider is discarded and the state becomes
+`Failed(ProviderSwapFailed(ProviderNotReady(NotReady)))`.
 
 ## Domains
 

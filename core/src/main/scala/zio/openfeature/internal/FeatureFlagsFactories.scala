@@ -779,15 +779,24 @@ private[openfeature] object FeatureFlagsFactories {
         .mapError(e => ProviderSwapFailed(FeatureFlagError.ProviderInitializationFailed(e)))
       switched <- ff
         .switchProvider(switch, composed)
-        .tap(ok => owned.set(None).when(ok))
-        .tap(ok => probe.at(LifecycleProbe.Point.AcquireSwitched(ok)))
+        .tap(result => owned.set(None).when(result.isRight))
+        .tap(result => probe.at(LifecycleProbe.Point.AcquireSwitched(result.isRight)))
         .uninterruptible
-      _ <- ZIO.unless(switched) {
-        ZIO.fail(
-          new IllegalStateException(
-            "provider replaced by setProvider before the acquired provider was swapped in"
+      // A refusal leaves the stack owned, for the caller's discard; its cause is the one the step gave.
+      _ <- switched match {
+        case Right(())            => ZIO.unit
+        case Left(Refusal.Closed) =>
+          ZIO.fail(ProviderSwapFailed(FeatureFlagError.ProviderNotReady(ProviderStatus.NotReady)))
+        case Left(Refusal.NotInstalled(_)) =>
+          ZIO.fail(
+            new IllegalStateException("provider replaced by setProvider before the acquired provider was swapped in")
           )
-        )
+        case Left(other) =>
+          ZIO.fail(
+            ProviderSwapFailed(
+              FeatureFlagError.ProviderInitializationFailed(new IllegalStateException(s"switch refused: $other"))
+            )
+          )
       }
       // State flips before the callback so a probe reading `AcquireStatus.get` from inside it already sees Live.
       _ <- state.set(AcquireState.Live) *> onSwapped

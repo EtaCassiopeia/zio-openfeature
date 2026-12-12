@@ -32,6 +32,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The `fromAcquireAsync` Teardown scaladoc no longer calls each attempt's `Scope` a child of the layer's** (#1128,
+  docs only). Each attempt's `Scope` is its own: a layer release does not close it while an abandoned `acquire` or
+  `verify` is still running, as the scaladoc's next paragraph and `docs/providers.md` already said.
 - **A `fromAcquireAsync` layer release no longer closes `acquire`'s `Scope` while the provider's `shutdown()` still
   runs past the OpenFeature SDK's 3 s wait** (#1130). On an owning instance the SDK's `api.shutdown()` stops waiting
   for a provider's `shutdown()` after 3 s, and the release then closed the provider's resources under it; the same

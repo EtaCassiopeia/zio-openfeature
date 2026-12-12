@@ -551,21 +551,26 @@ private[openfeature] object FeatureFlagsFactories {
     )
 
   // What has become of the provider one attempt's `acquire` returns. It can arrive, or finish `verify`, after the
-  // attempt was abandoned.
+  // attempt was abandoned. `AcquireFailed` and `Rejected` are a call that returned a failure, its release left to the
+  // attempt's caller: the scope still open, and the provider still up.
   sealed private trait Arrival
   private object Arrival {
-    case object Waiting                                 extends Arrival
-    final case class Verifying(real: OFFeatureProvider) extends Arrival
-    final case class Arrived(real: OFFeatureProvider)   extends Arrival
-    case object Abandoned                               extends Arrival
+    case object Waiting                                                         extends Arrival
+    final case class Verifying(real: OFFeatureProvider)                         extends Arrival
+    final case class Arrived(real: OFFeatureProvider)                           extends Arrival
+    final case class AcquireFailed(cause: Cause[Throwable])                     extends Arrival
+    final case class Rejected(real: OFFeatureProvider, cause: Cause[Throwable]) extends Arrival
+    case object Abandoned                                                       extends Arrival
   }
 
   /** `effect.disconnect`, so the per-attempt timeout returns promptly even when `acquire` is a blocking
     * `attemptBlocking(new Provider(...))`, except that the interrupt waits for a blocking call to return. Interrupting
     * during the call discards the value it returns, and that value is a provider nobody could then shut down. A fiber
     * suspended where an interrupt lands holds no such value, so it is interrupted at once. The caller waits for that,
-    * so the attempt's release is done before the caller goes on, but only up to a bound: a suspended fiber can be
-    * waiting for a child stuck in a blocking call, and a hung attempt must not hang the timeout or the layer's release.
+    * but only up to a bound: a suspended fiber can be waiting for a child stuck in a blocking call, and a hung attempt
+    * must not hang the timeout or the layer's release. A call that has returned leaves its release to the caller, so it
+    * is not cut short by that bound; one that returns in the few steps before it records so still reads as running, and
+    * releases on its own fiber, as a blocking call that returns late does.
     */
   private def abandonable[A](effect: Task[A]): Task[A] =
     ZIO.uninterruptibleMask { restore =>
@@ -611,11 +616,14 @@ private[openfeature] object FeatureFlagsFactories {
   /** One attempt = acquire, then verify the candidate, inside a scope of its own (not a child of the layer's). The
     * scope exists so a REJECTED candidate is released right away instead of lingering until layer close. Whatever
     * `acquire` returned is the library's to shut down from the moment it arrives, before the scope closes: `arrival`
-    * holds it until the attempt is accepted. An attempt abandoned before it is accepted, in `acquire` or in `verify`,
-    * leaves both to its own fiber, because the constructor or `verify` still running may be using the provider and what
-    * the scope holds; the fiber also releases a candidate `verify` rejects. The mask keeps "shut down and close on
-    * failure" and "take ownership on success" from being skipped by an interrupt landing between them; `restore` keeps
-    * the attempt itself interruptible.
+    * holds it until the attempt is accepted. A call that has returned, `acquire` failing or `verify` rejecting, leaves
+    * its release to the attempt's caller, which releases before the attempt's outcome leaves here, whatever timeout or
+    * layer release lands meanwhile. Only an attempt abandoned while `acquire` or `verify` still runs leaves both to its
+    * own fiber, because that call may be using the provider and what the scope holds. The caller's release is bounded
+    * only by the provider shutdown's bound and the scope's own finalizers. The attempt fails with the call's own error,
+    * unless the caller was interrupted or the call was only interrupted by the abandonment. The mask keeps "shut down
+    * and close on failure" and "take ownership on success" from being skipped by an interrupt landing between them;
+    * `restore` keeps the attempt itself interruptible.
     */
   private def acquireAttempt(
     acquire: RIO[Scope, OFFeatureProvider],
@@ -630,11 +638,15 @@ private[openfeature] object FeatureFlagsFactories {
         scope   <- Scope.make
         _       <- probe.at(LifecycleProbe.Point.AcquireAttemptStart(scope))
         arrival <- Ref.make[Arrival](Arrival.Waiting)
-        release = (real: OFFeatureProvider, cause: Cause[Any]) =>
-          shutDownOwned(real) *> scope.close(Exit.failCause(cause))
+        // A finalizer of the attempt's scope that dies is logged, and does not become the attempt's outcome.
+        close = (cause: Cause[Any]) =>
+          scope
+            .close(Exit.failCause(cause))
+            .catchAllCause(c => ZIO.logWarningCause("fromAcquireAsync: closing an attempt's scope failed", c))
+        release = (real: OFFeatureProvider, cause: Cause[Any]) => shutDownOwned(real) *> close(cause)
         // `verify`, then settled by this fiber, as a constructor's return is: a provider whose attempt was abandoned
-        // meanwhile, that `verify` rejects, or whose `verify` was interrupted, is released here, once `verify` no
-        // longer uses it.
+        // meanwhile is released here, once `verify` no longer uses it; one `verify` rejects, or whose `verify` was
+        // interrupted, is left to the caller.
         verified = (inner: ZIO.InterruptibilityRestorer, real: OFFeatureProvider) =>
           inner(verify(real)).exit.flatMap { exit =>
             arrival.modify {
@@ -650,9 +662,8 @@ private[openfeature] object FeatureFlagsFactories {
                   case Exit.Failure(cause) =>
                     (
                       ZIO.unless(cause.isInterrupted)(probe.at(LifecycleProbe.Point.AcquireVerifyFailed(scope))) *>
-                        release(real, cause) *> probe.at(LifecycleProbe.Point.AcquireRejected(scope, real)) *>
                         ZIO.failCause(cause),
-                      Arrival.Abandoned
+                      Arrival.Rejected(real, cause)
                     )
                 }
             }.flatten
@@ -663,7 +674,14 @@ private[openfeature] object FeatureFlagsFactories {
               ZIO.uninterruptibleMask { inner =>
                 inner(scope.extend[Any](acquire))
                   .onError(cause =>
-                    scope.close(Exit.failCause(cause)).ensuring(probe.at(LifecycleProbe.Point.AcquireFailed(scope)))
+                    arrival.modify {
+                      case Arrival.Abandoned =>
+                        (
+                          close(cause).ensuring(probe.at(LifecycleProbe.Point.AcquireFailed(scope))),
+                          Arrival.Abandoned
+                        )
+                      case _ => (ZIO.unit, Arrival.AcquireFailed(cause))
+                    }.flatten
                   )
                   .flatMap { real =>
                     arrival.modify {
@@ -681,16 +699,32 @@ private[openfeature] object FeatureFlagsFactories {
             constructionTimeout,
             new TimeoutException(s"Provider construction exceeded $constructionTimeout")
           )
-        ).onError { cause =>
+        ).catchAllCause { outer =>
+          // The call's own error, unless the caller was interrupted (a release is not an outcome) or the call only
+          // was, by the abandonment: the caller's timeout then.
+          def reported(own: Cause[Throwable]): Cause[Throwable] =
+            if (outer.isInterrupted || own.isInterruptedOnly) outer else own
+          val abandoned = probe.at(LifecycleProbe.Point.AcquireAbandoned(scope, outer.isInterrupted))
           arrival.modify {
             case Arrival.Arrived(real) =>
               (
-                probe.at(LifecycleProbe.Point.AcquireAbandoned(scope, cause.isInterrupted)) *> release(real, cause) *>
-                  probe.at(LifecycleProbe.Point.AcquireLateArrival(scope, real)),
+                abandoned *> release(real, outer) *> probe.at(LifecycleProbe.Point.AcquireLateArrival(scope, real)) *>
+                  ZIO.refailCause(outer),
                 Arrival.Abandoned
               )
-            case _ =>
-              (probe.at(LifecycleProbe.Point.AcquireAbandoned(scope, cause.isInterrupted)), Arrival.Abandoned)
+            case Arrival.Rejected(real, own) =>
+              (
+                release(real, own) *> probe.at(LifecycleProbe.Point.AcquireRejected(scope, real)) *> abandoned *>
+                  ZIO.refailCause(reported(own)),
+                Arrival.Abandoned
+              )
+            case Arrival.AcquireFailed(own) =>
+              (
+                close(own) *> probe.at(LifecycleProbe.Point.AcquireFailed(scope)) *> abandoned *>
+                  ZIO.refailCause(reported(own)),
+                Arrival.Abandoned
+              )
+            case _ => (abandoned *> ZIO.refailCause(outer), Arrival.Abandoned)
           }.flatten
         }
         _ <- owned.set(Some(real)) *> candidate.set(Some(scope))

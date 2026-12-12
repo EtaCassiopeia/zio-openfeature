@@ -13,8 +13,8 @@ The mapping (formal/acquire/trace-map.md):
   AcquireAccepted                     -> AttemptOk
   AcquireRejected after the attempt's
     AcquireVerifyFailed               -> VerifyFails; the run is not covered when another attempt follows it
-  AcquireRejected otherwise           -> LateArrive: verify was interrupted when the attempt was abandoned, and its
-                                         fiber released the provider. The attempt's AcquireAbandoned may come before it
+  AcquireRejected otherwise           -> LateArrive: verify was interrupted when the attempt was abandoned, and the
+                                         attempt's caller released the provider. The attempt's AcquireAbandoned may come before it
                                          or after it; after, its Timeout (or FixRelease1) is taken first. The run is
                                          not covered when there is none (a verify that interrupted itself)
   AcquireAbandoned, not interrupted   -> Timeout

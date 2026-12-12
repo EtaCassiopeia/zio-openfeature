@@ -125,8 +125,8 @@ The model has one release, and verify is part of the step that accepts an attemp
 at `pc = "attempt"` cover an attempt abandoned in `acquire` or in verify alike: in the code, too, the attempt's own
 fiber releases the provider once the constructor or verify returns ("a timeout during a blocking verify keeps the
 provider and its resource until verify returns"). An attempt after a rejected one is not modelled: the rejected provider
-is shut down and its scope closed by its attempt's fiber, the state `LateArrive` leaves, before the retry starts unless
-the attempt's timeout lands during that release. The next attempt starts as soon as one times out, where the code first
+is shut down and its scope closed by its attempt's caller, the state `LateArrive` leaves, before the retry starts,
+whatever timeout or release lands during that release. The next attempt starts as soon as one times out, where the code first
 waits for the retry's delay: the model has more behaviours there than the code, never fewer.
 `AcquireOwnershipSpec` alone covers how long the interrupt waits for a blocking call to return (`abandonable`'s bound),
 the retry's timing, a `compose` that throws, and the real `Scope` semantics: the trace check sees a scope's close only

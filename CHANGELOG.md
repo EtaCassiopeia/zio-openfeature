@@ -32,6 +32,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A timeout or layer release that lands while `fromAcquireAsync` releases a rejected or failed candidate waits for
+  that release** (#1129). The attempt's own fiber shut a candidate `verify` rejected down and closed its scope, or
+  closed a failed `acquire`'s scope, inside the timed call, so a timeout firing during a slow `shutdown()` or close
+  started the next attempt, ran `onConstructionError` with the timeout instead of `verify`'s error, or let the
+  layer's release return, while that release still ran. The attempt's caller now does the release, before the next
+  attempt, the outcome or the layer's release, and the attempt fails with `verify`'s or `acquire`'s own error
+  (`docs/providers.md`).
 - **A `fromAcquireAsync` layer whose build is interrupted, or fails, before the switch is bound shuts the first
   fallback down** (#1127). Nothing owned the first fallback between `fallback` returning it and the switch being bound
   in the API, so an interrupt there, or a build refused while the API's owner tore it down, left its `shutdown()` uncalled.

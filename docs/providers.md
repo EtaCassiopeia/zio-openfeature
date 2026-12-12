@@ -251,7 +251,9 @@ that only answers afterwards.
 A timeout or layer release does not wait for a blocking `acquire` or `verify`. That attempt keeps its provider and
 `Scope` until the call returns, then shuts the provider down and closes the `Scope`, possibly after the next attempt
 has started or `onConstructionError` has run. An attempt suspended in an asynchronous call is interrupted instead, and
-its provider is shut down before either happens.
+its provider is shut down before either happens. A candidate `verify` rejects, or an `acquire` that fails, is released
+before the next attempt starts, `onConstructionError` runs or a layer release returns, whatever timeout lands while
+its `shutdown()` or its `Scope`'s close runs.
 
 The snippet's `compose` is passed with `AcquireConfig.withCompose`: it asks the real provider first and falls back only
 when it lacks the flag, where the default falls back on any error.

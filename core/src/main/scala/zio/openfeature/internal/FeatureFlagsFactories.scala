@@ -699,23 +699,35 @@ private[openfeature] object FeatureFlagsFactories {
     }
 
   /** A provider that does not make it into service is dead: shut it down (a composed stack reaches the real provider
-    * and the fresh fallback) and release the candidate now rather than at layer close. With nothing owned there is
-    * nothing to discard: construction never got that far, or the provider is serving and its candidate has to outlive
-    * it.
+    * and the fresh fallback), then release the fresh fallback's scope and the candidate now rather than at layer close.
+    * With nothing owned there is nothing to discard: construction never got that far, or the provider is serving and
+    * its scopes have to outlive it.
     */
   private def discardOwned(
     owned: Ref[Option[OFFeatureProvider]],
+    freshScope: Ref[Option[Scope.Closeable]],
     candidate: Ref[Option[Scope.Closeable]],
     probe: LifecycleProbe
   )(cause: Cause[Any]): UIO[Unit] =
     owned
       .getAndSet(None)
       .flatMap(ZIO.foreachDiscard(_) { provider =>
-        (shutDownOwned(provider) *>
-          candidate.getAndSet(None).flatMap(ZIO.foreachDiscard(_)(_.close(Exit.failCause(cause)))))
+        (shutDownOwned(provider) *> closeScopes(freshScope, candidate, Exit.failCause(cause)))
           .ensuring(probe.at(LifecycleProbe.Point.AcquireDiscarded))
       })
       .uninterruptible
+
+  // The fresh fallback's scope, then the candidate's: the reverse of the order they were made in. Each closes once,
+  // and the candidate closes even when a finalizer of the fresh fallback's scope dies.
+  private def closeScopes(
+    freshScope: Ref[Option[Scope.Closeable]],
+    candidate: Ref[Option[Scope.Closeable]],
+    exit: Exit[Any, Any]
+  ): UIO[Unit] =
+    freshScope
+      .getAndSet(None)
+      .flatMap(ZIO.foreachDiscard(_)(_.close(exit)))
+      .ensuring(candidate.getAndSet(None).flatMap(ZIO.foreachDiscard(_)(_.close(exit))))
 
   /** Background construction + swap. The fiber is `forkScoped`, so an in-flight attempt is interrupted on release. A
     * terminal construction/verification/swap failure is caught, reported, and left on the fallback — nothing escapes to
@@ -729,6 +741,7 @@ private[openfeature] object FeatureFlagsFactories {
     switch: ManagedProvider,
     state: SubscriptionRef[AcquireState],
     owned: Ref[Option[OFFeatureProvider]],
+    freshScope: Ref[Option[Scope.Closeable]],
     initTimeout: Duration,
     onSwapped: UIO[Unit],
     probe: LifecycleProbe
@@ -736,15 +749,23 @@ private[openfeature] object FeatureFlagsFactories {
     for {
       real <- attempt
       // The fresh fallback is owned from the moment it exists: the stack holds it, or a compose that threw leaves
-      // it to be shut down here. `compose` is synchronous, so a release waits for it.
+      // it to be shut down here. `compose` is synchronous, so a release waits for it. Its resources live in a scope of
+      // its own, not the layer's, which would close them before the stack holding it is shut down; that scope closes
+      // after the fallback's shutdown, here, in discardOwned, or with the candidate at layer release.
       composed <- ZIO.uninterruptibleMask { restore =>
-        restore(fallback).flatMap { freshFallback =>
-          ZIO
-            .succeed(compose(real, freshFallback))
-            .tapErrorCause(_ => shutDownOwned(freshFallback))
-            .tap(stack => owned.set(Some(stack)))
-            .tap(stack => probe.at(LifecycleProbe.Point.AcquireComposed(stack)))
-        }
+        Scope.make
+          .tap(scope => freshScope.set(Some(scope)))
+          .flatMap(scope => restore(scope.extend[Any](fallback)))
+          .flatMap { freshFallback =>
+            ZIO
+              .succeed(compose(real, freshFallback))
+              .tapErrorCause(cause =>
+                shutDownOwned(freshFallback) *>
+                  freshScope.getAndSet(None).flatMap(ZIO.foreachDiscard(_)(_.close(Exit.failCause(cause))))
+              )
+              .tap(stack => owned.set(Some(stack)))
+              .tap(stack => probe.at(LifecycleProbe.Point.AcquireComposed(stack)))
+          }
       }
       // Initialize the composed stack ourselves, where the SDK's `setProvider` used to, bounded the same way. The
       // fallback keeps serving throughout; a shutdown of the stack is best-effort against an init still running.
@@ -829,16 +850,16 @@ private[openfeature] object FeatureFlagsFactories {
     // carry an intersection.
     ZLayer.scopedEnvironment {
       for {
-        // What the library must shut down and is not serving, and the scope of the provider `acquire` returned. One
-        // finalizer releases both, registered before `build` so it runs after the fiber's interrupt and the API's
-        // shutdown: a serving provider stops before its resources go away, and the fiber cannot swap in a provider whose
-        // resources are gone.
-        owned     <- Ref.make(Option.empty[OFFeatureProvider])
-        candidate <- Ref.make(Option.empty[Scope.Closeable])
-        _         <- ZIO.addFinalizerExit { exit =>
+        // What the library must shut down and is not serving, and the scopes of the fresh fallback and of the provider
+        // `acquire` returned. One finalizer releases them, registered before `build` so it runs after the fiber's
+        // interrupt and the API's shutdown: a serving provider stops before its resources go away, and the fiber cannot
+        // swap in a provider whose resources are gone.
+        owned      <- Ref.make(Option.empty[OFFeatureProvider])
+        freshScope <- Ref.make(Option.empty[Scope.Closeable])
+        candidate  <- Ref.make(Option.empty[Scope.Closeable])
+        _          <- ZIO.addFinalizerExit { exit =>
           owned.getAndSet(None).flatMap { held =>
-            (ZIO.foreachDiscard(held)(shutDownOwned) *>
-              candidate.getAndSet(None).flatMap(ZIO.foreachDiscard(_)(_.close(exit))))
+            (ZIO.foreachDiscard(held)(shutDownOwned) *> closeScopes(freshScope, candidate, exit))
               .ensuring(probe.at(LifecycleProbe.Point.AcquireReleaseOwned(held)))
           }
         }
@@ -875,11 +896,13 @@ private[openfeature] object FeatureFlagsFactories {
           switch,
           state,
           owned,
+          freshScope,
           initTimeout,
           onSwapped,
           probe
-        ).catchAllCause(recordConstructionOutcome(_, discardOwned(owned, candidate, probe), state, onConstructionError))
-          .forkScoped
+        ).catchAllCause(
+          recordConstructionOutcome(_, discardOwned(owned, freshScope, candidate, probe), state, onConstructionError)
+        ).forkScoped
       } yield ZEnvironment[FeatureFlags](ff).add[FeatureFlagsAdmin](ff).add[AcquireStatus](AcquireStatus.fromRef(state))
     }
   }

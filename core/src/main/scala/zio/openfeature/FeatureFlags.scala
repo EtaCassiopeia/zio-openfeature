@@ -1091,7 +1091,9 @@ object FeatureFlags extends FeatureFlagsTransactionAccessors {
     *     an HTTP client. Every attempt has its own child `Scope`, which closes after the provider has shut down: right
     *     away for a candidate that does not make it into service, at layer release for the one that does. A swapped-in
     *     provider on an instance that does not own the API stays bound to that API, so the API's owner shuts it down,
-    *     and its `Scope` still closes at layer release.
+    *     and its `Scope` still closes at layer release. The fresh fallback a composed stack holds gets a `Scope` of its
+    *     own the same way, which closes after the stack holding it is shut down: right away for a stack that does not
+    *     make it into service, at layer release for the one that does. The first fallback's `Scope` is the layer's.
     *   - **An abandoned attempt.** A timeout or a layer release does not wait for a blocking constructor or `verify`.
     *     The attempt keeps its provider and its `Scope`, and when the call returns the provider is shut down and the
     *     `Scope` closes, possibly after the next attempt has started or `onConstructionError` has run; one that never
@@ -1108,7 +1110,9 @@ object FeatureFlags extends FeatureFlagsTransactionAccessors {
     *   provider it returns; its `Scope` is for that provider's other resources, and closes after the provider's
     *   `shutdown()`
     * @param fallback
-    *   a scoped effect producing a FRESH fallback instance each time it is run
+    *   a scoped effect producing a FRESH fallback instance each time it is run. Its `Scope` is for that instance's
+    *   resources: the layer's for the first fallback, and one of the fresh fallback's own, which closes after its
+    *   `shutdown()` (at layer release on an instance that does not own the API), for the one the composed stack holds
     * @param config
     *   what every instance takes: domain, version, initial hooks, timeouts (`initTimeout` bounds the composed stack's
     *   initialization), API ownership, context source, fallback logging and `maxAbandonedCalls`. `initMode` does not

@@ -54,14 +54,15 @@ python3 validate.py tla2tools.jar CommunityModules-deps.jar /tmp/traces/acquire 
 | `NoLeak` | At the end of a release, a provider `acquire` returned has been shut down, unless it is still bound to a shared API; an abandoned attempt's, once no constructor still runs |
 | `NoStackLeak` | The same for the stack, and so for the fresh fallback in it |
 | `ShutDownOnce` | No provider is shut down twice, per attempt |
-| `ShutDownBeforeResources` | A provider's `shutdown()` runs before its resources close, per attempt |
-| `FinalizersRun` | `acquire`'s finalizers run for every attempt whose constructor has returned |
+| `ShutDownBeforeResources` | A provider's `shutdown()` runs before its resources close, per attempt, and the stack's before the fresh fallback's (`fbUsedClosed`) |
+| `FinalizersRun` | `acquire`'s finalizers run for every attempt whose constructor has returned, and the fresh fallback's scope closes once a stack holds it |
 | `NoCloseUnderConstructor` | No attempt's scope is closed while its constructor may still be using it: the rule `acquireAttempt`'s doc states |
 | `AbandonedNeverOwned` | A provider an abandoned attempt returns is never owned or handed on, and so never served |
 
 `mutants.py` checks that the code at 2.0.0 breaks the first four, with 2 shutdowns from the library alone and 3 with a
 user finalizer, and puts each bug the design excludes into the model, including a late arrival taken for the attempt in
-progress, a late arrival not shut down, and a timeout or a release that closes an abandoned attempt's scope. Each is
+progress, a late arrival not shut down, a timeout or a release that closes an abandoned attempt's scope, and the fresh
+fallback's scope closing with the layer's, first at release (#1124). Each is
 checked against the one invariant named for it, so none passes vacuously.
 
 ## What ties this to the code

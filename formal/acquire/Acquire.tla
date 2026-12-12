@@ -35,12 +35,15 @@ VARIABLES
     stackShut,  \* the stack's shutdown() ran, which also stops the fresh fallback
     att,        \* Fix only: the attempt in progress
     realFrom,   \* the attempt that returned `real`
-    ab          \* Fix only: each attempt not in progress, abandoned ("running": its constructor runs on) or "over"
+    ab,         \* Fix only: each attempt not in progress, abandoned ("running": its constructor runs on) or "over"
+    fbClosed,   \* the fresh fallback's scope has been closed: its resources are gone
+    fbUsedClosed \* the stack, and so the fresh fallback, was shut down after that scope closed
 
 (* The attempts' records, which the lifecycle of the one in progress leaves alone. *)
 attempts == <<att, realFrom, ab>>
 
-vars == <<pc, rel, real, serving, owned, shutdowns, closed, usedClosed, composed, stackShut, att, realFrom, ab>>
+vars == <<pc, rel, real, serving, owned, shutdowns, closed, usedClosed, composed, stackShut, att, realFrom, ab, fbClosed,
+          fbUsedClosed>>
 
 Attempts == 1..MaxAttempts
 
@@ -62,6 +65,8 @@ Init ==
     /\ att = 1
     /\ realFrom = 1
     /\ ab = [a \in Attempts |-> NoAttempt]
+    /\ fbClosed = FALSE
+    /\ fbUsedClosed = FALSE
 
 (* The library calling the real provider's shutdown(), `n` times. *)
 LibShut(n) ==
@@ -243,9 +248,16 @@ FixRelease3 ==
 
 Release == CurrentRelease1 \/ CurrentRelease2 \/ CurrentRelease3 \/ FixRelease1 \/ FixRelease2 \/ FixRelease3
 
+(* The fresh fallback's scope, taken with every step: it closes in the step that closes the candidate, once a stack
+   holds the fallback, which is after that stack's shutdown on every path (FeatureFlagsFactories.closeScopes). A stack
+   shut down once that scope has closed reached resources that are gone. *)
+FreshScope ==
+    /\ fbClosed' = (fbClosed \/ (composed' /\ closed'))
+    /\ fbUsedClosed' = (fbUsedClosed \/ (fbClosed /\ ~stackShut /\ stackShut'))
+
 Done == rel = 3 /\ pc \in Stopped /\ UNCHANGED vars
 
-Next == Fiber \/ Abandoned \/ Release \/ Done
+Next == (Fiber \/ Abandoned \/ Release \/ Done) /\ FreshScope
 
 Spec == Init /\ [][Next]_vars
 
@@ -272,11 +284,12 @@ NoStackLeak == (Finished /\ composed /\ ~StillBound) => stackShut
 ShutDownOnce == shutdowns <= 1 /\ \A a \in Attempts : ab[a].shuts <= 1
 
 (* A provider is shut down before the resources it uses go away. *)
-ShutDownBeforeResources == ~usedClosed /\ \A a \in Attempts : ~ab[a].shutAfterClose
+ShutDownBeforeResources == ~usedClosed /\ ~fbUsedClosed /\ \A a \in Attempts : ~ab[a].shutAfterClose
 
 (* acquire's finalizers run for every attempt whose constructor has returned. *)
 FinalizersRun ==
     /\ (Finished /\ real) => closed
+    /\ (Finished /\ composed) => fbClosed
     /\ Quiescent => \A a \in Attempts : ab[a].st = "over" => ab[a].scopeClosed
 
 (* No scope is closed while its constructor may still be using it. *)

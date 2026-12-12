@@ -22,6 +22,7 @@ the exact rules.
 | `FixRelease1` (`InterruptBetween`, `InterruptInInit`) | the release interrupts the `forkScoped` fiber; a finalizer registered just before `forkScoped` runs once it has ended. An attempt still waiting for its constructor is abandoned by it | `AcquireReleaseInterrupted`, or `AcquireAbandoned(attempt, interrupted = true)` |
 | `FixRelease2` | `build`'s scope finalizer, `scopeFinalizer`: the API's shutdown | `ScopeClose` (the lifecycle point) |
 | `FixRelease3` | the finalizer registered before `build`: `shutDownOwned` of what is owned, then the candidate's close | `AcquireReleaseOwned(owned)` |
+| `FreshScope` (with every step) | `constructAndSwitch` makes the fresh fallback in a scope of its own (`freshScope`); `closeScopes` closes it, then the candidate, after the stack's shutdown, in `discardOwned` and in the acquisition finalizer; a compose that throws closes it in `constructAndSwitch` after the fallback's shutdown | none: its close is taken with the step that closes the candidate |
 | (the outcome) | the test's counts once the layer was released | `End`, written by `AcquireRecording` |
 
 `CurrentRelease1` to `CurrentRelease3`, and the other `Fix = FALSE` branches, are the code at 2.0.0: no code takes them.

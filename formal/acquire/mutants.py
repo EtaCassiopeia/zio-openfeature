@@ -56,6 +56,8 @@ cases = {
     /\ UNCHANGED <<rel, serving, shutdowns, closed, usedClosed, composed, stackShut, att, ab>>
 
 Abandoned == \E a \in Attempts : LateArrive(a) \/ LateFail(a) \/ LateAccepted(a)''')]),
+    'the fresh fallback\'s scope closes with the layer\'s': ('ShutDownBeforeResources', True, False, True, [
+        (r"/\ fbClosed' = (fbClosed \/ (composed' /\ closed'))", r"/\ fbClosed' = (fbClosed \/ (composed' /\ (closed' \/ rel' > 0)))")]),
     'a late arrival is not shut down': ('NoLeak', True, False, True, [
         ('provider |-> TRUE, shuts |-> 1,', 'provider |-> TRUE, shuts |-> 0,')]),
     'the timeout closes the scope it abandons': ('NoCloseUnderConstructor', True, False, True, [

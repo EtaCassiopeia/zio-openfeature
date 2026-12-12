@@ -32,6 +32,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A `fromAcquireAsync` layer release no longer closes the fresh fallback's `Scope` before the fallback is shut down**
+  (#1124). The fresh fallback the composed stack holds was made in the layer's `Scope` after everything else, so its
+  resources closed first at release, while the stack still served from them and before its `shutdown()`. It now gets
+  a `Scope` of its own, as `acquire`'s provider does, closed after the stack holding it is shut down: right away for a
+  stack that does not make it into service, at layer release for the one that does, whether or not the instance
+  owns its API (`docs/providers.md`).
 - **A build on a provider whose evicted registration is still attached is refused instead of starting a second
   `initialize()`** (#1123). The refusal of a build on a provider still initializing that no slot holds exempted a
   provider the SDK still held attached, as if a slot the library cannot see held it. The SDK's queued `shutDownOld`

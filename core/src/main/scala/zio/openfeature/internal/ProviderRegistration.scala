@@ -5,7 +5,6 @@ import java.util.concurrent.{CompletableFuture, TimeoutException}
 import dev.openfeature.sdk.{
   ErrorCode,
   EvaluationContext => OFEvaluationContext,
-  EventProviderAccess,
   FeatureProvider => OFFeatureProvider,
   NoOpProvider,
   OpenFeatureAPI,
@@ -530,13 +529,13 @@ private[openfeature] object ProviderRegistration {
     else None
   }
 
-  // The SDK reuses a registration only from a slot that holds the provider; for an unheld one it starts a new call. The
-  // slots the library can see are checked first; a wrapper still attached is held by a slot it cannot see, which shares
-  // the call, or by a dead registration, which the reclaim then refuses.
+  // The SDK reuses a registration only from a slot that holds the provider; for any binding no slot holds it starts a
+  // new call. A wrapper still attached is no evidence of a holder: the SDK's shutDownOld may detach it between this
+  // check and the SDK's own, which then attaches it and starts a second call alongside the running one.
   private def refuseUnheld(api: OpenFeatureAPI, wrapper: ManagedProvider): Unit =
     if (
       wrapper.initUnfinished && !ProviderStateAccess.boundIn(api, null, wrapper) &&
-      !ApiInstances.boundInAnySlot(api, wrapper) && !EventProviderAccess.attached(wrapper)
+      !ApiInstances.boundInAnySlot(api, wrapper)
     ) throw new StillInitializing(wrapper)
 
   // The SDK runs one task per binding, each with its own slot's previous provider. A task that makes the call and sees

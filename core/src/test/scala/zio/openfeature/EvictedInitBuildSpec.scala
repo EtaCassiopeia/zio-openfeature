@@ -132,7 +132,85 @@ object EvictedInitBuildSpec extends ZIOSpecDefault {
       )
     } yield (timed, q, wrapper)
 
+  /** `p` is built on "d1" as a registry builds, and its call is still running when `r` is bound in that slot, its own
+    * call still running: the slot holds `r`, and the SDK's `shutDownOld` of `p`, which detaches `p`, waits behind `r`'s
+    * call. So `p`'s wrapper is attached and no slot holds it, and nothing recorded its shutdown as queued: `r` is bound
+    * past the library, as no swap or retry of the library's would leave it.
+    */
+  private def evictBehindStalled(api: OpenFeatureAPI, p: Gated, r: Gated) =
+    for {
+      _ <- async(api, p, "d1", new ScriptedInitDeadline)
+      _ <- eventually("p's call started")(p.running.get() == 1)
+      _ <- ZIO.attemptBlocking(api.setProvider("d1", r))
+      _ <- eventually("r's call started")(r.running.get() == 1)
+    } yield ManagedProvider.existing(p)
+
+  // Holds the SDK's ProviderRepository.registerStateManagerLock on its own thread, under which the SDK attaches a
+  // binding's provider and its shutDownOld detaches one, until `go`; then detaches `wrapper` as shutDownOld does.
+  private def holdRegisterLock(api: OpenFeatureAPI, wrapper: ManagedProvider, go: CountDownLatch): Task[Unit] =
+    ZIO
+      .attemptBlocking {
+        val repoField = classOf[OpenFeatureAPI].getDeclaredField("providerRepository")
+        repoField.setAccessible(true)
+        val repo      = repoField.get(api)
+        val lockField = repo.getClass.getDeclaredField("registerStateManagerLock")
+        lockField.setAccessible(true)
+        val lock    = lockField.get(repo)
+        val holding = new CountDownLatch(1)
+        val t       = new Thread(() =>
+          lock.synchronized {
+            holding.countDown()
+            go.await(60, TimeUnit.SECONDS)
+            EventProviderAccess.detach(wrapper)
+          }
+        )
+        t.setDaemon(true)
+        t.start()
+        holding.await(10, TimeUnit.SECONDS)
+      }
+      .flatMap(held => ZIO.fail(new RuntimeException("the helper never took the SDK's lock")).unless(held))
+      .unit
+
+  // A build of `p` on "d2" (`build`) while its evicted registration is attached and unheld, and the SDK's detach of it
+  // lands between the library's check and the SDK's own.
+  private def buildWhileDetached(build: (OpenFeatureAPI, Gated) => ZIO[Scope, Throwable, Any]) = {
+    val api = OpenFeatureAPI.createIsolated()
+    val p   = new Gated("p", fails = false)
+    val r   = new Gated("r", fails = false)
+    ZIO
+      .scoped {
+        for {
+          wrapper <- evictBehindStalled(api, p, r)
+          before = wrapper.map(w => (attached(w), w.initUnfinished))
+          go <- ZIO.succeed(new CountDownLatch(1))
+          _  <- ZIO.foreachDiscard(wrapper)(holdRegisterLock(api, _, go))
+          b  <- ZIO.scoped(build(api, p)).either.fork
+          _  <- ZIO.sleep(settle)
+          _  <- ZIO.succeed(go.countDown())
+          _  <- ZIO.sleep(settle)
+          during = (p.inits.get(), p.overlap.get())
+          _      <- ZIO.succeed { p.gate.countDown(); r.gate.countDown() }
+          result <- b.join
+          _      <- eventually("p shut down once r initialized")(p.shutdowns.get() >= 1)
+        } yield assertTrue(
+          before.contains((true, true)),
+          result.left.exists(stillInitializing),
+          during == ((1, 1)),
+          p.shutdowns.get() == 1
+        )
+      }
+      .ensuring(ZIO.succeed { p.gate.countDown(); r.gate.countDown() })
+  }
+
   def spec = suite("EvictedInitBuild")(
+    test(
+      "a build on a provider whose evicted registration is still attached is refused, even if the SDK detaches it before binding"
+    ) {
+      buildWhileDetached((api, p) => sync(api, p, "d2", owns = false, new ScriptedInitDeadline))
+    } @@ TestAspect.withLiveClock,
+    test("an async build, as a registry makes, on such a provider is refused too") {
+      buildWhileDetached((api, p) => async(api, p, "d2", new ScriptedInitDeadline))
+    } @@ TestAspect.withLiveClock,
     test("a build on a provider whose evicted registration is still initializing is refused and starts no call") {
       val api = OpenFeatureAPI.createIsolated()
       val p   = new Gated("p", fails = false)

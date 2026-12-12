@@ -390,9 +390,10 @@ evaluations keep going. To initialize a provider again, install a new instance.
   not returned (the one an async start was built with, one a timed-out swap or rollback installed, or one another
   instance is initializing under a different slot) is refused the same way, however many swaps have happened since,
   until that call returns, and the provider this slot holds stays in place. So is a build on one whose earlier
-  `initialize()`, from a timed-out swap or registry build, still runs while no slot holds it any more: the build fails
-  at once ("still initializing"; `ProviderInitializationFailed` from a registry's `getClient`), binds nothing and
-  shuts nothing down, and the next attempt after that call returns builds it. A call counts from the moment the
+  `initialize()`, from a timed-out swap or registry build, still runs while no slot holds it any more, even when the
+  SDK still holds it attached to that dead registration: the build fails at once ("still initializing";
+  `ProviderInitializationFailed` from a registry's `getClient`), binds nothing and shuts nothing down, and the next
+  attempt after that call returns builds it. A call counts from the moment the
   binding hands it to the Java SDK, which runs it on its own executor, not from when it starts: one the SDK has queued
   but not yet started is still initializing.
   A build into a slot that already holds the provider shares the running call instead. Two bindings share a running

@@ -32,6 +32,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A build on a provider whose evicted registration is still attached is refused instead of starting a second
+  `initialize()`** (#1123). The refusal of a build on a provider still initializing that no slot holds exempted a
+  provider the SDK still held attached, as if a slot the library cannot see held it. The SDK's queued `shutDownOld`
+  can detach it between that check and the SDK's own, which then attached it and ran a second `initialize()`
+  alongside the first, shutting it down twice later. The registry's corpus replay failed intermittently on this. The
+  build is now refused whatever the attachment says (`docs/providers.md`).
 - **A domain's failed retry with another provider no longer shuts down the provider another domain still holds**
   (#1111). Domains without a provider of their own share the default one, and a failed build leaves it in each slot
   for that domain's retry. When one domain then retried with another provider that failed too, the release of the

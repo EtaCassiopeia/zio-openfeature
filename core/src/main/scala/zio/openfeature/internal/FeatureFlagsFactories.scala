@@ -872,29 +872,43 @@ private[openfeature] object FeatureFlagsFactories {
               .ensuring(probe.at(LifecycleProbe.Point.AcquireReleaseOwned(held)))
           }
         }
+        state <- SubscriptionRef.make[AcquireState](AcquireState.Constructing)
+        apiOverride = apiOverrideOf(config, None)
         // Build immediately on a fresh fallback. An in-memory fallback whose init fails is a programming bug, not a
         // recoverable condition, so a failed build is a defect (`orDie`) — this is what makes the layer a `URLayer`.
-        firstFallback <- fallback
-        // The one provider the SDK ever sees on this path: it delegates to the fallback until the real provider
-        // is initialized, then is flipped to the composed stack. No SDK swap, so no NotReady window.
-        switch = ManagedProvider.switchable(firstFallback, probe)
-        state <- SubscriptionRef.make[AcquireState](AcquireState.Constructing)
-        ff    <- build(
-          switch,
-          domain = config.domain,
-          version = config.version,
-          initialHooks = config.initialHooks,
-          statusRef = None,
-          addShutdownFinalizer = ownsApiOf(config),
-          apiOverride = apiOverrideOf(config, None),
-          evaluationTimeout = evaluationTimeoutOf(config),
-          initTimeout = initTimeout,
-          contextSource = config.contextSource,
-          fallbackLogging = config.fallbackLogging,
-          maxAbandonedCalls = maxAbandonedCalls,
-          probe = probe
-        ).orDie
-        attempt = acquireAttempt(acquire, verify, constructionTimeout, owned, candidate, probe)
+        // The library owns the first fallback from the moment `fallback` returns it, and the SDK takes it over once the
+        // switch is bound: a build that fails or is interrupted before that shuts it down.
+        built <- ZIO.uninterruptibleMask { restore =>
+          restore(fallback).flatMap { firstFallback =>
+            // The one provider the SDK ever sees on this path: it delegates to the fallback until the real provider
+            // is initialized, then is flipped to the composed stack. No SDK swap, so no NotReady window.
+            val switch = ManagedProvider.switchable(firstFallback, probe)
+            restore(
+              build(
+                switch,
+                domain = config.domain,
+                version = config.version,
+                initialHooks = config.initialHooks,
+                statusRef = None,
+                addShutdownFinalizer = ownsApiOf(config),
+                apiOverride = apiOverride,
+                evaluationTimeout = evaluationTimeoutOf(config),
+                initTimeout = initTimeout,
+                contextSource = config.contextSource,
+                fallbackLogging = config.fallbackLogging,
+                maxAbandonedCalls = maxAbandonedCalls,
+                probe = probe
+              )
+            ).onExit {
+              case Exit.Success(_) => ZIO.unit
+              case Exit.Failure(_) =>
+                val api = apiOverride.getOrElse(OpenFeatureAPI.getInstance())
+                ZIO.unless(Bound.heldByApi(api, config.domain, switch))(shutDownOwned(switch)).unit
+            }.map(ff => (switch, ff))
+          }
+        }.orDie
+        (switch, ff) = built
+        attempt      = acquireAttempt(acquire, verify, constructionTimeout, owned, candidate, probe)
         // Runs once the release has interrupted the fiber below, and the fiber has ended.
         _ <- ZIO.addFinalizer(probe.at(LifecycleProbe.Point.AcquireReleaseInterrupted))
         _ <- constructAndSwitch(

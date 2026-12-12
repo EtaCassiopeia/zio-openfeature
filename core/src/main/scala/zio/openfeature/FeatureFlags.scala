@@ -1095,7 +1095,8 @@ object FeatureFlags extends FeatureFlagsTransactionAccessors {
     *     provider on an instance that does not own the API stays bound to that API, so the API's owner shuts it down,
     *     and its `Scope` still closes at layer release. The fresh fallback a composed stack holds gets a `Scope` of its
     *     own the same way, which closes after the stack holding it is shut down: right away for a stack that does not
-    *     make it into service, at layer release for the one that does. The first fallback's `Scope` is the layer's.
+    *     make it into service, at layer release for the one that does. The first fallback's `Scope` is the layer's, and
+    *     a layer build that fails or is interrupted before the switch reaches the API shuts the first fallback down.
     *   - **An abandoned attempt.** A timeout or a layer release does not wait for a blocking constructor or `verify`.
     *     The attempt keeps its provider and its `Scope`, and when the call returns the provider is shut down and the
     *     `Scope` closes, possibly after the next attempt has started or `onConstructionError` has run; one that never

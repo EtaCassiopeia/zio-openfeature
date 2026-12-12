@@ -32,6 +32,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A `fromAcquireAsync` layer whose build is interrupted, or fails, before the switch is bound shuts the first
+  fallback down** (#1127). Nothing owned the first fallback between `fallback` returning it and the switch being bound
+  in the API, so an interrupt there, or a build refused while the API's owner tore it down, left its `shutdown()` uncalled.
+  Once the switch is bound nothing changes: the API's shutdown, or its owner, still stops it.
 - **A shutdown or retirement during `fromAcquireAsync` construction is no longer reported as a `setProvider`
   replacement** (#1126). When the instance was shut down, or retired by its API's owner, before the switch, the
   state became `Failed` and `onConstructionError` ran with "provider replaced by setProvider", a call nobody made.

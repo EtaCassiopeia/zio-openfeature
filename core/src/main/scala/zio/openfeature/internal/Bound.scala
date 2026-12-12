@@ -87,7 +87,7 @@ private[openfeature] object Bound {
   def alreadyBound(slot: OFFeatureProvider, incoming: Bound): Boolean =
     (slot eq incoming.sdk) || (slot != null && !incoming.sdk.isDomainScoped && incoming.sdk.equals(slot))
 
-  private def heldByApi(api: OpenFeatureAPI, domain: Option[String], provider: OFFeatureProvider): Boolean =
+  private[internal] def heldByApi(api: OpenFeatureAPI, domain: Option[String], provider: OFFeatureProvider): Boolean =
     domain.exists(d => ProviderStateAccess.boundIn(api, d, provider)) ||
       ProviderStateAccess.boundIn(api, null, provider) || ApiInstances.boundInAnySlot(api, provider)
 }

@@ -32,6 +32,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A `fromAcquireAsync` layer release no longer closes `acquire`'s `Scope` while the provider's `shutdown()` still
+  runs past the OpenFeature SDK's 3 s wait** (#1130). On an owning instance the SDK's `api.shutdown()` stops waiting
+  for a provider's `shutdown()` after 3 s, and the release then closed the provider's resources under it; the same
+  held for the first fallback on a release before the swap. The release now waits for a `shutdown()` still running,
+  up to 15 s. A `multiProvider` chain whose caller is interrupted, as the SDK's wait does, also still waits for its
+  members' `shutdown()`, so that wait covers the composed stack (`docs/providers.md`).
 - **A timeout or layer release that lands while `fromAcquireAsync` releases a rejected or failed candidate waits for
   that release** (#1129). The attempt's own fiber shut a candidate `verify` rejected down and closed its scope, or
   closed a failed `acquire`'s scope, inside the timed call, so a timeout firing during a slow `shutdown()` or close

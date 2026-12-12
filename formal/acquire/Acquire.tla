@@ -37,13 +37,15 @@ VARIABLES
     realFrom,   \* the attempt that returned `real`
     ab,         \* Fix only: each attempt not in progress, abandoned ("running": its constructor runs on) or "over"
     fbClosed,   \* the fresh fallback's scope has been closed: its resources are gone
-    fbUsedClosed \* the stack, and so the fresh fallback, was shut down after that scope closed
+    fbUsedClosed, \* the stack, and so the fresh fallback, was shut down after that scope closed
+    stackRunning  \* the SDK's call into the stack's shutdown() has started and not returned: api.shutdown() stops waiting
+                  \* for it after 3 s, and the library waits for it before it closes the resources
 
 (* The attempts' records, which the lifecycle of the one in progress leaves alone. *)
 attempts == <<att, realFrom, ab>>
 
 vars == <<pc, rel, real, serving, owned, shutdowns, closed, usedClosed, composed, stackShut, att, realFrom, ab, fbClosed,
-          fbUsedClosed>>
+          fbUsedClosed, stackRunning>>
 
 Attempts == 1..MaxAttempts
 
@@ -67,6 +69,7 @@ Init ==
     /\ ab = [a \in Attempts |-> NoAttempt]
     /\ fbClosed = FALSE
     /\ fbUsedClosed = FALSE
+    /\ stackRunning = FALSE
 
 (* The library calling the real provider's shutdown(), `n` times. *)
 LibShut(n) ==
@@ -83,6 +86,7 @@ CloseCandidate ==
 
 AttemptOk ==
     /\ pc = "attempt"
+    /\ UNCHANGED stackRunning
     /\ pc' = "accepted"
     /\ real' = TRUE
     /\ owned' = IF Fix THEN "real" ELSE "none"
@@ -92,6 +96,7 @@ AttemptOk ==
 (* verify rejects the candidate. At 2.0.0 only acquire's finalizer can reach it. *)
 VerifyFails ==
     /\ pc = "attempt"
+    /\ UNCHANGED stackRunning
     /\ pc' = "failed"
     /\ real' = TRUE
     /\ owned' = "none"
@@ -103,6 +108,7 @@ VerifyFails ==
 
 Compose ==
     /\ pc = "accepted"
+    /\ UNCHANGED stackRunning
     /\ pc' = "composed"
     /\ owned' = IF Fix THEN "stack" ELSE "none"
     /\ composed' = TRUE
@@ -111,6 +117,7 @@ Compose ==
 
 InitOk ==
     /\ pc = "composed"
+    /\ UNCHANGED stackRunning
     /\ pc' = "initialized"
     /\ UNCHANGED <<rel, real, serving, owned, shutdowns, closed, usedClosed, composed, stackShut>>
     /\ UNCHANGED attempts
@@ -119,6 +126,7 @@ InitOk ==
    it down again, unless the chain absorbs the second call. *)
 InitFails ==
     /\ pc = "composed"
+    /\ UNCHANGED stackRunning
     /\ pc' = "failed"
     /\ owned' = "none"
     /\ closed' = TRUE
@@ -130,6 +138,7 @@ InitFails ==
 
 SwitchOk ==
     /\ pc = "initialized"
+    /\ UNCHANGED stackRunning
     /\ pc' = "live"
     /\ serving' = TRUE
     /\ owned' = "none"
@@ -139,6 +148,7 @@ SwitchOk ==
 (* A setProvider won, or the instance shut down: the switch refuses and the caller discards. *)
 SwitchRefused ==
     /\ pc = "initialized"
+    /\ UNCHANGED stackRunning
     /\ pc' = "failed"
     /\ owned' = "none"
     /\ closed' = TRUE
@@ -152,6 +162,7 @@ SwitchRefused ==
    one starts while the constructor runs on, or construction fails. *)
 Timeout ==
     /\ Fix /\ pc = "attempt"
+    /\ UNCHANGED stackRunning
     /\ ab' = [ab EXCEPT ![att].st = "running"]  \* its scope stays open for its constructor
     /\ IF att < MaxAttempts THEN att' = att + 1 /\ pc' = pc ELSE pc' = "failed" /\ att' = att
     /\ UNCHANGED <<rel, real, serving, owned, shutdowns, closed, usedClosed, composed, stackShut, realFrom>>
@@ -159,6 +170,7 @@ Timeout ==
 (* The design: the constructor fails or is interrupted, and its attempt closes its scope. *)
 AcquireFails ==
     /\ Fix /\ pc = "attempt"
+    /\ UNCHANGED stackRunning
     /\ ab' = [ab EXCEPT ![att] = [NoAttempt EXCEPT !.st = "over", !.scopeClosed = TRUE]]
     /\ IF att < MaxAttempts THEN att' = att + 1 /\ pc' = pc ELSE pc' = "failed" /\ att' = att
     /\ UNCHANGED <<rel, real, serving, owned, shutdowns, closed, usedClosed, composed, stackShut, realFrom>>
@@ -171,6 +183,7 @@ Fiber ==
    attempt's scope; the provider is never verified, owned or served. *)
 LateArrive(a) ==
     /\ ab[a].st = "running"
+    /\ UNCHANGED stackRunning
     /\ ab' = [ab EXCEPT ![a] = [st |-> "over", provider |-> TRUE, shuts |-> 1,
                                  scopeClosed |-> TRUE, shutAfterClose |-> FALSE]]
     /\ UNCHANGED <<pc, rel, real, serving, owned, shutdowns, closed, usedClosed, composed, stackShut, att, realFrom>>
@@ -178,6 +191,7 @@ LateArrive(a) ==
 (* The design: the constructor of an abandoned attempt fails, or is interrupted once it suspends. *)
 LateFail(a) ==
     /\ ab[a].st = "running"
+    /\ UNCHANGED stackRunning
     /\ ab' = [ab EXCEPT ![a] = [NoAttempt EXCEPT !.st = "over", !.scopeClosed = TRUE]]
     /\ UNCHANGED <<pc, rel, real, serving, owned, shutdowns, closed, usedClosed, composed, stackShut, att, realFrom>>
 
@@ -187,6 +201,7 @@ Abandoned == \E a \in Attempts : LateArrive(a) \/ LateFail(a)
    owned reference covers it, and an attempt still waiting for its constructor is abandoned. *)
 InterruptBetween ==
     /\ pc \notin Stopped
+    /\ UNCHANGED stackRunning
     /\ pc' = "interrupted"
     /\ ab' = IF Fix /\ pc = "attempt" THEN [ab EXCEPT ![att].st = "running"] ELSE ab
     /\ UNCHANGED <<real, serving, owned, shutdowns, closed, usedClosed, composed, stackShut, att, realFrom>>
@@ -194,6 +209,7 @@ InterruptBetween ==
 (* The interrupt, taken inside initialize. At 2.0.0 the step's onError runs discard. *)
 InterruptInInit ==
     /\ pc = "composed"
+    /\ UNCHANGED stackRunning
     /\ pc' = "interrupted"
     /\ IF Fix
        THEN UNCHANGED <<real, serving, owned, shutdowns, closed, usedClosed, composed, stackShut, ab>>
@@ -209,20 +225,22 @@ InterruptInInit ==
 (* 2.0.0: candidate.close, then the fiber's interrupt, then the API's shutdown. The fiber runs on between them. *)
 CurrentRelease1 ==
     /\ ~Fix /\ rel = 0 /\ rel' = 1
+    /\ UNCHANGED stackRunning
     /\ CloseCandidate
     /\ UNCHANGED <<pc, real, serving, owned, composed, stackShut>>
     /\ UNCHANGED attempts
 
 CurrentRelease2 ==
     /\ ~Fix /\ rel = 1 /\ rel' = 2
+    /\ UNCHANGED stackRunning
     /\ (InterruptBetween \/ InterruptInInit \/ (pc \in Stopped /\ UNCHANGED <<pc, real, serving, owned, shutdowns, closed, usedClosed, composed, stackShut>>
                                                           /\ UNCHANGED attempts))
 
 ApiShutdown(next) ==
     /\ rel' = next
     /\ IF Owning /\ serving
-       THEN LibShut(1) /\ stackShut' = TRUE
-       ELSE UNCHANGED <<shutdowns, usedClosed, stackShut>>
+       THEN LibShut(1) /\ stackShut' = TRUE /\ stackRunning' = TRUE
+       ELSE UNCHANGED <<shutdowns, usedClosed, stackShut, stackRunning>>
     /\ UNCHANGED <<pc, real, serving, owned, closed, composed>>
     /\ UNCHANGED attempts
 
@@ -234,11 +252,14 @@ FixRelease1 ==
     /\ Fix /\ rel = 0 /\ rel' = 1
     /\ (InterruptBetween \/ InterruptInInit \/ (pc \in Stopped /\ UNCHANGED <<pc, real, serving, owned, shutdowns, closed, usedClosed, composed, stackShut>>
                                                           /\ UNCHANGED attempts))
+    /\ UNCHANGED stackRunning
 
 FixRelease2 == Fix /\ rel = 1 /\ ApiShutdown(2)
 
 FixRelease3 ==
     /\ Fix /\ rel = 2 /\ rel' = 3
+    /\ UNCHANGED stackRunning
+    /\ ~stackRunning  \* the wait for a shutdown() of the switch still running
     /\ owned' = "none"
     /\ closed' = (closed \/ real)
     /\ shutdowns' = shutdowns + (IF owned /= "none" THEN 1 ELSE 0) + (IF ~closed /\ UserShuts /\ real THEN 1 ELSE 0)
@@ -248,16 +269,24 @@ FixRelease3 ==
 
 Release == CurrentRelease1 \/ CurrentRelease2 \/ CurrentRelease3 \/ FixRelease1 \/ FixRelease2 \/ FixRelease3
 
+(* The SDK's call into the stack's shutdown() returns, after api.shutdown() may have stopped waiting for it. A call that
+   returns once the resources have closed used them closed. *)
+StackReturns ==
+    /\ stackRunning
+    /\ stackRunning' = FALSE
+    /\ usedClosed' = (usedClosed \/ closed)
+    /\ UNCHANGED <<pc, rel, real, serving, owned, shutdowns, closed, composed, stackShut, att, realFrom, ab>>
+
 (* The fresh fallback's scope, taken with every step: it closes in the step that closes the candidate, once a stack
    holds the fallback, which is after that stack's shutdown on every path (FeatureFlagsFactories.closeScopes). A stack
    shut down once that scope has closed reached resources that are gone. *)
 FreshScope ==
     /\ fbClosed' = (fbClosed \/ (composed' /\ closed'))
-    /\ fbUsedClosed' = (fbUsedClosed \/ (fbClosed /\ ~stackShut /\ stackShut'))
+    /\ fbUsedClosed' = (fbUsedClosed \/ (fbClosed /\ ((~stackShut /\ stackShut') \/ (stackRunning /\ ~stackRunning'))))
 
-Done == rel = 3 /\ pc \in Stopped /\ UNCHANGED vars
+Done == rel = 3 /\ pc \in Stopped /\ ~stackRunning /\ UNCHANGED vars
 
-Next == (Fiber \/ Abandoned \/ Release \/ Done) /\ FreshScope
+Next == (Fiber \/ Abandoned \/ Release \/ StackReturns \/ Done) /\ FreshScope
 
 Spec == Init /\ [][Next]_vars
 

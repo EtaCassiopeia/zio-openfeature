@@ -582,6 +582,27 @@ object LongAwareMultiProviderSpec extends ZIOSpecDefault {
         caller.join(10000)
         assertTrue(reached, !caller.isAlive)
       },
+      test("an interrupted caller waits for a member that ignores the interrupt, then returns with its flag set") {
+        val release  = new CountDownLatch(1)
+        val aEntered = new CountDownLatch(1)
+        val a        = new SdkPackageChild(
+          "a",
+          onShutdown = () => { aEntered.countDown(); awaitIgnoringInterrupts(release) }
+        )
+        val b     = new SdkPackageChild("b")
+        val chain = sinkChain(a, b)
+        val flag  = new AtomicBoolean(false)
+        chain.initialize(ctx0)
+        val caller = new Thread(() => { chain.shutdown(); flag.set(Thread.currentThread().isInterrupted) })
+        caller.start()
+        aEntered.await(10, TimeUnit.SECONDS)
+        caller.interrupt()
+        caller.join(500)
+        val waited = caller.isAlive
+        release.countDown()
+        caller.join(10000)
+        assertTrue(waited, !caller.isAlive, flag.get())
+      },
       test("an interrupt of the caller reaches members still shutting down, and the caller returns with its flag set") {
         val aEntered   = new CountDownLatch(1)
         val aSaw       = new AtomicBoolean(false)

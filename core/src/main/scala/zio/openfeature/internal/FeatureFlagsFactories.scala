@@ -610,6 +610,20 @@ private[openfeature] object FeatureFlagsFactories {
   private val AbandonPoll = 100.millis
   private val AbandonWait = 1.second
 
+  // The SDK's `api.shutdown()` stops waiting for a provider's `shutdown()` after 3 s, and the resources of the providers
+  // the switch delegates to must outlive that call: wait for one still running, up to the library's shutdown bound.
+  private def awaitSwitchShutDown(switch: ManagedProvider): UIO[Unit] = {
+    val bound = ProviderRegistration.DefaultShutdownTimeout
+    switch.awaitShutDownReturned(bound) *>
+      ZIO
+        .when(switch.shutDownRunning)(
+          ZIO.logWarning(
+            s"fromAcquireAsync: the provider's shutdown() is still running after $bound; closing its resources without waiting for it"
+          )
+        )
+        .unit
+  }
+
   private def shutDownOwned(provider: OFFeatureProvider): UIO[Unit] =
     ProviderRegistration.boundedProviderShutdown(provider, "fromAcquireAsync (not in service)")
 
@@ -895,8 +909,8 @@ private[openfeature] object FeatureFlagsFactories {
       for {
         // What the library must shut down and is not serving, and the scopes of the fresh fallback and of the provider
         // `acquire` returned. One finalizer releases them, registered before `build` so it runs after the fiber's
-        // interrupt and the API's shutdown: a serving provider stops before its resources go away, and the fiber cannot
-        // swap in a provider whose resources are gone.
+        // interrupt, the API's shutdown and any `shutdown()` of the switch still running: a serving provider stops
+        // before its resources go away, and the fiber cannot swap in a provider whose resources are gone.
         owned      <- Ref.make(Option.empty[OFFeatureProvider])
         freshScope <- Ref.make(Option.empty[Scope.Closeable])
         candidate  <- Ref.make(Option.empty[Scope.Closeable])
@@ -917,7 +931,9 @@ private[openfeature] object FeatureFlagsFactories {
             // The one provider the SDK ever sees on this path: it delegates to the fallback until the real provider
             // is initialized, then is flipped to the composed stack. No SDK swap, so no NotReady window.
             val switch = ManagedProvider.switchable(firstFallback, probe)
-            restore(
+            // Registered before `build`, so it runs after the API's shutdown and before the fallbacks' and the
+            // candidate's scopes close.
+            ZIO.addFinalizer(awaitSwitchShutDown(switch)) *> restore(
               build(
                 switch,
                 domain = config.domain,

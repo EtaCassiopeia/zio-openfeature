@@ -57,6 +57,7 @@ TraceStep ==
     \/ Lib("SwitchRefused", SwitchRefused)
     \/ Lib("FixRelease1", FixRelease1)
     \/ Lib("FixRelease2", FixRelease2)
+    \/ Lib("StackReturns", StackReturns)
     \* What the release shut down is what the run held.
     \/ Lib("FixRelease3", FixRelease3 /\ owned = Step.owned)
     \/ Lib("End", Ended)

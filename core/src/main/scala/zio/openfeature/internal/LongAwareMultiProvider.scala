@@ -218,8 +218,9 @@ final private[openfeature] class LongAwareMultiProvider(
 
   // Every member's shutdown(), each instance on a daemon thread of its own: an instance listed twice is shut down twice,
   // one call after the other. Failures are rethrown as onEveryChild's are, in member order, once every call has
-  // returned. An interrupt of the caller reaches the calls still running, and the caller stops waiting for them: it
-  // returns with its flag set, rethrowing the failures of the calls that had returned.
+  // returned. An interrupt of the caller reaches the calls still running, and the caller still waits for them, as it
+  // did when they ran on its thread: a caller that closes the members' resources once this returns, after the SDK
+  // interrupted its wait, must not close them under a member still shutting down. It returns with its flag set.
   private def shutDownMembers(): Unit = {
     val members = children.asScala.toList.zipWithIndex
     val groups  = members.foldLeft(List.empty[(OFFeatureProvider, List[Int])]) { case (acc, (child, index)) =>
@@ -240,12 +241,17 @@ final private[openfeature] class LongAwareMultiProvider(
           t.start()
           t
         }
-        try threads.foreach(_.join())
-        catch {
-          case _: InterruptedException =>
-            threads.filter(_.isAlive).foreach(_.interrupt())
-            Thread.currentThread().interrupt()
+        var interrupted = false
+        threads.foreach { t =>
+          while (t.isAlive)
+            try t.join()
+            catch {
+              case _: InterruptedException =>
+                if (!interrupted) threads.filter(_.isAlive).foreach(_.interrupt())
+                interrupted = true
+            }
         }
+        if (interrupted) Thread.currentThread().interrupt()
         rethrowFirst(members.flatMap { case (_, i) => Option(failures.get(i)) })
     }
   }

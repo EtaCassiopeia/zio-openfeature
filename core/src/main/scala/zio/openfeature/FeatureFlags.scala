@@ -1093,10 +1093,12 @@ object FeatureFlags extends FeatureFlagsTransactionAccessors {
     *     an HTTP client. Every attempt has its own child `Scope`, which closes after the provider has shut down: right
     *     away for a candidate that does not make it into service, at layer release for the one that does. A swapped-in
     *     provider on an instance that does not own the API stays bound to that API, so the API's owner shuts it down,
-    *     and its `Scope` still closes at layer release. The fresh fallback a composed stack holds gets a `Scope` of its
-    *     own the same way, which closes after the stack holding it is shut down: right away for a stack that does not
-    *     make it into service, at layer release for the one that does. The first fallback's `Scope` is the layer's, and
-    *     a layer build that fails or is interrupted before the switch reaches the API shuts the first fallback down.
+    *     and its `Scope` still closes at layer release. A `shutdown()` of the providers the instance serves that is
+    *     still running at layer release, past the OpenFeature SDK's own 3 s wait in `api.shutdown()`, is waited for, up
+    *     to 15 s, before their `Scope`s close. The fresh fallback a composed stack holds gets a `Scope` of its own the
+    *     same way, which closes after the stack holding it is shut down: right away for a stack that does not make it
+    *     into service, at layer release for the one that does. The first fallback's `Scope` is the layer's, and a layer
+    *     build that fails or is interrupted before the switch reaches the API shuts the first fallback down.
     *   - **An abandoned attempt.** A timeout or a layer release does not wait for a blocking constructor or `verify`.
     *     The attempt keeps its provider and its `Scope`, and when the call returns the provider is shut down and the
     *     `Scope` closes, possibly after the next attempt has started or `onConstructionError` has run; one that never
@@ -1111,7 +1113,7 @@ object FeatureFlags extends FeatureFlagsTransactionAccessors {
     * @param acquire
     *   the real provider as a scoped effect (typically `ZIO.attemptBlocking(new Provider(...))`). The library owns the
     *   provider it returns; its `Scope` is for that provider's other resources, and closes after the provider's
-    *   `shutdown()`
+    *   `shutdown()` has returned, waiting up to 15 s for one that outlasts the OpenFeature SDK's own 3 s wait
     * @param fallback
     *   a scoped effect producing a FRESH fallback instance each time it is run. Its `Scope` is for that instance's
     *   resources: the layer's for the first fallback, and one of the fresh fallback's own, which closes after its

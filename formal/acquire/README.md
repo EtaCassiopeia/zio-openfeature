@@ -114,7 +114,7 @@ are kept as the `acquire-traces` artifact for 14 days.
 | `NoLeak` | The tests under "a release while the provider is on its way", and "verify rejects, bare" |
 | `NoStackLeak` | "during compose: the stack, the real provider and the fresh fallback each once" |
 | `ShutDownOnce` | "initialize fails under the default compose, bare", "racing the end of initialize", "two shutdowns reach each member once" |
-| `ShutDownBeforeResources` | "an owning instance shuts the provider down before a resource acquire registered closes", "initialize fails: the provider shuts down before a resource acquire registered closes" |
+| `ShutDownBeforeResources` | "an owning instance shuts the provider down before a resource acquire registered closes", "initialize fails: the provider shuts down before a resource acquire registered closes", "a layer release closes acquire's scope after a provider shutdown longer than the SDK's wait" |
 | `FinalizersRun` | "a stack still bound to a shared API is left to that API's owner, and the resource closes" |
 | `NoCloseUnderConstructor` | "a blocking constructor keeps its resource until it returns, then shuts down before the resource closes" |
 | `AbandonedNeverOwned` | "the attempt times out and the constructor returns later: once", "verify does not run on a provider that arrived after its attempt was abandoned" |
@@ -128,6 +128,8 @@ provider and its resource until verify returns"). An attempt after a rejected on
 is shut down and its scope closed by its attempt's caller, the state `LateArrive` leaves, before the retry starts,
 whatever timeout or release lands during that release. The next attempt starts as soon as one times out, where the code first
 waits for the retry's delay: the model has more behaviours there than the code, never fewer.
+The release's wait for a `shutdown()` of the stack still running (`StackReturns` before `FixRelease3`) is unbounded in
+the model; the code gives up after 15 s, as it does on a constructor that never returns, which the model leaves out too.
 `AcquireOwnershipSpec` alone covers how long the interrupt waits for a blocking call to return (`abandonable`'s bound),
 the retry's timing, a `compose` that throws, and the real `Scope` semantics: the trace check sees a scope's close only
 through the points and the test's own observations of a resource.

@@ -189,7 +189,7 @@ The strategy decides when the chain moves on:
   `DeferredProvider`) counts as `Ready` once the chain has initialized. This also holds once a failed initialization
   of the chain has been retried, for example by a registry's next `getClient`.
 - Shutting the chain down shuts down every member, all at the same time, and returns once every member's
-  `shutdown()` has returned: one that never returns keeps none of the others from shutting down. If a member's
+  `shutdown()` has returned, even when the caller is interrupted: one that never returns keeps none of the others from shutting down. If a member's
   `shutdown()` throws, the chain's `shutdown()` fails with the first member's error once all of them have run.
 - The chain takes over its members' event channels, as the SDK does for a registered provider. A member whose channel
   something else already holds (it is also registered with an API, sits in another chain, or appears twice in this
@@ -221,7 +221,7 @@ The layer's error type is `Nothing`: a real provider that never comes up is retr
 
 | Argument | Meaning |
 |:--|:--|
-| `acquire` | Builds the real provider. The library shuts down every provider it returns, exactly once, so don't call `shutdown()` from a finalizer. Its `Scope` is for the provider's other resources, and closes after that `shutdown()`. |
+| `acquire` | Builds the real provider. The library shuts down every provider it returns, exactly once, so don't call `shutdown()` from a finalizer. Its `Scope` is for the provider's other resources, and closes after that `shutdown()` has returned, even one that outlasts the OpenFeature SDK's 3 s wait (up to 15 s). |
 | `fallback` | Builds a fallback; runs again for the swap, so return a fresh instance each time. Its `Scope` is for that instance's resources: the layer's for the first fallback, and its own for the fresh one, which closes after that fallback's `shutdown()`. |
 | `config` | A [`FeatureFlagsConfig`](#configure-it-with-featureflagsconfig): domain, version, hooks, timeouts (`initTimeout` bounds the swapped-in provider's initialization), API ownership, context source, fallback logging and `maxAbandonedCalls`. `initMode` does not apply: the fallback serves at once and the real provider always comes later. |
 | `acquireConfig` | An `AcquireConfig`: what only this path takes, below. |

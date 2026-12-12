@@ -32,6 +32,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A provider whose `shutdown()` never returns no longer keeps the other members of a `multiProvider` chain from
+  shutting down** (#1125). The chain shut its members down one after another on the caller's thread, so a hung real
+  provider kept `fromAcquireAsync`'s fresh fallback, the next member of the default compose, from ever being shut
+  down. Members now shut down at the same time; the chain's `shutdown()` still returns once all of them have, and an
+  interrupt of the caller reaches the ones still running (`docs/providers.md`).
 - **A `fromAcquireAsync` layer release no longer closes the fresh fallback's `Scope` before the fallback is shut down**
   (#1124). The fresh fallback the composed stack holds was made in the layer's `Scope` after everything else, so its
   resources closed first at release, while the stack still served from them and before its `shutdown()`. It now gets

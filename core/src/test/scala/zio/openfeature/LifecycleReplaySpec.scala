@@ -196,7 +196,7 @@ object LifecycleReplaySpec extends ZIOSpecDefault {
   def slotSignal(slot: String): Option[Signal] =
     if (slot == "NONE") None else EventBridge.signalForSlot(JavaProviderState.valueOf(slot))
 
-  /** The bridge as written: a fatal error as sent, every other event by the slot's state (`applySdkSignal`). */
+  /** The bridge as written: a fatal error as sent, every other event by the slot's state (`applyEventSignal`). */
   val realBridge: (String, String) => Option[Signal] =
     (event, slot) => if (event == "FATAL") Some(Signal.EventError(true)) else slotSignal(slot)
 

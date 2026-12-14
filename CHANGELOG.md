@@ -32,6 +32,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A FATAL from a provider that is no longer installed no longer makes the installed one Fatal** (#1137). The
+  event bridge checked an event's provider when its handler started, but applied a fatal error as sent once the
+  status step ran, so a FATAL a swap or a failed swap's rollback overtook in between made the new provider Fatal for
+  good. The provider is now checked again inside the step, against the name the status step reads.
 - **A `fromAcquireAsync` stack switched in after the fallback reported STALE, ERROR or FATAL no longer keeps the
   fallback's state** (#1134). The switch only renamed the instance and flipped the wrapper's delegate, so the status
   and the SDK's slot kept what the fallback last reported, and a fatal one failed every evaluation the healthy stack

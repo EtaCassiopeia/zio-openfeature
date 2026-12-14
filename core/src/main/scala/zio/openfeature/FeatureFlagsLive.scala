@@ -1152,39 +1152,47 @@ final private[openfeature] class FeatureFlagsLive(
     */
   private[openfeature] def apiEvaluationContext: dev.openfeature.sdk.EvaluationContext = api.getEvaluationContext
 
-  /** Take the SDK's state for this instance's slot once `provider` is registered there. A registration that reuses an
-    * existing one — the same provider already initialized, or failed, for another domain — sends no lifecycle event, so
-    * without this the status would wait out the init timeout, and the watchdog would then shut down a provider other
-    * domains are serving. A fresh registration is still `NOT_READY` here and is left to its events; a state that an
-    * event also reports is applied twice, which the machine absorbs.
-    */
   // An init-watchdog deadline that fell inside a swap, which drops it: replayed when the swap ends on that provider.
   private def replayInitTimeout: UIO[Unit] =
     lifecycle.run(LifecycleInput.ReplayDeferred).flatMap(o => runEffects(o.effects))
 
-  private[openfeature] def reconcileRegistration(provider: OFFeatureProvider): UIO[Unit] =
-    ZIO
-      .attemptBlocking {
-        val bound = domain.fold(api.getProvider())(d => api.getProvider(d))
-        // `==`, as the SDK matches a provider to its existing registration.
-        if (bound == provider) Some(client.getProviderState) else None
-      }
-      .flatMap {
-        // Status only: the onReady latch counts READY deliveries, which come from the bridge.
-        case Some(JavaProviderState.READY) => applySignal(Signal.EventReady).unit
-        case Some(JavaProviderState.STALE) => applySignal(Signal.EventStale).unit
-        case Some(JavaProviderState.ERROR) => applySignal(Signal.EventError(false)).unit
-        case Some(JavaProviderState.FATAL) =>
-          applySignal(Signal.EventError(true)).flatMap(t =>
-            ZIO.succeed(onReady.foreach(_.countDown())).when(t.contains(ProviderStatus.Fatal))
-          )
-        // NOT_READY: a fresh registration, which its own events will move on.
-        case _ => ZIO.unit
-      }
-      .unit
-      .catchAllCause(c => ZIO.logWarningCause("could not read the SDK state of a new registration", c)) *>
+  /** Take the SDK's state for this instance's slot once `provider` is registered there. A registration that reuses an
+    * existing one — the same provider already initialized, or failed, for another domain — sends no lifecycle event, so
+    * without this the status would wait out the init timeout, and the watchdog would then shut down a provider other
+    * domains are serving. A fresh registration is still `NOT_READY` here and is left to its events. The binding and the
+    * slot are read inside the serialized step that applies their state, as a bridge event's slot is, so whichever of
+    * this and a bridge event applies last reads the slot's final state.
+    */
+  private[openfeature] def reconcileRegistration(provider: OFFeatureProvider): UIO[Unit] = {
+    // `==`, as the SDK matches a provider to its existing registration. Both reads are lock-free in the SDK.
+    def slotSignal(): Option[Signal] =
+      if (domain.fold(api.getProvider())(d => api.getProvider(d)) == provider)
+        EventBridge.signalForSlot(client.getProviderState)
+      else None
+    // The probe's label only: the step reads again, and applies what it reads then.
+    val hint = ZIO.attempt(slotSignal()).orElseSucceed(None)
+    hint.flatMap(ZIO.foreachDiscard(_)(s => probe.at(Point.ApplySignal(s)))) *>
+      lifecycle
+        .runWith { _ =>
+          try {
+            val signal = slotSignal()
+            (signal.fold[LifecycleInput](LifecycleInput.Idle)(LifecycleInput.Status(_)), (signal, None))
+          } catch { case scala.util.control.NonFatal(e) => (LifecycleInput.Idle, (None, Some(e))) }
+        }
+        .flatMap { case ((signal, unreadable), outcome) =>
+          ZIO.foreachDiscard(unreadable)(e =>
+            ZIO.logWarningCause("could not read the SDK state of a new registration", Cause.die(e))
+          ) *>
+            ZIO.foreachDiscard(outcome.transitioned)(next => probe.at(Point.StatusWritten(next))) *>
+            // Status only: the onReady latch counts READY deliveries, which come from the bridge.
+            ZIO
+              .succeed(onReady.foreach(_.countDown()))
+              .when(signal.contains(Signal.EventError(true)) && outcome.transitioned.contains(ProviderStatus.Fatal))
+              .unit
+        } *>
       // A state taken here may be the READY no event brings: a reused registration's, or one dropped under a swap's gate.
       eventBridge.settlePendingName
+  }
 
   // Shutdown API (spec 1.6.1, 1.6.2)
 

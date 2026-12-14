@@ -32,6 +32,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A swap's or build's reconcile no longer applies a slot state that a bridge event has since replaced** (#1139).
+  The reconcile read the SDK's state for the slot in one effect and applied it in a later lifecycle step, so a bridge
+  event applied in between was overwritten: a READY left the instance `Error`, or an ERROR left it `Ready`, until
+  the provider reported again. The binding and the slot are now read inside the step that applies them.
 - **A FATAL from a provider that is no longer installed no longer makes the installed one Fatal** (#1137). The
   event bridge checked an event's provider when its handler started, but applied a fatal error as sent once the
   status step ran, so a FATAL a swap or a failed swap's rollback overtook in between made the new provider Fatal for

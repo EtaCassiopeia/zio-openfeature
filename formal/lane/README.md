@@ -3,7 +3,10 @@
 `Lane.tla` is a PlusCal model of `OrderedEmitter` (`core/.../internal/OrderedEmitter.scala`), the single-thread lane
 that `ManagedProvider`, `CachingProvider` and `CircuitBreakerProvider` re-emit their events through. Its environment is
 the OpenFeature Java SDK's (1.23.0) emitter pools and API lock. It checks the lane's two claims: the slot's state is
-written in the order the wrapper received the events, and the lane cannot deadlock with the SDK's lock.
+written in the order the wrapper received the events, and the lane cannot deadlock with the SDK's lock. It also checks
+`ManagedProvider`'s hold on its lane (`Gated`): an event must not reach the state manager a `setProvider` bind just made
+before the SDK's init task has read it, or the SDK skips the `initialize()` the wrapper counts as queued (MC-1 of the
+Specular run over this model).
 
 ```sh
 curl -sSLo tla2tools.jar https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
@@ -23,12 +26,14 @@ check stays **on**, unlike in the lifecycle model: a state where some thread wai
 |:--|:--|
 | `Delegate` | the wrapped provider's `emit`. With `DelegateAwaits` it awaits each emission before the next |
 | `Forwarder` | the callback `EventProviderAccess.attach` registers on the delegate. The delegate's own emitter pool runs it, for any emission it holds, in any order. `OrderedEmitter.enqueue` submits to the lane's executor and returns. Once the lane is closed it is a no-op |
-| `Lane` | `OrderedEmitter`'s single daemon thread: `emitAndAwait`, which is `owner.emit(event, details).await()`, one emission at a time |
+| `Lane` | `OrderedEmitter`'s single daemon thread: `emitAndAwait`, which is the owner's emit step and then `await()`, one emission at a time. `ManagedProvider`'s emit step (`emitWhenReleased`) checks its hold and calls `emit`, which captures the wrapper's listener, in one step under `cycleLock` (`LEmit`), waits outside every lock while held, and drops the emission while a cancelled call is queued |
+| `InitTask` | the SDK's init task for the `setProvider` bind (`ProviderRepository.java:257`): `initialize()` only if the new state manager is `NOT_READY`. The call's claim in `ManagedProvider.observeInit` ends the hold |
 | `Emitter` (one per emission) | the task `EventProvider.emit` submits to the wrapper's cached `emitterExecutor` (`EventProvider.java:109`). It takes the attachment's read lock, which is the API's lock (`:112`), writes the slot state (`onEmit`), submits the handlers (`runHandlersForProvider`, `OpenFeatureAPI.java:524`), releases the lock and calls `awaitable.wakeup()` (`:120`) |
 | `Writer` | the API's write-lock holders: `setProvider` for its bind (`OpenFeatureAPI.java:222`, `:240`; `initialize()` runs on the SDK's task executor, outside the lock), and handler registration (`on`, `removeHandler`, `addHandler`, `:476-:501`) |
+| `Writer` `"setProvider"` | `ProviderRegistration.bindSlot`: its last check starts the hold (`holdEventsForBind`, `WBody`); the SDK then installs the new state manager as the wrapper's listener and queues the init task, and the bound callback records the call (`submitted`) and ends the binding's own hold (`WBind`) |
 | `Writer` `"setProviderAndWait"` | only with `LibraryCallsSetProviderAndWait`; the library never calls it. `setProviderAndWait` holds the write lock across `initialize()` (`:262`, `:284`), which with `InitAwaitsEmission` emits and awaits that emission |
 | `Writer` `"setProviderAndWait"`, then | its `shutDownOld`, still under the write lock: the replaced wrapper's `shutdown()` closes its lane |
-| `Shutdown` | `OpenFeatureAPI.shutdown`: the prepare step under the write lock (`:418`), then, outside it, the providers' `shutdown()` (`:425`, "to avoid deadlock"), which calls `OrderedEmitter.close()`. That drains the lane, or cuts off what is still queued once its bound (3 s, `EventSupport.SHUTDOWN_TIMEOUT_SECONDS`) has elapsed |
+| `Shutdown` | `OpenFeatureAPI.shutdown`: the prepare step under the write lock (`:418`), then, outside it, the providers' `shutdown()` (`:425`, "to avoid deadlock"), which cancels a queued call (`ManagedProvider.endCycle`, `SCancel`) and calls `OrderedEmitter.close()`. That drains the lane, or cuts off what is still queued once its bound (3 s, `EventSupport.SHUTDOWN_TIMEOUT_SECONDS`) has elapsed |
 
 The API lock is the SDK's `AutoCloseableReentrantReadWriteLock`, a non-fair `ReentrantReadWriteLock`. A reader waits
 while a writer holds it, and also while a writer is queued (`CanRead`). That second rule is what makes a lane that
@@ -36,15 +41,17 @@ held a lock while waiting deadlock.
 
 ## What it checks
 
-`Lane.cfg`: three delegate emissions, a delegate that does not await, the library's lock use.
+`Lane.cfg`: three delegate emissions, a delegate that does not await, the library's lock use, the wrapper's hold.
 
 | Property | Kind | Meaning |
 |:--|:--|:--|
 | `SlotOrderFollowsReceipt` | invariant | The slot is written in the order the forwarder received the emissions. |
 | `ForwardNeverBlocks` | invariant | Whenever the delegate's pool holds an emission, the forwarder can take it. |
 | `NoDrop` | invariant | No emission the lane accepted is cut off by its close. Emissions enqueued once the lane has closed are no-ops by design, and are kept apart (`late`). This rests on the time abstraction: the bound elapses only when `Stalled == pc["lane"] = "LAwait" /\ pc[laneCur] = "ERead" /\ ~CanRead /\ writer = "setProviderAndWait" /\ pc[writer] \in {"WInit", "WClose"}`, that is, the lane's emission waits for the lock and the lock's holder is itself waiting. |
+| `InitNotSkipped` | invariant | The SDK's init task never reads the state manager the bind made off `NOT_READY`, so it never skips the call the wrapper counts as queued. |
+| `DroppedOnlyWhenCancelled` | invariant | The lane drops an emission only while a shutdown has cancelled the queued call: that registration never serves. |
 | deadlock | TLC's check | Every state either has a step or has every thread finished. |
-| `EmissionsLand` | under fairness | Every emission the forwarder received is written, or arrived once the lane had closed. |
+| `EmissionsLand` | under fairness | Every emission the forwarder received is written, or arrived once the lane had closed, or was dropped for a cancelled call. |
 | `WritersProceed` | under fairness | Every writer that queues for the lock gets it. |
 
 `witness.py` checks that the documented limits stay reachable, each with exactly the expected verdict:
@@ -66,6 +73,9 @@ held a lock while waiting deadlock.
 | `shutdown` waits for the lane, without a bound, while it holds the write lock | deadlock |
 | The forwarder waits for the lane to go idle | `ForwardNeverBlocks` |
 | The library calls `setProviderAndWait` | `NoDrop` |
+| The wrapper does not hold its emissions (`Gated = FALSE`) | `InitNotSkipped`: MC-1, an emission handed over after the bind reaches the new manager first |
+| The lane checks the hold, then captures the listener in a second step | `InitNotSkipped`: the bind installs the new manager in between |
+| A shutdown that cancels the queued call releases the held emissions to the new manager | `InitNotSkipped`: the cancelled call is then skipped, never enters, and reads as queued for good |
 
 The issue expected that last mutant to deadlock. It is caught by `NoDrop` instead, because `Lane.cfg` keeps
 `InitAwaitsEmission = FALSE`: `setProviderAndWait` itself never waits on an emission there. Its `shutDownOld` closes the
@@ -90,6 +100,13 @@ checks the model's claims there:
 | "the slot follows the order of enqueue while writers keep taking the write lock" | `SlotOrderFollowsReceipt`, `EmissionsLand` and no deadlock, with `Writer`s taking the write lock throughout |
 | "while a setProviderAndWait holds the write lock, one emission is handed over and none lands" | `ERead` waiting on `CanRead`, and `Lane` handing over one emission at a time |
 | "close gives up within its bound behind a held write lock, and what was still queued is never delivered" | `Stalled` and the cut-off `Witness.cfg` shows (`NoDrop` fails under `setProviderAndWait`), with a `setProviderAndWait` on another slot holding the lock in place of one whose `shutDownOld` closes the lane |
+
+The hold is checked against the code the same way: `EventBeforeInitTaskSpec` (core) holds a build, a swap and a
+rollback after their bind, with the SDK's init-task thread started late, and has the provider report READY meanwhile;
+each still initializes it once. `EventHoldSpec` (core) drives the hold directly: events stay held, in order, until the
+queued call enters; a shutdown that cancels the call drops them and the lane stops at once; and the hold counts
+overlapping bindings. Removing the release in the call's claim, the release in the shutdown, or turning the binding count into a flag each
+fails one of them.
 
 Each check fails when the lane's code is changed: dropping `.await()` from `emitAndAwait`, a lane of two threads, and a
 `close()` without its bound. The SDK's own actions (`Emitter`, `Writer`, `Shutdown`) and the mutants where the lane

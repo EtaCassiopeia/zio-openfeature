@@ -80,14 +80,15 @@ object ProviderStateAccess {
     provider: FeatureProvider,
     mayReclaim: () => Unit,
     mayBind: () => Unit = () => (),
-    bound: (ProviderState, Boolean) => Unit = (_, _) => ()
+    bound: (ProviderState, Boolean, AnyRef) => Unit = (_, _, _) => ()
   ): Unit = {
     val held = api.lock.writeLockAutoCloseable()
     try {
       mayBind()
       val replacing = replacesProvider(api, domain)
       bindOrReclaim(api, domain, provider, mayReclaim)
-      bound(api.getFeatureProviderStateManager(domain).getState, replacing)
+      val manager = api.getFeatureProviderStateManager(domain)
+      bound(manager.getState, replacing, manager)
     } finally held.close()
   }
 

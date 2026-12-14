@@ -400,6 +400,12 @@ private[openfeature] object ProviderRegistration {
           ApiInstances.releaseSwapOff(api, attempt, claimed)
           claimed = null
         }
+        // Whether this binding holds the wrapper's events back: from its last check until it has recorded its call.
+        var holding         = false
+        def endHold(): Unit = if (holding) {
+          holding = false
+          wrapper.releaseEvents()
+        }
         try
           ProviderStateAccess.bindReclaiming(
             api,
@@ -413,21 +419,28 @@ private[openfeature] object ProviderRegistration {
               // Last, so a binding refused above takes no claim.
               if (claimant == null) claimed = claimReplaced(api, domain, attempt)
               record()
+              wrapper.holdEventsForBind()
+              holding = true
             },
             // A registration bound NOT_READY leads to an initialize() of the wrapper: counted from here.
-            (state, replacing) =>
+            (state, replacing, manager) =>
               if (state == ProviderState.NOT_READY) {
-                wrapper.submitted(attempt, replacing)
+                wrapper.submitted(attempt, replacing, manager)
                 val previous = claimed
                 claimed = null
                 if (previous != null)
                   attempt.outcome
                     .whenComplete((_: Unit, _: Throwable) => ApiInstances.releaseSwapOff(api, attempt, previous)): Unit
-              } else release()
+                endHold()
+              } else {
+                release()
+                endHold()
+              }
           )
         catch {
           case e: Throwable =>
             release()
+            endHold()
             throw e
         }
       case Bound.Foreign(_) if reclaimForeign =>

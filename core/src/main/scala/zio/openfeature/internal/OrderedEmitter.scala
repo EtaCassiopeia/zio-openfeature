@@ -1,6 +1,6 @@
 package zio.openfeature.internal
 
-import dev.openfeature.sdk.{EventProvider, ProviderEvent, ProviderEventDetails}
+import dev.openfeature.sdk.{Awaitable, EventProvider, ProviderEvent, ProviderEventDetails}
 
 import java.util.concurrent.{ExecutorService, Executors, RejectedExecutionException, ThreadFactory, TimeUnit}
 
@@ -23,11 +23,17 @@ import java.util.concurrent.{ExecutorService, Executors, RejectedExecutionExcept
   * argument's load-bearing parts: a lane that holds either lock while it waits deadlocks, and so does a writer that
   * waits on the lane without a bound. Calling `setProviderAndWait` lets a close cut emissions off, or deadlocks.
   *
+  * An owner may hand the lane its own emit step, which can hold an emission back until the owner allows it: the lane's
+  * thread then waits for that, holding no lock, and the owner allows it without waiting on the lane, so the argument
+  * above still holds.
+  *
   * Not covered: two emissions the owner's delegate issues back to back without awaiting them. Its own pool can swap
   * them before any lane sees them.
   */
-final private[openfeature] class OrderedEmitter(owner: EventProvider) {
+final private[openfeature] class OrderedEmitter(emit: (ProviderEvent, ProviderEventDetails) => Awaitable) {
   import OrderedEmitter._
+
+  def this(owner: EventProvider) = this(owner.emit(_, _))
 
   private var state: State = State.Idle // guarded by `this`
 
@@ -81,9 +87,10 @@ final private[openfeature] class OrderedEmitter(owner: EventProvider) {
   }
 
   // Dropped, as the wrappers dropped a failed emission before the lane: the owner's emitter rejects once the owner has
-  // shut down, and an emission it can no longer deliver has no one to reach. Catching here also keeps the lane's thread.
+  // shut down, and an emission it can no longer deliver has no one to reach. Catching here also keeps the lane's thread,
+  // and drops an emission whose hold `close()` interrupted.
   private def emitAndAwait(event: ProviderEvent, details: ProviderEventDetails): Unit =
-    try owner.emit(event, details).await(): Unit
+    try emit(event, details).await(): Unit
     catch { case _: Exception => () }
 }
 

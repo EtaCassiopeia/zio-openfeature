@@ -4,12 +4,15 @@ import java.util.concurrent.{CompletableFuture, ConcurrentHashMap}
 import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger, AtomicReference}
 
 import dev.openfeature.sdk.{
+  Awaitable,
   EvaluationContext => OFEvaluationContext,
   EventProvider,
   EventProviderAccess,
   FeatureProvider => OFFeatureProvider,
   Metadata,
   ProviderEvaluation,
+  ProviderEvent,
+  ProviderEventDetails,
   ProviderState,
   TrackingEventDetails,
   Value
@@ -42,8 +45,10 @@ import zio._
   *     cancelled call is refused.
   *   - '''Events''': a provider that is an `EventProvider` is attached here, not by the SDK, and each event it emits is
   *     re-emitted through an [[OrderedEmitter]], so the slot's state follows the order in which the wrapper received
-  *     the events. Not covered: two emissions the provider issues back to back without awaiting them, which its own
-  *     emitter pool can swap before they arrive here.
+  *     the events. The lane holds them back from a binding's start until the `initialize()` it hands the SDK has
+  *     entered or been refused ([[holdEventsForBind]]): an event emitted in between would reach the state manager the
+  *     binding made and move it off NOT_READY, and the SDK would then skip that call. Not covered: two emissions the
+  *     provider issues back to back without awaiting them, which its own emitter pool can swap before they arrive here.
   *
   * Locks: the attachment to the provider carries a lock of its own, so the provider's emitter tasks never take the
   * API's lock; only this wrapper's emissions do, from the lane. The lane holds no lock while it waits; the API's
@@ -73,8 +78,14 @@ final private[openfeature] class ManagedProvider private (
   private val current = new AtomicReference[OFFeatureProvider](initial)
   // The attempt the next initialize() enters, or the running one's.
   private val attempt = new AtomicReference[Attempt](new Attempt)
+  // Guarded by cycleLock. How many bindings of this wrapper, one per API at most, have started and not yet recorded what
+  // they handed the SDK, and what an emission the lane holds back waits on: it completes once none is held.
+  private var bindings                                = 0
+  private var eventsReleased: CompletableFuture[Unit] = CompletableFuture.completedFuture(())
+  // Guarded by cycleLock. The SDK state managers this wrapper's bindings were handed, by identity, held weakly.
+  private val managersSeen = new java.util.WeakHashMap[AnyRef, java.lang.Boolean]()
   // Replaced under cycleLock, read without it: the provider's emitter threads read it and never take cycleLock.
-  private val lane = new AtomicReference[OrderedEmitter](new OrderedEmitter(this))
+  private val lane = new AtomicReference[OrderedEmitter](new OrderedEmitter((e, d) => emitWhenReleased(e, d)))
   // Set by unlessShutDownSince around a retry's blocking call; the SDK's manager runs initialize() on that thread.
   private val retryFence = new ThreadLocal[java.lang.Long]()
   // Set by resettingRegistration around the SDK manager's reset, which calls shutdown() on that thread.
@@ -134,9 +145,10 @@ final private[openfeature] class ManagedProvider private (
   def initsInFlightAnywhere: Int = inFlight.values().stream().mapToInt(_.get()).sum()
 
   /** Whether a binding has handed the SDK an `initialize()` of this wrapper that has not entered it yet: the SDK binds
-    * first and runs the call on its executor, and a registration it binds in NOT_READY always leads to one. A call a
-    * shutdown cancelled still reads as queued until it enters and fails. Marked right after the binding, so a shutdown
-    * in between finds nothing queued and does not cancel the call.
+    * first and runs the call on its executor, and a registration it binds in NOT_READY always leads to one, since the
+    * wrapper holds its events back until then and nothing else moves that registration's state. A call a shutdown
+    * cancelled still reads as queued until it enters and fails. Marked right after the binding, so a shutdown in
+    * between finds nothing queued and does not cancel the call.
     */
   def initQueued: Boolean = { val a = attempt.get(); a.submitted && !a.entered }
 
@@ -155,9 +167,64 @@ final private[openfeature] class ManagedProvider private (
   /** Records that a binding handed the SDK a registration whose `initialize()` comes into `armed`, the attempt the
     * binding armed before it bound, and whether that binding replaced a provider in its own slot. Under the API's lock.
     * Never re-arms: a call that already entered or ended `armed` leaves it entered, so nothing reads as queued that no
-    * call will enter.
+    * call will enter. The wrapper holds its events for the call only when `manager`, the SDK's state manager of the
+    * slot, is one no binding of it was handed before: the SDK runs no call for a manager that has run one, so a hold
+    * for a reused one would never end.
     */
-  private[internal] def submitted(armed: ManagedProvider.Attempt, replacing: Boolean): Unit = armed.submit(replacing)
+  private[internal] def submitted(
+    armed: ManagedProvider.Attempt,
+    replacing: Boolean,
+    manager: AnyRef = new AnyRef
+  ): Unit =
+    cycleLock.synchronized {
+      armed.submit(replacing)
+      if (managersSeen.put(manager, java.lang.Boolean.TRUE) == null) armed.holdEvents()
+    }
+
+  /** Holds the wrapper's events back from now until the binding about to start has recorded what it handed the SDK
+    * ([[submitted]]), and then while that `initialize()` is queued. Under the API's lock, before the binding installs
+    * its state manager, so the lane cannot emit to that manager first. Each call is ended by one [[releaseEvents]],
+    * after [[submitted]] when the binding handed the SDK a call.
+    */
+  private[internal] def holdEventsForBind(): Unit =
+    cycleLock.synchronized {
+      bindings += 1
+      if (eventsReleased.isDone) eventsReleased = new CompletableFuture[Unit]()
+    }
+
+  /** Ends one hold [[holdEventsForBind]] started; events stay held while the call it handed the SDK is queued. */
+  private[internal] def releaseEvents(): Unit =
+    cycleLock.synchronized {
+      bindings -= 1
+      releaseIfFree()
+    }
+
+  // Under cycleLock. The attempt of a call a binding handed the SDK that has not entered.
+  private def queuedCall: Option[Attempt] = Some(attempt.get()).filter(a => a.submitted && !a.entered)
+
+  // Under cycleLock.
+  private def eventsHeld: Boolean = bindings > 0 || queuedCall.exists(a => a.holdsEvents && !a.cancelled)
+
+  // Under cycleLock.
+  private def releaseIfFree(): Unit = if (!eventsHeld) eventsReleased.complete(()): Unit
+
+  // The lane's emit step. Checked and emitted under cycleLock, which a binding starts the hold under before it installs
+  // its state manager, so an emission either reaches the old manager or waits. It waits holding no lock; nothing that
+  // releases it waits on the lane. `emit` itself only hands the emission to the provider's emitter pool. An emission
+  // while a cancelled call is queued is dropped: that call's registration never serves, and an emission reaching it
+  // would make the SDK skip the call, which would then never enter and read as queued for good.
+  @scala.annotation.tailrec
+  private def emitWhenReleased(event: ProviderEvent, details: ProviderEventDetails): Awaitable =
+    cycleLock.synchronized {
+      if (eventsHeld) Left(eventsReleased)
+      else if (queuedCall.exists(_.holdsEvents)) Right(Awaitable.FINISHED)
+      else Right(emit(event, details))
+    } match {
+      case Right(sent)    => sent
+      case Left(released) =>
+        released.get()
+        emitWhenReleased(event, details)
+    }
 
   /** What a registration about to bind waits on: the attempt the next `initialize()` enters (the running one's, when
     * one runs), and the signal of the cycle that call belongs to. Taken before the binding, so nothing a later
@@ -336,6 +403,8 @@ final private[openfeature] class ManagedProvider private (
       // nothing would shut it down again. A wrapper already shut down cancels it too.
       val queued = attempt.get()
       if (queued.submitted && !queued.entered) queued.cancel()
+      // Before the lane closes, so its bounded drain does not wait on the call it cancelled: the held events are dropped.
+      releaseIfFree()
       if (shutDown) None
       else {
         shutDown = true
@@ -373,19 +442,24 @@ final private[openfeature] class ManagedProvider private (
     val claim = cycleLock.synchronized {
       val armed = attempt.get()
       // Decided under the lock a shutdown cancels under: a call either entered first, or finds itself cancelled.
-      if (fence != null && fence.longValue != received) Left(None)
-      else if (armed.cancelled && !armed.outcome.isDone && armed.enter()) Left(Some(armed))
-      else {
-        startCycle()
-        // A second initialize() alongside a running one, or one after the last completed, gets an attempt of its own.
-        if (!armed.outcome.isDone && armed.enter()) Right(armed)
+      val decided =
+        if (fence != null && fence.longValue != received) Left(None)
+        else if (armed.cancelled && !armed.outcome.isDone && armed.enter()) Left(Some(armed))
         else {
-          val fresh = new Attempt
-          fresh.enter(): Unit
-          attempt.set(fresh)
-          Right(fresh)
+          startCycle()
+          // A second initialize() alongside a running one, or one after the last completed, gets an attempt of its own.
+          if (!armed.outcome.isDone && armed.enter()) Right(armed)
+          else {
+            val fresh = new Attempt
+            fresh.enter(): Unit
+            attempt.set(fresh)
+            Right(fresh)
+          }
         }
-      }
+      // The SDK has read the registration's state by now; events the provider emits from here, inside its initialize()
+      // too, reach the slot as they always did.
+      releaseIfFree()
+      decided
     }
     // A cancelled attempt has one caller: within an API the SDK makes one call per registration, and a second
     // binding is refused while this one is unfinished. A fenced retry has no attempt of its own to complete.
@@ -438,7 +512,7 @@ final private[openfeature] class ManagedProvider private (
     if (shutDown) {
       shutDown = false
       generation += 1
-      lane.set(new OrderedEmitter(this))
+      lane.set(new OrderedEmitter((e, d) => emitWhenReleased(e, d)))
     }
     attachDelegate()
   }
@@ -577,6 +651,13 @@ private[openfeature] object ManagedProvider {
     def cancelled: Boolean = cancelledFlag.get()
 
     private[ManagedProvider] def cancel(): Unit = cancelledFlag.set(true)
+
+    private val holding = new AtomicBoolean(false)
+
+    /** Whether the wrapper holds its events while this attempt's call is queued: a binding handed it a new manager. */
+    def holdsEvents: Boolean = holding.get()
+
+    private[ManagedProvider] def holdEvents(): Unit = holding.set(true)
 
     private[internal] def submit(replacing: Boolean): Unit = {
       if (replacing) replaced.set(true)

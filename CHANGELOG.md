@@ -32,6 +32,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A provider event that arrives between a registration's binding and the SDK's init task no longer costs that
+  registration its `initialize()`** (#1136). The SDK calls `initialize()` only if the new registration is still
+  `NOT_READY` when its task runs, so a READY the provider reported from its own thread in that window made the SDK
+  skip the call. The swap, rollback or build then waited out its init timeout, and every later install of that
+  provider was refused as still initializing. The library's wrapper now holds its provider's events from the binding
+  until that `initialize()` has entered, then delivers them in order. Events held for a call a shutdown cancelled are
+  dropped, since that registration never serves. A provider registered outside the library is not covered.
 - **The `fromAcquireAsync` Teardown scaladoc no longer calls each attempt's `Scope` a child of the layer's** (#1128,
   docs only). Each attempt's `Scope` is its own: a layer release does not close it while an abandoned `acquire` or
   `verify` is still running, as the scaladoc's next paragraph and `docs/providers.md` already said.

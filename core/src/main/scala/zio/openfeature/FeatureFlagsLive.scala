@@ -346,11 +346,24 @@ final private[openfeature] class FeatureFlagsLive(
         // by the binding (ProviderStateAccess.bindReclaiming); a provider of the user's, bound as it is, is reset here,
         // and only on the SDK's "already attached" refusal: any other failure propagates.
         awaitShutDownReturned(oldProvider) *>
+          refuseIfShutDownUndecided(oldProvider) *>
           ProviderRegistration
             .register(api, domain, oldProvider, reclaimForeign = true, claimant = this, replacing = newProvider.managed)
             .tap(_ => probe.at(Point.RollbackBind))
             .asSome
       }
+    }
+
+  // A sibling slot's swap moved off the provider while this slot held it, moments ago: the SDK may still be deciding to
+  // shut its old registration down, and will if nothing holds it. Bound again now, it would be closed once serving.
+  private def refuseIfShutDownUndecided(provider: Bound): Task[Unit] =
+    ZIO.foreachDiscard(provider.managed) { m =>
+      ZIO
+        .attemptBlocking(
+          m.sdkShutDownUndecided(OrphanedProviders.SdkShutDownWait) &&
+            !ProviderStateAccess.boundIn(api, null, m) && !ApiInstances.boundInAnySlot(api, m)
+        )
+        .flatMap(undecided => ZIO.when(undecided)(ZIO.fail(new ProviderRegistration.ShutdownUndecided(m))))
     }
 
   // The wait swaps and builds make for a `shutdown()` of the provider still running, bounded, then refused if it runs on.
@@ -368,9 +381,10 @@ final private[openfeature] class FeatureFlagsLive(
     * for that shutdown. An instance that owns its API watches the call instead, for when it throws or never finishes;
     * one that shares its API leaves the provider to the SDK, as it leaves a timed-out swap's, so if the call then
     * throws nothing shuts it down. It threw after binding: the failed provider is unbound and no SDK shutdown is
-    * coming, so it is shut down here. The registration was refused before it bound, or the previous provider's
-    * `shutdown()` was still running after the bounded wait: the slot keeps the failed provider, which is installed
-    * again (`refused`), and the previous provider is released (`releasePrevious`).
+    * coming, so it is shut down here. The registration was refused before it bound, the previous provider's
+    * `shutdown()` was still running after the bounded wait, or a sibling slot's swap had moved off the previous
+    * provider within `SdkShutDownWait` while no slot holds it (the SDK may still shut it down): the slot keeps the
+    * failed provider, which is installed again (`refused`), and the previous provider is released (`releasePrevious`).
     */
   private def rollBack(oldProvider: Bound, oldName: String, incoming: Bound, incomingName: ProviderName): UIO[Unit] = {
     val newName = incomingName.render

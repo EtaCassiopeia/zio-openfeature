@@ -32,6 +32,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A failed swap's rollback no longer serves a provider a sibling's swap had just moved off, only to see it closed**
+  (#1108). When two instances shared a provider and one swapped off it, the SDK decided that provider's shutdown
+  late, on its own thread. If the other instance's swap then failed and rolled back to the provider, the late
+  shutdown closed it while it served. Such a rollback is now refused for three seconds after the sibling's swap,
+  while no slot holds the provider: the instance stays on the failed provider with status `Error`.
 - **A `CircuitBreakerProvider` no longer reports Ready while its circuit is open** (#1142). The breaker decided what
   to emit in one step and handed the emission to its ordered lane in another, so under a concurrent call or delegate
   event an emission decided earlier could reach the lane later: a READY decided on a closed circuit could land after

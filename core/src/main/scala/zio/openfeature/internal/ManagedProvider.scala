@@ -116,6 +116,10 @@ final private[openfeature] class ManagedProvider private (
   // none is left; it is replaced when the first entry is added after that.
   private var owed: List[CompletableFuture[Unit]]  = Nil
   private var owedCleared: CompletableFuture[Unit] = CompletableFuture.completedFuture(())
+  // Guarded by cycleLock. The `initialize()` outcomes of the registrations that replaced this wrapper in a slot while
+  // another slot still held it, each with when that call returned (0 while it runs): the SDK decides a shutdown of the
+  // wrapper's shared registration behind each, which it skips only while a slot still holds that registration.
+  private var undecided: List[(CompletableFuture[Unit], java.util.concurrent.atomic.AtomicLong)] = Nil
 
   // The cache entry's key: held here so the entry lives exactly as long as this wrapper. None for a switchable wrapper,
   // which is never cached, so it does not keep the provider it switched away from reachable.
@@ -333,6 +337,56 @@ final private[openfeature] class ManagedProvider private (
       }
     }
     replacingCall.whenComplete((_, failure) => if (failure != null) withdrawSdkShutDown(replacingCall)): Unit
+  }
+
+  /** Records that a registration whose `initialize()` completes `replacingCall` replaced this wrapper in a slot while
+    * another slot held it: the SDK then decides, once that call returns, whether to shut the wrapper's shared
+    * registration down, and shuts it down if no slot holds it by then. The entry is dropped when `replacingCall` fails,
+    * since the SDK decides nothing then; otherwise it counts until the window [[sdkShutDownUndecided]] is asked about
+    * has passed since the call returned. A `shutdown()` does not clear it: several such decisions can be pending under
+    * one registration, and the first to arrive says nothing about the others. Nothing is recorded for a call that
+    * already failed.
+    */
+  private[openfeature] def noteSharedReplacement(replacingCall: CompletableFuture[Unit]): Unit = {
+    val returnedAt = new java.util.concurrent.atomic.AtomicLong(0L)
+    cycleLock.synchronized {
+      // An entry the SDK skipped the shutdown of is never cleared by one; it stops mattering long before a minute.
+      val stale = java.lang.System.nanoTime() - 60.seconds.toNanos
+      undecided = undecided.filter { case (_, at) => at.get() == 0L || at.get() > stale }
+      if (!replacingCall.isCompletedExceptionally) undecided = (replacingCall, returnedAt) :: undecided
+    }
+    replacingCall.whenComplete { (_, failure) =>
+      if (failure != null) withdrawSharedReplacement(replacingCall)
+      else returnedAt.compareAndSet(0L, java.lang.System.nanoTime()): Unit
+    }: Unit
+  }
+
+  /** Marks `replacingCall`'s entry as returned now: its binding reused a registration, so the SDK runs no
+    * `initialize()` for it and decides the shutdown at once.
+    */
+  private[openfeature] def sharedReplacementDecided(replacingCall: CompletableFuture[Unit]): Unit =
+    cycleLock.synchronized {
+      undecided.find(_._1 eq replacingCall).foreach(_._2.compareAndSet(0L, java.lang.System.nanoTime()): Unit)
+    }
+
+  /** Drops the entry [[noteSharedReplacement]] made for `replacingCall`: its binding did not happen. */
+  private[openfeature] def withdrawSharedReplacement(replacingCall: CompletableFuture[Unit]): Unit =
+    cycleLock.synchronized { undecided = undecided.filterNot(_._1 eq replacingCall) }
+
+  /** Whether the SDK may still be deciding a shutdown of this wrapper's shared registration that a sibling slot's swap
+    * queued: a replacing call is still running, or returned less than `within` ago. A slot that binds the wrapper again
+    * under a new registration meanwhile would have it shut down once installed. A bound, not a certainty: the SDK
+    * thread decides after the call returns and READY is written, so one that stalls longer than `within` there is not
+    * covered.
+    */
+  private[openfeature] def sdkShutDownUndecided(within: Duration): Boolean = {
+    val now = java.lang.System.nanoTime()
+    cycleLock.synchronized(undecided.exists { case (call, returnedAt) =>
+      !call.isCompletedExceptionally && {
+        val at = returnedAt.get()
+        at == 0L || now - at < within.toNanos
+      }
+    })
   }
 
   /** Drops the entry [[oweSdkShutDown]] made for `replacingCall`: its binding did not happen, so the SDK queued

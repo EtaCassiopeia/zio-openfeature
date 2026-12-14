@@ -54,6 +54,16 @@ private[openfeature] object ProviderRegistration {
           "until that initialize() returns"
       )
 
+  /** A failed swap's rollback to `provider` while the SDK may still be deciding a shutdown of it that a sibling slot's
+    * swap queued: bound again now under a new registration, it would be shut down once installed. Not a
+    * [[ShutdownQueued]]: no slot holds `provider`, so no other registration is certain to shut it down.
+    */
+  final class ShutdownUndecided(provider: OFFeatureProvider)
+      extends RuntimeException(
+        s"'${ProviderNames.of(provider)}' cannot be installed again yet: another slot's swap moved off it moments ago " +
+          "while this slot held it, and the OpenFeature SDK may still shut it down; retry shortly"
+      )
+
   /** The SDK has a shutdown of this provider queued, keyed by the state manager it had when a swap or a build replaced
     * it, and runs it once the replacing registration's `initialize()` returns: a binding that gives the provider a new
     * state manager meanwhile, or a second swap off it, would have it shut down while a slot serves it, or twice. Retry
@@ -323,15 +333,22 @@ private[openfeature] object ProviderRegistration {
         throw new StillInitializing(bound.sdk)
       // The SDK shuts the provider this binding replaces down once the call it leads to returns, unless another slot
       // still holds it: that shutdown is owed from here, so installing it again before it arrives is refused.
-      val owed = for {
+      val replaced = for {
         previous <- replacing
         call     <- armed.map(_.attempt.outcome)
-        if !holdsAlready(api, domain, bound) && !heldOutside(api, domain, previous)
-      } yield { previous.oweSdkShutDown(call); (previous, call) }
+        if !holdsAlready(api, domain, bound)
+      } yield (previous, call)
+      val owed = replaced.filterNot { case (previous, _) => heldOutside(api, domain, previous) }
+      owed.foreach { case (previous, call) => previous.oweSdkShutDown(call) }
+      // Another slot still holds it: the SDK decides once this call returns whether to shut its registration down, and
+      // does if that slot has moved off it by then. A rollback that binds it again meanwhile is refused.
+      val shared = replaced.filterNot(owed.contains)
+      shared.foreach { case (previous, call) => previous.noteSharedReplacement(call) }
       try bind(api, domain, bound, reclaimForeign, claimant, armed)
       catch {
         case e: Throwable =>
           owed.foreach { case (previous, call) => previous.withdrawSdkShutDown(call) }
+          shared.foreach { case (previous, call) => previous.withdrawSharedReplacement(call) }
           throw e
       }
       val state  = domain.fold(api.getClient())(d => api.getClient(d)).getProviderState
@@ -344,6 +361,8 @@ private[openfeature] object ProviderRegistration {
         case Some(_) if armed.exists(_.attempt.entered) => None
         case _                                          => if (state == ProviderState.NOT_READY) None else Some(state)
       }
+      // A reused registration runs no initialize(): the SDK decides the replaced provider's shutdown at once.
+      if (reused.nonEmpty) shared.foreach { case (previous, call) => previous.sharedReplacementDecided(call) }
       new Registration(api, bound, domain, reused, armed, foreignState)
     }
 

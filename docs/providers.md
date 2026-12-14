@@ -128,7 +128,9 @@ One API has one default slot and one slot per domain, so instances on it are not
   install one again until it has run. It cannot see it for a provider you registered yourself: installed again right
   after a swap moved off it, that provider can be shut down by the queued call while it serves, so wait for its
   `shutdown()` first. Swapped off one slot and then another in quick succession, it can also see a second
-  `shutdown()`, so make it safe to call twice. Providers the library wraps absorb it.
+  `shutdown()`, so make it safe to call twice. Providers the library wraps absorb it. A swap that fails within three
+  seconds of a sibling's swap off a provider the two shared does not roll back to it: it stays on the failed provider
+  with status `Error`, since that provider could still be shut down by the sibling's queued call; retry shortly.
 - **What is per instance and what is shared.** `setGlobalContext` and `addZioApiHook` belong to this instance
   (`addZioApiHook` is API level in the hook order, not shared across instances). `addApiHook` and `clearApiHooks` act
   on the shared Java API.

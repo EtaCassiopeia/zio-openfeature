@@ -32,6 +32,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **An event a provider reported in an earlier cycle, or as the fallback `fromAcquireAsync` switched away from, no
+  longer lands on the current registration** (#1138, #1135). The provider's emitter runs the library's event callback
+  late, and the callback read the lane, the attempt and the last error message when it ran, so an ERROR from before a
+  swap back, or from the fallback before the switch to the stack, reached the new registration and left the provider
+  `Error`. The callback is now bound to the cycle and the delegate it was attached for, checked and enqueued under the
+  wrapper's lock, and a new cycle attaches a fresh one even when the last cycle's shutdown still runs. An event an
+  earlier cycle's lane still holds when the next `initialize()` enters is dropped rather than emitted.
 - **A provider event that arrives between a registration's binding and the SDK's init task no longer costs that
   registration its `initialize()`** (#1136). The SDK calls `initialize()` only if the new registration is still
   `NOT_READY` when its task runs, so a READY the provider reported from its own thread in that window made the SDK

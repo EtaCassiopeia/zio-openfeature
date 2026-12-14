@@ -45,15 +45,19 @@ import zio._
   *     cancelled call is refused.
   *   - '''Events''': a provider that is an `EventProvider` is attached here, not by the SDK, and each event it emits is
   *     re-emitted through an [[OrderedEmitter]], so the slot's state follows the order in which the wrapper received
-  *     the events. The lane holds them back from a binding's start until the `initialize()` it hands the SDK has
-  *     entered or been refused ([[holdEventsForBind]]): an event emitted in between would reach the state manager the
-  *     binding made and move it off NOT_READY, and the SDK would then skip that call. Not covered: two emissions the
-  *     provider issues back to back without awaiting them, which its own emitter pool can swap before they arrive here.
+  *     the events. An event belongs to the cycle, and the delegate, it was attached for, and is dropped once either has
+  *     changed: a callback the provider's emitter runs late never reaches a later cycle's registration. The lane holds
+  *     them back from a binding's start until the `initialize()` it hands the SDK has entered or been refused
+  *     ([[holdEventsForBind]]): an event emitted in between would reach the state manager the binding made and move it
+  *     off NOT_READY, and the SDK would then skip that call. Not covered: two emissions the provider issues back to
+  *     back without awaiting them, which its own emitter pool can swap before they arrive here.
   *
   * Locks: the attachment to the provider carries a lock of its own, so the provider's emitter tasks never take the
-  * API's lock; only this wrapper's emissions do, from the lane. The lane holds no lock while it waits; the API's
-  * writers (`setProvider`'s registration, handler registration, `api.shutdown()`'s prepare step) never wait on a lane,
-  * and `setProviderAndWait`, which the library never calls, only delays it.
+  * API's lock; only this wrapper's emissions do, from the lane. The attachment's callback takes `cycleLock` briefly to
+  * check its cycle and enqueue, which never blocks; no holder of `cycleLock` waits on a provider's emitter or a lane.
+  * The lane holds no lock while it waits; the API's writers (`setProvider`'s registration, handler registration,
+  * `api.shutdown()`'s prepare step) never wait on a lane, and `setProviderAndWait`, which the library never calls, only
+  * delays it.
   *
   * Equality is identity: one wrapper per provider instance, which every instance and registry binding it reuses.
   *
@@ -84,8 +88,8 @@ final private[openfeature] class ManagedProvider private (
   private var eventsReleased: CompletableFuture[Unit] = CompletableFuture.completedFuture(())
   // Guarded by cycleLock. The SDK state managers this wrapper's bindings were handed, by identity, held weakly.
   private val managersSeen = new java.util.WeakHashMap[AnyRef, java.lang.Boolean]()
-  // Replaced under cycleLock, read without it: the provider's emitter threads read it and never take cycleLock.
-  private val lane = new AtomicReference[OrderedEmitter](new OrderedEmitter((e, d) => emitWhenReleased(e, d)))
+  // Replaced under cycleLock. Each attachment's callback captures the lane of the cycle it was attached in.
+  private val lane = new AtomicReference[OrderedEmitter](new OrderedEmitter((e, d) => emitWhenReleased(0L, e, d)))
   // Set by unlessShutDownSince around a retry's blocking call; the SDK's manager runs initialize() on that thread.
   private val retryFence = new ThreadLocal[java.lang.Long]()
   // Set by resettingRegistration around the SDK manager's reset, which calls shutdown() on that thread.
@@ -212,18 +216,21 @@ final private[openfeature] class ManagedProvider private (
   // its state manager, so an emission either reaches the old manager or waits. It waits holding no lock; nothing that
   // releases it waits on the lane. `emit` itself only hands the emission to the provider's emitter pool. An emission
   // while a cancelled call is queued is dropped: that call's registration never serves, and an emission reaching it
-  // would make the SDK skip the call, which would then never enter and read as queued for good.
+  // would make the SDK skip the call, which would then never enter and read as queued for good. An emission of a cycle
+  // a later one has replaced is dropped too: its lane still drains after the next initialize() has entered, and the
+  // emission would reach that cycle's registration.
   @scala.annotation.tailrec
-  private def emitWhenReleased(event: ProviderEvent, details: ProviderEventDetails): Awaitable =
+  private def emitWhenReleased(cycle: Long, event: ProviderEvent, details: ProviderEventDetails): Awaitable =
     cycleLock.synchronized {
-      if (eventsHeld) Left(eventsReleased)
+      if (generation != cycle) Right(Awaitable.FINISHED)
+      else if (eventsHeld) Left(eventsReleased)
       else if (queuedCall.exists(_.holdsEvents)) Right(Awaitable.FINISHED)
       else Right(emit(event, details))
     } match {
       case Right(sent)    => sent
       case Left(released) =>
         released.get()
-        emitWhenReleased(event, details)
+        emitWhenReleased(cycle, event, details)
     }
 
   /** What a registration about to bind waits on: the attempt the next `initialize()` enters (the running one's, when
@@ -507,17 +514,18 @@ final private[openfeature] class ManagedProvider private (
     failure.foreach(e => throw e)
   }
 
-  // Under cycleLock. A new cycle after a shutdown: a fresh lane, and the provider's events attached again.
+  // Under cycleLock. A new cycle after a shutdown: a fresh lane, and the provider's events attached again, for this
+  // cycle. A shutdown that overlaps this initialize() has not detached the last cycle's callback, and never will.
   private def startCycle(): Unit = {
     if (shutDown) {
       shutDown = false
       generation += 1
-      lane.set(new OrderedEmitter((e, d) => emitWhenReleased(e, d)))
+      val cycle = generation
+      lane.set(new OrderedEmitter((e, d) => emitWhenReleased(cycle, e, d)))
+      if (attached.compareAndSet(true, false)) EventProviderAccess.detach(current.get())
     }
     attachDelegate()
   }
-
-  private def currentLane: OrderedEmitter = lane.get()
 
   /** Whether the current cycle's event lane still runs its thread. */
   private[openfeature] def laneRunning: Boolean = lane.get().isRunning
@@ -530,21 +538,32 @@ final private[openfeature] class ManagedProvider private (
       }
     }
 
-  // Under cycleLock. Events from a provider this wrapper has switched away from are dropped.
-  private def attachEvents(provider: OFFeatureProvider): Unit =
+  // Under cycleLock. The callback acts for this cycle and `provider` only: an event the provider's emitter delivers
+  // after a new cycle started, or after a switch away from `provider`, is dropped. Checked and enqueued under cycleLock,
+  // so neither can happen in between; the provider's message is read before, so its code never runs under the lock.
+  private def attachEvents(provider: OFFeatureProvider): Unit = {
+    val boundGeneration = generation
+    val boundLane       = lane.get()
     EventProviderAccess.attach(
       provider,
-      (event, details) =>
-        if (current.get() eq provider) {
-          // Recorded before the event reaches the slot, so a wait that reads the slot's ERROR finds its message.
+      (event, details) => {
+        val message =
           if (event == dev.openfeature.sdk.ProviderEvent.PROVIDER_ERROR)
-            lastError.set(Option(details).flatMap(d => Option(d.getMessage)).getOrElse(""))
-          val running = attempt.get()
-          if (event == dev.openfeature.sdk.ProviderEvent.PROVIDER_STALE && running.entered && !running.outcome.isDone)
-            currentLane.enqueue(event, details, () => running.stale.complete(()): Unit)
-          else currentLane.enqueue(event, details)
+            Some(Option(details).flatMap(d => Option(d.getMessage)).getOrElse(""))
+          else None
+        cycleLock.synchronized {
+          if (generation == boundGeneration && (current.get() eq provider)) {
+            // Recorded before the event reaches the slot, so a wait that reads the slot's ERROR finds its message.
+            message.foreach(lastError.set)
+            val running = attempt.get()
+            if (event == dev.openfeature.sdk.ProviderEvent.PROVIDER_STALE && running.entered && !running.outcome.isDone)
+              boundLane.enqueue(event, details, () => running.stale.complete(()): Unit)
+            else boundLane.enqueue(event, details)
+          }
         }
+      }
     )
+  }
 
   private def at(point: => LifecycleProbe.Point): Unit =
     if (!(probe eq LifecycleProbe.none))

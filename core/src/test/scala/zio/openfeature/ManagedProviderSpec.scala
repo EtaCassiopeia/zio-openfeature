@@ -234,6 +234,61 @@ object ManagedProviderSpec extends ZIOSpecDefault {
         _ <- ZIO.attemptBlocking(wrapper.shutdown())
       } yield assertTrue(arrived, !cycle)
     } @@ TestAspect.withLiveClock,
+    test("events the provider emits while a shutdown overlaps the next initialize() reach the new cycle") {
+      val release  = new CountDownLatch(1)
+      val entered  = new CountDownLatch(1)
+      val delegate = new Delegate {
+        override def shutdown(): Unit = {
+          entered.countDown(); val _ = release.await(10, TimeUnit.SECONDS); super.shutdown()
+        }
+      }
+      val wrapper = ManagedProvider(delegate)
+      val seen    = new CopyOnWriteArrayList[ProviderEvent]()
+      EventProviderAccess.attach(wrapper, (e, _) => { seen.add(e); () })
+      for {
+        _        <- initOn(wrapper, None).flatMap(_.join)
+        stopping <- ZIO.attemptBlocking(wrapper.shutdown()).fork
+        _        <- ZIO.attemptBlocking(entered.await(5, TimeUnit.SECONDS))
+        _        <- initOn(wrapper, None).flatMap(_.join)
+        // The last cycle's shutdown() still runs, so it has not detached anything.
+        _       <- ZIO.attemptBlocking(delegate.emitAndWait(ProviderEvent.PROVIDER_STALE))
+        arrived <- eventually(seen.contains(ProviderEvent.PROVIDER_STALE))
+        _       <- ZIO.succeed(release.countDown())
+        _       <- stopping.join
+        _       <- ZIO.attemptBlocking(wrapper.shutdown())
+      } yield assertTrue(arrived)
+    } @@ TestAspect.withLiveClock,
+    test("an ERROR the provider's emitter delivers after the next cycle started is dropped, with its message") {
+      val reached = new CountDownLatch(1)
+      val release = new CountDownLatch(1)
+      val held    = {
+        val b = ProviderEventDetails.builder()
+        b.message("from the last cycle")
+        new ProviderEventDetails(b) {
+          override def getMessage: String = {
+            reached.countDown(); val _ = release.await(10, TimeUnit.SECONDS); super.getMessage
+          }
+        }
+      }
+      val delegate = new Delegate
+      val wrapper  = ManagedProvider(delegate)
+      val seen     = new CopyOnWriteArrayList[ProviderEvent]()
+      EventProviderAccess.attach(wrapper, (e, _) => { seen.add(e); () })
+      for {
+        _       <- initOn(wrapper, None).flatMap(_.join)
+        emitted <- ZIO.succeed(delegate.emit(ProviderEvent.PROVIDER_ERROR, held))
+        _       <- ZIO.attemptBlocking(reached.await(5, TimeUnit.SECONDS))
+        _       <- ZIO.attemptBlocking(wrapper.shutdown())
+        _       <- initOn(wrapper, None).flatMap(_.join)
+        _       <- ZIO.succeed(release.countDown())
+        _       <- ZIO.attemptBlocking(emitted.await())
+        // A marker through the new cycle's lane: anything enqueued before it has been delivered by then.
+        _      <- ZIO.attemptBlocking(delegate.emitAndWait(ProviderEvent.PROVIDER_CONFIGURATION_CHANGED))
+        marker <- eventually(seen.contains(ProviderEvent.PROVIDER_CONFIGURATION_CHANGED))
+        message = wrapper.lastErrorMessage
+        _ <- ZIO.attemptBlocking(wrapper.shutdown())
+      } yield assertTrue(marker, !seen.contains(ProviderEvent.PROVIDER_ERROR), message.isEmpty)
+    } @@ TestAspect.withLiveClock,
     test("a provider's ERROR then STALE, a hundred times over, leaves the slot STALE every time") {
       ZIO
         .attemptBlocking {

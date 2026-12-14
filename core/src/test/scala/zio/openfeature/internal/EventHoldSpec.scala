@@ -154,6 +154,37 @@ object EventHoldSpec extends ZIOSpecDefault {
         _       <- ZIO.attemptBlocking(wrapper.shutdown())
       } yield assertTrue(first.holdsEvents, second ne first, !second.holdsEvents, arrived)
     },
+    test("an event a shutting-down cycle emitted, still on its lane when the next initialize() enters, is dropped") {
+      val shutdownEntered = new java.util.concurrent.CountDownLatch(1)
+      val shutdownRelease = new java.util.concurrent.CountDownLatch(1)
+      val delegate        = new Delegate {
+        override def shutdown(): Unit = {
+          shutdownEntered.countDown()
+          val _ = shutdownRelease.await(10, java.util.concurrent.TimeUnit.SECONDS)
+        }
+      }
+      val wrapper = ManagedProvider(delegate)
+      val seen    = new CopyOnWriteArrayList[ProviderEvent]()
+      EventProviderAccess.attach(wrapper, (e, _) => { seen.add(e); () })
+      for {
+        _        <- ZIO.attemptBlocking(wrapper.initialize(new ImmutableContext()))
+        stopping <- ZIO.attemptBlocking(wrapper.shutdown()).fork
+        _        <- ZIO.attemptBlocking(shutdownEntered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        // A binding of the next registration starts; the provider reports an ERROR from its shutdown meanwhile.
+        _ <- ZIO.succeed(wrapper.holdEventsForBind())
+        _ <- delegate.report(ProviderEvent.PROVIDER_ERROR)
+        _ <- ZIO.attemptBlocking(wrapper.initialize(new ImmutableContext()))
+        // The binding ends once the next cycle has started: the old lane's held ERROR is released then.
+        _ <- ZIO.succeed(wrapper.releaseEvents())
+        // A marker through the new cycle's lane, then a settle for the old lane's thread.
+        _      <- delegate.report(ProviderEvent.PROVIDER_CONFIGURATION_CHANGED)
+        marker <- eventually(seen.contains(ProviderEvent.PROVIDER_CONFIGURATION_CHANGED))
+        _      <- settle
+        _      <- ZIO.succeed(shutdownRelease.countDown())
+        _      <- stopping.join
+        _      <- ZIO.attemptBlocking(wrapper.shutdown())
+      } yield assertTrue(marker, !seen.contains(ProviderEvent.PROVIDER_ERROR))
+    },
     test("events are not held once the initialize() a binding handed over has entered before the binding ends") {
       val (delegate, wrapper, seen) = wrapped()
       val attempt                   = wrapper.arm().attempt

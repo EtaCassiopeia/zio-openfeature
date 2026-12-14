@@ -325,11 +325,12 @@ final private[openfeature] class FeatureFlagsLive(
     * Caveat: re-registration starts a fresh state manager for the old provider, so the SDK calls its `initialize()`
     * again (an Optimizely poller restarts, an OFREP client re-fetches, ...) — unless the old provider is still bound to
     * another domain of a shared API, whose READY manager is reused and skips re-init. An event the old provider reports
-    * meanwhile does not skip it: the wrapper holds its events until that `initialize()` has entered. It is never called
-    * for an old provider whose `initialize()` has not returned, or has not started yet on the SDK's executor (a
-    * timed-out swap's, or the async build's): that would run two of its `initialize()` calls at once. It refuses one
-    * whose `shutdown()` is still running after `SdkShutDownWait` (the async build's init watchdog shuts the provider
-    * down while it stays bound): initialized again, it would be closed when that call returns, while serving.
+    * meanwhile does not skip it: the wrapper holds its events until that `initialize()` has entered. A state it
+    * reported before the re-registration, still on its way to the SDK, is dropped: the re-initialization supersedes it.
+    * It is never called for an old provider whose `initialize()` has not returned, or has not started yet on the SDK's
+    * executor (a timed-out swap's, or the async build's): that would run two of its `initialize()` calls at once. It
+    * refuses one whose `shutdown()` is still running after `SdkShutDownWait` (the async build's init watchdog shuts the
+    * provider down while it stays bound): initialized again, it would be closed when that call returns, while serving.
     */
   private def restoreSdkRegistration(
     oldProvider: Bound,

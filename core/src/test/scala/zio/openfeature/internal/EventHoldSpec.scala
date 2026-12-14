@@ -185,6 +185,35 @@ object EventHoldSpec extends ZIOSpecDefault {
         _      <- ZIO.attemptBlocking(wrapper.shutdown())
       } yield assertTrue(marker, !seen.contains(ProviderEvent.PROVIDER_ERROR))
     },
+    test(
+      "a state event reported under a registration a later binding replaced is dropped; a configuration change is not"
+    ) {
+      val (delegate, wrapper, seen) = wrapped()
+      val (first, second)           = (new AnyRef, new AnyRef)
+      for {
+        _       <- ZIO.succeed { wrapper.registered(first); wrapper.holdEventsForBind() }
+        _       <- delegate.report(ProviderEvent.PROVIDER_ERROR)
+        _       <- delegate.report(ProviderEvent.PROVIDER_CONFIGURATION_CHANGED)
+        _       <- ZIO.succeed { wrapper.registered(second); wrapper.releaseEvents() }
+        _       <- delegate.report(ProviderEvent.PROVIDER_STALE)
+        arrived <- eventually(seen.contains(ProviderEvent.PROVIDER_STALE))
+        _       <- ZIO.attemptBlocking(wrapper.shutdown())
+      } yield assertTrue(
+        arrived,
+        seenNow(seen) == List(ProviderEvent.PROVIDER_CONFIGURATION_CHANGED, ProviderEvent.PROVIDER_STALE)
+      )
+    },
+    test("a binding that reuses the registration's state manager drops nothing") {
+      val (delegate, wrapper, seen) = wrapped()
+      val manager                   = new AnyRef
+      for {
+        _       <- ZIO.succeed { wrapper.registered(manager); wrapper.holdEventsForBind() }
+        _       <- delegate.report(ProviderEvent.PROVIDER_ERROR)
+        _       <- ZIO.succeed { wrapper.registered(manager); wrapper.releaseEvents() }
+        arrived <- eventually(seen.contains(ProviderEvent.PROVIDER_ERROR))
+        _       <- ZIO.attemptBlocking(wrapper.shutdown())
+      } yield assertTrue(arrived)
+    },
     test("events are not held once the initialize() a binding handed over has entered before the binding ends") {
       val (delegate, wrapper, seen) = wrapped()
       val attempt                   = wrapper.arm().attempt

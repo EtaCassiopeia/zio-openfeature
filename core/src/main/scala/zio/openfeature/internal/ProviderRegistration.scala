@@ -423,7 +423,8 @@ private[openfeature] object ProviderRegistration {
               holding = true
             },
             // A registration bound NOT_READY leads to an initialize() of the wrapper: counted from here.
-            (state, replacing, manager) =>
+            (state, replacing, manager) => {
+              wrapper.registered(manager)
               if (state == ProviderState.NOT_READY) {
                 wrapper.submitted(attempt, replacing, manager)
                 val previous = claimed
@@ -436,6 +437,7 @@ private[openfeature] object ProviderRegistration {
                 release()
                 endHold()
               }
+            }
           )
         catch {
           case e: Throwable =>

@@ -51,17 +51,21 @@ mutants = {
     'the forwarder waits for the lane': ('ForwardNeverBlocks', spec, [
         ('      with e \\in inflight do', '      await queue = <<>>;\n      with e \\in inflight do')]),
     # The hold is read, then the listener captured, in two steps: the bind installs the new manager in between.
-    'the lane checks the hold outside the wrapper\'s lock': ('InitNotSkipped', spec, [(
-        '      await ~Held;\n      if Dropping then',
-        '      await ~Held;\n  LCapture:\n      if Dropping then')]),
+    # Either invariant may be the first TLC reports: the new manager is reached before the init task reads it.
+    'the lane checks the hold outside the wrapper\'s lock': (('InitNotSkipped', 'NoStaleStateOverReinit'), spec, [(
+        '      await ~Held;\n      if Dropping',
+        '      await ~Held;\n  LCapture:\n      if Dropping')]),
     # A shutdown that cancels the queued call releases the held emissions to the manager the bind made.
     'held emissions of a cancelled call reach the new manager': ('InitNotSkipped', spec, [
-        ('      if Dropping then', '      if FALSE then')]),
+        ('      if Dropping \\/ tag', '      if FALSE \\/ tag')]),
+    # The lane hands over an emission reported under the registration the bind replaced.
+    'the lane does not check the registration an emission was reported under': ('NoStaleStateOverReinit', spec, [
+        ('      if Dropping \\/ tag[laneCur] # reg then', '      if Dropping then')]),
 }
 missed = []
 for name, (expected, module, edits) in mutants.items():
     verdict, out = tlc(jar, edit(module, edits, name), lane_cfg)
-    if verdict == expected:
+    if verdict in (expected if isinstance(expected, tuple) else (expected,)):
         print(f'{name}: caught ({verdict})')
     else:
         print(f'{name}: NOT CAUGHT as {expected}, got {verdict}\n{out}')
@@ -76,7 +80,8 @@ else:
     missed.append('setProviderAndWait')
 # No hold: an emission handed over after the bind reaches the new manager before the SDK's init task reads it.
 verdict, out = tlc(jar, spec, edit(lane_cfg, [('Gated = TRUE', 'Gated = FALSE')], 'Lane.cfg'))
-if verdict == 'InitNotSkipped':
+# Either invariant may be the first TLC reports: an emission reaches the new manager before the init task reads it.
+if verdict in ('InitNotSkipped', 'NoStaleStateOverReinit'):
     print(f'the wrapper does not hold its emissions: caught ({verdict})')
 else:
     print(f'the wrapper does not hold its emissions: NOT CAUGHT as InitNotSkipped, got {verdict}\n{out}')

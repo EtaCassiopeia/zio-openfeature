@@ -32,6 +32,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **An ERROR the previous provider reported before a failed swap's rollback no longer reaches it after the rollback's
+  re-initialization** (#1140). The rollback registers the previous provider again, and the event, still on the way
+  to the SDK, was written into the new registration after its re-initialization set READY, so the provider stayed
+  `Error`. A READY, STALE or ERROR reported under a registration a later binding replaced is now dropped; a
+  configuration change is still delivered.
 - **An event a provider reported in an earlier cycle, or as the fallback `fromAcquireAsync` switched away from, no
   longer lands on the current registration** (#1138, #1135). The provider's emitter runs the library's event callback
   late, and the callback read the lane, the attempt and the last error message when it ran, so an ERROR from before a

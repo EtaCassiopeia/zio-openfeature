@@ -30,10 +30,10 @@ import java.util.concurrent.{ExecutorService, Executors, RejectedExecutionExcept
   * Not covered: two emissions the owner's delegate issues back to back without awaiting them. Its own pool can swap
   * them before any lane sees them.
   */
-final private[openfeature] class OrderedEmitter(emit: (ProviderEvent, ProviderEventDetails) => Awaitable) {
+final private[openfeature] class OrderedEmitter(emit: (ProviderEvent, ProviderEventDetails, AnyRef) => Awaitable) {
   import OrderedEmitter._
 
-  def this(owner: EventProvider) = this(owner.emit(_, _))
+  def this(owner: EventProvider) = this((event, details, _) => owner.emit(event, details))
 
   private var state: State = State.Idle // guarded by `this`
 
@@ -45,12 +45,16 @@ final private[openfeature] class OrderedEmitter(emit: (ProviderEvent, ProviderEv
   }
 
   /** Hand `event` to the owner's emitter after every emission enqueued before it. A no-op once closed. */
-  def enqueue(event: ProviderEvent, details: ProviderEventDetails): Unit = enqueue(event, details, () => ())
+  def enqueue(event: ProviderEvent, details: ProviderEventDetails): Unit = enqueue(event, details, () => (), null)
 
   /** [[enqueue]], then `delivered` on the lane once the SDK has applied the emission (or dropped it). */
   def enqueue(event: ProviderEvent, details: ProviderEventDetails, delivered: () => Unit): Unit =
+    enqueue(event, details, delivered, null)
+
+  /** [[enqueue]] with `delivered`; `tag` reaches the owner's emit step with the emission. */
+  def enqueue(event: ProviderEvent, details: ProviderEventDetails, delivered: () => Unit, tag: AnyRef): Unit =
     executor().foreach { ex =>
-      try ex.execute { () => emitAndAwait(event, details); delivered() }
+      try ex.execute { () => emitAndAwait(event, details, tag); delivered() }
       catch { case _: RejectedExecutionException => () } // closed between the read and the submit
     }
 
@@ -89,8 +93,8 @@ final private[openfeature] class OrderedEmitter(emit: (ProviderEvent, ProviderEv
   // Dropped, as the wrappers dropped a failed emission before the lane: the owner's emitter rejects once the owner has
   // shut down, and an emission it can no longer deliver has no one to reach. Catching here also keeps the lane's thread,
   // and drops an emission whose hold `close()` interrupted.
-  private def emitAndAwait(event: ProviderEvent, details: ProviderEventDetails): Unit =
-    try emit(event, details).await(): Unit
+  private def emitAndAwait(event: ProviderEvent, details: ProviderEventDetails, tag: AnyRef): Unit =
+    try emit(event, details, tag).await(): Unit
     catch { case _: Exception => () }
 }
 

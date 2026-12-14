@@ -46,11 +46,13 @@ import zio._
   *   - '''Events''': a provider that is an `EventProvider` is attached here, not by the SDK, and each event it emits is
   *     re-emitted through an [[OrderedEmitter]], so the slot's state follows the order in which the wrapper received
   *     the events. An event belongs to the cycle, and the delegate, it was attached for, and is dropped once either has
-  *     changed: a callback the provider's emitter runs late never reaches a later cycle's registration. The lane holds
-  *     them back from a binding's start until the `initialize()` it hands the SDK has entered or been refused
-  *     ([[holdEventsForBind]]): an event emitted in between would reach the state manager the binding made and move it
-  *     off NOT_READY, and the SDK would then skip that call. Not covered: two emissions the provider issues back to
-  *     back without awaiting them, which its own emitter pool can swap before they arrive here.
+  *     changed: a callback the provider's emitter runs late never reaches a later cycle's registration. A READY, STALE
+  *     or ERROR reported under an earlier SDK registration of the wrapper is dropped too, since that registration's
+  *     successor initializes it afresh; a configuration change is delivered. The lane holds them back from a binding's
+  *     start until the `initialize()` it hands the SDK has entered or been refused ([[holdEventsForBind]]): an event
+  *     emitted in between would reach the state manager the binding made and move it off NOT_READY, and the SDK would
+  *     then skip that call. Not covered: two emissions the provider issues back to back without awaiting them, which
+  *     its own emitter pool can swap before they arrive here.
   *
   * Locks: the attachment to the provider carries a lock of its own, so the provider's emitter tasks never take the
   * API's lock; only this wrapper's emissions do, from the lane. The attachment's callback takes `cycleLock` briefly to
@@ -88,8 +90,11 @@ final private[openfeature] class ManagedProvider private (
   private var eventsReleased: CompletableFuture[Unit] = CompletableFuture.completedFuture(())
   // Guarded by cycleLock. The SDK state managers this wrapper's bindings were handed, by identity, held weakly.
   private val managersSeen = new java.util.WeakHashMap[AnyRef, java.lang.Boolean]()
+  // Guarded by cycleLock. The SDK state manager the last binding of this wrapper was handed: its registration.
+  private var registration: AnyRef = null
   // Replaced under cycleLock. Each attachment's callback captures the lane of the cycle it was attached in.
-  private val lane = new AtomicReference[OrderedEmitter](new OrderedEmitter((e, d) => emitWhenReleased(0L, e, d)))
+  private val lane =
+    new AtomicReference[OrderedEmitter](new OrderedEmitter((e, d, at) => emitWhenReleased(0L, at, e, d)))
   // Set by unlessShutDownSince around a retry's blocking call; the SDK's manager runs initialize() on that thread.
   private val retryFence = new ThreadLocal[java.lang.Long]()
   // Set by resettingRegistration around the SDK manager's reset, which calls shutdown() on that thread.
@@ -185,6 +190,11 @@ final private[openfeature] class ManagedProvider private (
       if (managersSeen.put(manager, java.lang.Boolean.TRUE) == null) armed.holdEvents()
     }
 
+  /** Records `manager`, the SDK's state manager of the slot a binding of this wrapper just made or reused, as the
+    * wrapper's registration. Under the API's lock, right after the SDK installed it.
+    */
+  private[internal] def registered(manager: AnyRef): Unit = cycleLock.synchronized { registration = manager }
+
   /** Holds the wrapper's events back from now until the binding about to start has recorded what it handed the SDK
     * ([[submitted]]), and then while that `initialize()` is queued. Under the API's lock, before the binding installs
     * its state manager, so the lane cannot emit to that manager first. Each call is ended by one [[releaseEvents]],
@@ -218,19 +228,28 @@ final private[openfeature] class ManagedProvider private (
   // while a cancelled call is queued is dropped: that call's registration never serves, and an emission reaching it
   // would make the SDK skip the call, which would then never enter and read as queued for good. An emission of a cycle
   // a later one has replaced is dropped too: its lane still drains after the next initialize() has entered, and the
-  // emission would reach that cycle's registration.
+  // emission would reach that cycle's registration. A READY, STALE or ERROR the provider reported under an earlier
+  // registration is dropped as well: the later registration's initialize() supersedes it, as it would have, had the
+  // SDK received it when reported. A configuration change is still true afterwards, and goes through.
   @scala.annotation.tailrec
-  private def emitWhenReleased(cycle: Long, event: ProviderEvent, details: ProviderEventDetails): Awaitable =
+  private def emitWhenReleased(
+    cycle: Long,
+    reportedUnder: AnyRef,
+    event: ProviderEvent,
+    details: ProviderEventDetails
+  ): Awaitable =
     cycleLock.synchronized {
       if (generation != cycle) Right(Awaitable.FINISHED)
       else if (eventsHeld) Left(eventsReleased)
+      else if (event != ProviderEvent.PROVIDER_CONFIGURATION_CHANGED && (registration ne reportedUnder))
+        Right(Awaitable.FINISHED)
       else if (queuedCall.exists(_.holdsEvents)) Right(Awaitable.FINISHED)
       else Right(emit(event, details))
     } match {
       case Right(sent)    => sent
       case Left(released) =>
         released.get()
-        emitWhenReleased(cycle, event, details)
+        emitWhenReleased(cycle, reportedUnder, event, details)
     }
 
   /** What a registration about to bind waits on: the attempt the next `initialize()` enters (the running one's, when
@@ -521,7 +540,7 @@ final private[openfeature] class ManagedProvider private (
       shutDown = false
       generation += 1
       val cycle = generation
-      lane.set(new OrderedEmitter((e, d) => emitWhenReleased(cycle, e, d)))
+      lane.set(new OrderedEmitter((e, d, at) => emitWhenReleased(cycle, at, e, d)))
       if (attached.compareAndSet(true, false)) EventProviderAccess.detach(current.get())
     }
     attachDelegate()
@@ -557,8 +576,8 @@ final private[openfeature] class ManagedProvider private (
             message.foreach(lastError.set)
             val running = attempt.get()
             if (event == dev.openfeature.sdk.ProviderEvent.PROVIDER_STALE && running.entered && !running.outcome.isDone)
-              boundLane.enqueue(event, details, () => running.stale.complete(()): Unit)
-            else boundLane.enqueue(event, details)
+              boundLane.enqueue(event, details, () => running.stale.complete(()): Unit, registration)
+            else boundLane.enqueue(event, details, () => (), registration)
           }
         }
       }

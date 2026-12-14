@@ -231,11 +231,14 @@ final private[openfeature] class LongAwareMultiProvider(
       case List((only, indices)) => rethrowFirst(indices.flatMap(_ => Try(only.shutdown()).failed.toOption))
       case _                     =>
         val failures = new java.util.concurrent.ConcurrentHashMap[Int, Throwable]()
-        val threads  = groups.map { case (child, indices) =>
+        // Named after the caller first: a member's shutdown is the caller's, the SDK's or the library's, as it was when
+        // it ran on the caller's thread.
+        val caller  = Thread.currentThread().getName
+        val threads = groups.map { case (child, indices) =>
           val name = Try(child.getMetadata.getName).getOrElse("unknown")
           val t    = new Thread(
             () => indices.foreach(i => Try(child.shutdown()).failed.foreach(e => failures.put(i, e): Unit)),
-            s"openfeature-multi-provider-shutdown-$name"
+            s"$caller/multi-provider-shutdown-$name"
           )
           t.setDaemon(true)
           t.start()

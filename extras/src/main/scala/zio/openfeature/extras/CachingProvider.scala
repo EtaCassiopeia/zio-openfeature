@@ -12,6 +12,7 @@ import dev.openfeature.sdk.{
   TrackingEventDetails,
   Value
 }
+import dev.openfeature.sdk.exceptions.FatalError
 import zio._
 import zio.cache.{Cache, CacheStats, Lookup}
 import zio.openfeature.FeatureFlagError
@@ -186,7 +187,13 @@ final class CachingProvider private (
     lane.enqueue(event, details)
   }
 
-  private def attachDelegate(): Unit = channel.attach()
+  // Single-use: the lane and the SDK emitter `super.shutdown()` stops are not replaced, so a wrapper shut down once
+  // refuses a new initialize() rather than serve without its delegate's events. Checked and attached under one lock,
+  // so a shutdown cannot fall between them and leave the delegate's channel held for a closed lane.
+  private def attachDelegate(): Unit = lifecycleLock.synchronized {
+    if (shutdownRan.get()) throw new FatalError("CachingProvider was shut down; create a new instance")
+    channel.attach()
+  }
 
   override def initialize(context: OFEvaluationContext): Unit = {
     attachDelegate()
@@ -200,14 +207,14 @@ final class CachingProvider private (
 
   override def isDomainScoped(): Boolean = underlying.isDomainScoped()
 
-  private val shutdownRan = new AtomicBoolean(false)
+  private val shutdownRan   = new AtomicBoolean(false)
+  private val lifecycleLock = new Object
 
   // `super.shutdown()` (EventProvider's) last: it is what stops this wrapper's own event emitter. It waits up to
   // a few seconds for in-flight emissions to drain. Idempotent: a wrapper that is both scoped and registered
   // with `FeatureFlags` is shut down by the SDK and by the scope finalizer, and the delegate must see only the first.
   override def shutdown(): Unit =
-    if (shutdownRan.compareAndSet(false, true)) {
-      channel.detach()
+    if (lifecycleLock.synchronized(shutdownRan.compareAndSet(false, true) && { channel.detach(); true })) {
       lane.close()
       invalidateAllNow()
       try underlying.shutdown()

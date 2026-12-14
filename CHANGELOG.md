@@ -32,6 +32,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Installing a shut-down `CachingProvider` or `CircuitBreakerProvider` again now fails with `FatalError`** (#1141).
+  Such a wrapper's event lane and emitter were already closed, so it served without its delegate's events, initialized
+  the delegate again and never shut it down again. `initialize()` after `shutdown()` now refuses, the instance keeps
+  the provider it had, and the delegate is free for a new wrapper. A registry retry after the init watchdog shut such
+  a wrapper down fails with `FatalError` too.
 - **A swap's or build's reconcile no longer applies a slot state that a bridge event has since replaced** (#1139).
   The reconcile read the SDK's state for the slot in one effect and applied it in a later lifecycle step, so a bridge
   event applied in between was overwritten: a READY left the instance `Error`, or an ERROR left it `Ready`, until

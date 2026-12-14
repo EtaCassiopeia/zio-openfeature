@@ -12,7 +12,7 @@ import dev.openfeature.sdk.{
   TrackingEventDetails,
   Value
 }
-import dev.openfeature.sdk.exceptions.GeneralError
+import dev.openfeature.sdk.exceptions.{FatalError, GeneralError}
 import zio._
 import zio.openfeature.FeatureFlagError
 import zio.openfeature.internal.{OrderedEmitter, ProviderCalls, Timeouts}
@@ -213,9 +213,15 @@ final class CircuitBreakerProvider private (
     if (forward) lane.enqueue(event, details)
   }
 
-  private def doInitialize(runDelegateInit: => Unit): Unit =
-    try {
+  private def doInitialize(runDelegateInit: => Unit): Unit = {
+    // Single-use: the lane and the SDK emitter `super.shutdown()` stops are not replaced, so a wrapper shut down once
+    // refuses a new initialize(). Before the `try`: a refusal does not trip the breaker. Checked and attached under one
+    // lock, so a shutdown cannot fall between them and leave the delegate's channel held for a closed lane.
+    lifecycleLock.synchronized {
+      if (shutdownRan.get()) throw new FatalError("CircuitBreakerProvider was shut down; create a new instance")
       channel.attach()
+    }
+    try {
       runDelegateInit
       checkDelegateState()
     } catch {
@@ -225,6 +231,7 @@ final class CircuitBreakerProvider private (
         breaker.trip()
         throw e
     }
+  }
 
   override def initialize(context: OFEvaluationContext): Unit =
     doInitialize(underlying.initialize(context))
@@ -234,14 +241,14 @@ final class CircuitBreakerProvider private (
 
   override def isDomainScoped(): Boolean = underlying.isDomainScoped()
 
-  private val shutdownRan = new AtomicBoolean(false)
+  private val shutdownRan   = new AtomicBoolean(false)
+  private val lifecycleLock = new Object
 
   // `super.shutdown()` (EventProvider's) last: it is what stops this wrapper's own event emitter. It waits up to
   // a few seconds for in-flight emissions to drain. Idempotent: a wrapper that is both scoped and registered
   // with `FeatureFlags` is shut down by the SDK and by the scope finalizer, and the delegate must see only the first.
   override def shutdown(): Unit =
-    if (shutdownRan.compareAndSet(false, true)) {
-      channel.detach()
+    if (lifecycleLock.synchronized(shutdownRan.compareAndSet(false, true) && { channel.detach(); true })) {
       lane.close()
       try underlying.shutdown()
       finally super.shutdown()

@@ -1113,8 +1113,9 @@ final private[openfeature] class FeatureFlagsLive(
             case Some(refusal) => ZIO.left(refusal)
             case None          =>
               ZIO
-                .attempt(Right(switch.switchTo(next)))
+                .attempt(switch.switchTo(next))
                 .tapError(_ => lifecycle.run(LifecycleInput.Reinstall(switch, oldName)))
+                .flatMap(switched => takeSwitchedState(switch, switched).as(Right(switched.replaced)))
           }
         }
       }
@@ -1126,6 +1127,25 @@ final private[openfeature] class FeatureFlagsLive(
       // The replaced delegate's shutdown too: an interrupt there (the layer's release) would fail the swap after the
       // flip, and the caller would then discard `next`, which now serves. The shutdown is bounded.
       .uninterruptible
+
+  /** After a switch, the stack's state replaces what the fallback reported: once the slot has applied the state the
+    * switch announced (bounded, like the lane's own close), the status takes the slot's state as a swap's would. Also
+    * when the switch announced none: the slot reads READY then, and a status the fallback left on `Fatal` still leaves
+    * it. Under `swapLock`, as a swap's status is.
+    */
+  private def takeSwitchedState(switch: ManagedProvider, switched: ManagedProvider.Switched): UIO[Unit] = {
+    val applied = ZIO
+      .fromCompletableFuture(
+        switched.delivered.thenApply[AnyRef](_ => null).orTimeout(3L, java.util.concurrent.TimeUnit.SECONDS)
+      )
+      .unit
+      .catchAll(_ =>
+        ZIO.logWarning(
+          s"the SDK did not apply the switched provider's ${switched.announced.mkString} within 3s; the status takes the slot as it reads"
+        )
+      )
+    applied *> eventBridge.applySwitched(switch.lastErrorMessage.getOrElse("")).unit
+  }
 
   /** The API's evaluation context, which the SDK passes to `initialize()`; `fromAcquireAsync` initializes its composed
     * stack itself and passes the same.

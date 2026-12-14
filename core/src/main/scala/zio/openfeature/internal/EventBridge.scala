@@ -69,6 +69,27 @@ final private[openfeature] class EventBridge(
     probe.at(LifecycleProbe.Point.ApplySignal(signal)) *>
       lifecycle.run(LifecycleInput.Status(signal)).map(_.transitioned).tap(statusWritten)
 
+  /** After `fromAcquireAsync`'s switch: the status takes the state of this client's slot, read inside the serialized
+    * write, as a swap's success sets it (leaving `Fatal` too). The slot then reads the stack's state, or a later one
+    * the stack has reported since, never the fallback's. `errorMessage` words an ERROR or FATAL slot.
+    */
+  private[openfeature] def applySwitched(errorMessage: => String): UIO[Option[ProviderStatus]] =
+    lifecycle
+      .runWith { _ =>
+        val settled = scala.util.Try(client.getProviderState).toOption.flatMap(Option(_)) match {
+          case Some(JavaProviderState.STALE) => ProviderRegistration.Settled.Stale
+          case Some(JavaProviderState.ERROR) => ProviderRegistration.Settled.Error(errorMessage)
+          case Some(JavaProviderState.FATAL) => ProviderRegistration.Settled.Fatal(errorMessage)
+          case _                             => ProviderRegistration.Settled.Ready
+        }
+        val signal = Signal.SwapSucceeded(settled)
+        (LifecycleInput.Status(signal), signal)
+      }
+      .flatMap { case (signal, outcome) =>
+        probe
+          .at(LifecycleProbe.Point.ApplySignal(signal)) *> statusWritten(outcome.transitioned).as(outcome.transitioned)
+      }
+
   private def statusWritten(transitioned: Option[ProviderStatus]): UIO[Unit] =
     ZIO.foreachDiscard(transitioned)(next => probe.at(LifecycleProbe.Point.StatusWritten(next)))
 

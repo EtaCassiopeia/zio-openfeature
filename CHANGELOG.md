@@ -32,6 +32,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A `fromAcquireAsync` stack switched in after the fallback reported STALE, ERROR or FATAL no longer keeps the
+  fallback's state** (#1134). The switch only renamed the instance and flipped the wrapper's delegate, so the status
+  and the SDK's slot kept what the fallback last reported, and a fatal one failed every evaluation the healthy stack
+  could have answered. The switch now has the wrapper's event lane emit the stack's state after everything the
+  fallback reported, waits (at most 3 s) for the SDK to apply it, and sets the status from the slot as a swap does. A
+  switch from a fallback that reported nothing emits nothing new.
 - **An ERROR the previous provider reported before a failed swap's rollback no longer reaches it after the rollback's
   re-initialization** (#1140). The rollback registers the previous provider again, and the event, still on the way
   to the SDK, was written into the new registration after its re-initialization set READY, so the provider stayed

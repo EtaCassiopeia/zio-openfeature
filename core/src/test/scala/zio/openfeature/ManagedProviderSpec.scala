@@ -362,7 +362,7 @@ object ManagedProviderSpec extends ZIOSpecDefault {
       val switch = ManagedProvider.switchable(first)
       for {
         _        <- initOn(switch, None).flatMap(_.join)
-        replaced <- ZIO.attempt(switch.switchTo(next))
+        replaced <- ZIO.attempt(switch.switchTo(next).replaced)
       } yield assertTrue(
         replaced eq first,
         switch.delegate eq next,
@@ -389,6 +389,50 @@ object ManagedProviderSpec extends ZIOSpecDefault {
         reusable <- ZIO.attempt(EventProviderAccess.attach(first, (_, _) => ())).either
         _        <- ZIO.attemptBlocking(switch.shutdown())
       } yield assertTrue(arrived, seen.toArray.toList == List(ProviderEvent.PROVIDER_STALE), reusable.isRight)
+    } @@ TestAspect.withLiveClock,
+    test("a switch after the replaced provider reported STALE announces the next one's READY, after that STALE") {
+      val first  = new Delegate
+      val next   = new Delegate
+      val switch = ManagedProvider.switchable(first)
+      val seen   = new CopyOnWriteArrayList[ProviderEvent]()
+      EventProviderAccess.attach(switch, (e, _) => { seen.add(e); () })
+      for {
+        _        <- initOn(switch, None).flatMap(_.join)
+        _        <- ZIO.attemptBlocking(first.emitAndWait(ProviderEvent.PROVIDER_STALE))
+        switched <- ZIO.attempt(switch.switchTo(next))
+        applied  <- ZIO.fromCompletableFuture(switched.delivered.thenApply[AnyRef](_ => null)).timeout(5.seconds)
+        _        <- ZIO.attemptBlocking(switch.shutdown())
+      } yield assertTrue(
+        switched.announced.contains(ProviderState.READY),
+        applied.isDefined,
+        seen.toArray.toList == List(ProviderEvent.PROVIDER_STALE, ProviderEvent.PROVIDER_READY)
+      )
+    } @@ TestAspect.withLiveClock,
+    test("a switch announces nothing when the slot already reads READY and the next provider is READY") {
+      val switch = ManagedProvider.switchable(new Delegate)
+      for {
+        _        <- initOn(switch, None).flatMap(_.join)
+        switched <- ZIO.attempt(switch.switchTo(new Delegate))
+        _        <- ZIO.attemptBlocking(switch.shutdown())
+      } yield assertTrue(switched.announced.isEmpty, switched.delivered.isDone)
+    } @@ TestAspect.withLiveClock,
+    test("a switch to a provider that reads STALE announces STALE, not READY") {
+      val next = new Delegate {
+        @scala.annotation.nowarn("msg=deprecated")
+        override def getState: ProviderState = ProviderState.STALE
+      }
+      val switch = ManagedProvider.switchable(new Delegate)
+      val seen   = new CopyOnWriteArrayList[ProviderEvent]()
+      EventProviderAccess.attach(switch, (e, _) => { seen.add(e); () })
+      for {
+        _        <- initOn(switch, None).flatMap(_.join)
+        switched <- ZIO.attempt(switch.switchTo(next))
+        _        <- ZIO.fromCompletableFuture(switched.delivered.thenApply[AnyRef](_ => null)).timeout(5.seconds)
+        _        <- ZIO.attemptBlocking(switch.shutdown())
+      } yield assertTrue(
+        switched.announced.contains(ProviderState.STALE),
+        seen.toArray.toList == List(ProviderEvent.PROVIDER_STALE)
+      )
     } @@ TestAspect.withLiveClock,
     test("switchTo refuses a provider already attached elsewhere and keeps its delegate") {
       val first  = new Delegate

@@ -92,6 +92,9 @@ final private[openfeature] class ManagedProvider private (
   private val managersSeen = new java.util.WeakHashMap[AnyRef, java.lang.Boolean]()
   // Guarded by cycleLock. The SDK state manager the last binding of this wrapper was handed: its registration.
   private var registration: AnyRef = null
+  // Guarded by cycleLock. The state this cycle's forwarded events, or a switch's announcement, move the slot to; null
+  // until one does.
+  private var slotState: ProviderState = null
   // Replaced under cycleLock. Each attachment's callback captures the lane of the cycle it was attached in.
   private val lane =
     new AtomicReference[OrderedEmitter](new OrderedEmitter((e, d, at) => emitWhenReleased(0L, at, e, d)))
@@ -126,18 +129,36 @@ final private[openfeature] class ManagedProvider private (
 
   /** Route everything to `next`, which must already be initialized, and return the replaced delegate, which the caller
     * owns and shuts down. `next`'s events are forwarded from now on and the replaced delegate's are dropped and
-    * detached. Throws `IllegalStateException`, changing nothing, when `next` is an `EventProvider` already attached
-    * elsewhere, when this cycle has been shut down (the shutdown reached the delegate it held), or when the wrapper is
-    * not switchable.
+    * detached. The slot then takes `next`'s state: unless the slot already reads READY from this cycle's `initialize()`
+    * and `next` is READY, the wrapper's lane emits `next`'s state after everything the replaced delegate reported, and
+    * [[ManagedProvider.Switched]] says which state and when the SDK has applied it. Throws `IllegalStateException`,
+    * changing nothing, when `next` is an `EventProvider` already attached elsewhere, when this cycle has been shut down
+    * (the shutdown reached the delegate it held), or when the wrapper is not switchable.
     */
-  def switchTo(next: OFFeatureProvider): OFFeatureProvider =
+  def switchTo(next: OFFeatureProvider): ManagedProvider.Switched =
     cycleLock.synchronized {
       if (!switchable) throw new IllegalStateException("this provider's wrapper is not switchable")
       if (shutDown) throw new IllegalStateException("the provider was shut down; it no longer switches")
       attachEvents(next)
       val old = current.getAndSet(next)
       EventProviderAccess.detach(old)
-      old
+      // Read after the flip: an event of `next` that passed its callback's check is enqueued after this, so it is newer
+      // than the state read here, or the state already reflects it. `next` has been verified initialized, so a throw
+      // reads as READY rather than undo a flip already made.
+      @scala.annotation.nowarn("msg=deprecated")
+      val state     = scala.util.Try(next.getState).toOption.flatMap(Option(_)).getOrElse(ProviderState.READY)
+      val delivered = new CompletableFuture[Unit]()
+      val initOk    = { val o = attempt.get().outcome; o.isDone && !o.isCompletedExceptionally }
+      val quiet     = state == ProviderState.READY && initOk && (slotState == null || slotState == ProviderState.READY)
+      ManagedProvider.announcement(state).filterNot(_ => quiet) match {
+        case Some((event, details)) =>
+          slotState = state
+          lane.get().enqueue(event, details, () => delivered.complete(()): Unit, registration)
+          ManagedProvider.Switched(old, Some(state), delivered)
+        case None =>
+          delivered.complete(()): Unit
+          ManagedProvider.Switched(old, None, delivered)
+      }
     }
 
   /** How many `initialize()` calls are running for `domain` (the default slot for `None`). */
@@ -540,6 +561,7 @@ final private[openfeature] class ManagedProvider private (
       shutDown = false
       generation += 1
       val cycle = generation
+      slotState = null
       lane.set(new OrderedEmitter((e, d, at) => emitWhenReleased(cycle, at, e, d)))
       if (attached.compareAndSet(true, false)) EventProviderAccess.detach(current.get())
     }
@@ -574,6 +596,7 @@ final private[openfeature] class ManagedProvider private (
           if (generation == boundGeneration && (current.get() eq provider)) {
             // Recorded before the event reaches the slot, so a wait that reads the slot's ERROR finds its message.
             message.foreach(lastError.set)
+            ManagedProvider.stateAfter(event).foreach(slotState = _)
             val running = attempt.get()
             if (event == dev.openfeature.sdk.ProviderEvent.PROVIDER_STALE && running.entered && !running.outcome.isDone)
               boundLane.enqueue(event, details, () => running.stale.complete(()): Unit, registration)
@@ -702,6 +725,41 @@ private[openfeature] object ManagedProvider {
       handed.set(true)
     }
   }
+
+  /** What [[ManagedProvider.switchTo]] did: the delegate it replaced, which the caller shuts down, and the state it had
+    * the wrapper's lane announce for the next delegate, if any; `delivered` completes once the SDK has applied that
+    * announcement, or dropped it (at once when there is none).
+    */
+  final case class Switched(
+    replaced: OFFeatureProvider,
+    announced: Option[ProviderState],
+    delivered: CompletableFuture[Unit]
+  )
+
+  /** The state the SDK's state manager takes for a provider event, as far as a switch needs it: READY, STALE, or ERROR
+    * (FATAL too: neither is READY); none for a configuration change. The provider's details are not read.
+    */
+  private def stateAfter(event: ProviderEvent): Option[ProviderState] = event match {
+    case ProviderEvent.PROVIDER_READY => Some(ProviderState.READY)
+    case ProviderEvent.PROVIDER_STALE => Some(ProviderState.STALE)
+    case ProviderEvent.PROVIDER_ERROR => Some(ProviderState.ERROR)
+    case _                            => None
+  }
+
+  /** The emission that moves a state manager to `state`; none for NOT_READY, which an initialized provider never reads.
+    */
+  private def announcement(state: ProviderState): Option[(ProviderEvent, ProviderEventDetails)] =
+    state match {
+      case ProviderState.READY => Some(ProviderEvent.PROVIDER_READY -> ProviderEventDetails.builder().build())
+      case ProviderState.STALE => Some(ProviderEvent.PROVIDER_STALE -> ProviderEventDetails.builder().build())
+      case ProviderState.ERROR => Some(ProviderEvent.PROVIDER_ERROR -> ProviderEventDetails.builder().build())
+      case ProviderState.FATAL =>
+        Some(
+          ProviderEvent.PROVIDER_ERROR ->
+            ProviderEventDetails.builder().errorCode(dev.openfeature.sdk.ErrorCode.PROVIDER_FATAL).build()
+        )
+      case _ => None
+    }
 
   /** What a call the SDK was handed fails with when a shutdown reached the provider before the call entered: the call
     * does not reach the provider, so the provider is never initialized after its shutdown.

@@ -20,7 +20,9 @@ All are plain `FeatureProvider`s: pass them to any factory on [Wiring a provider
 
 `CachingProvider` and `CircuitBreakerProvider` take over the wrapped provider's event channel, so don't also register
 that instance with OpenFeature. Each sends its events, the ones it passes on and the breaker's own, through one ordered
-lane: they reach the provider status in the order the wrapper sent them. The lane cannot reorder what the wrapped
+lane: they reach the provider status in the order the wrapper sent them. The circuit breaker decides each of its
+events and sends it in one step, so under concurrent calls and delegate events the status still follows the circuit.
+The lane cannot reorder what the wrapped
 provider itself sends out of order: two events it emits back to back without awaiting the first can arrive swapped
 before any wrapper sees them.
 

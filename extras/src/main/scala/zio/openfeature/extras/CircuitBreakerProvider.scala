@@ -195,23 +195,29 @@ final class CircuitBreakerProvider private (
   // Forward delegate emissions upward (the delegate is never registered with an API, so without this its
   // events go nowhere) and feed them into the breaker so an unhealthy delegate is detected as soon as it
   // says so, not only via polling or evaluation failures.
-  private def onDelegateEvent(event: JavaProviderEvent, details: ProviderEventDetails): Unit = {
-    val forward = event match {
-      case JavaProviderEvent.PROVIDER_ERROR => breaker.trip(); true
-      // A READY the breaker cannot honour (failures keep the circuit open) is held: the probe that closes the circuit
-      // emits the READY subscribers get.
-      case JavaProviderEvent.PROVIDER_READY => breaker.reset(); breaker.isClosed
-      case JavaProviderEvent.PROVIDER_STALE =>
-        config.stalePolicy match {
-          case StalePolicy.Open     => breaker.trip(OpenReason.External, stale = true)
-          case StalePolicy.HalfOpen => breaker.transitionToHalfOpen()
-          case StalePolicy.Ignore   => ()
-        }
-        true
-      case _ => true
+  // Every transition that emits decides and enqueues under this lock, so the lane's enqueue order is the order the
+  // decisions were made in; a transition that emits nothing does not take it. Taken before the lane's own monitor,
+  // never after it, and never held across a wait.
+  private val emissionLock = new Object
+
+  private def onDelegateEvent(event: JavaProviderEvent, details: ProviderEventDetails): Unit =
+    emissionLock.synchronized {
+      val forward = event match {
+        case JavaProviderEvent.PROVIDER_ERROR => breaker.trip(); true
+        // A READY the breaker cannot honour (failures keep the circuit open) is held: the probe that closes the circuit
+        // emits the READY subscribers get.
+        case JavaProviderEvent.PROVIDER_READY => breaker.reset(); breaker.isClosed
+        case JavaProviderEvent.PROVIDER_STALE =>
+          config.stalePolicy match {
+            case StalePolicy.Open     => breaker.trip(OpenReason.External, stale = true)
+            case StalePolicy.HalfOpen => breaker.transitionToHalfOpen()
+            case StalePolicy.Ignore   => ()
+          }
+          true
+        case _ => true
+      }
+      if (forward) lane.enqueue(event, details)
     }
-    if (forward) lane.enqueue(event, details)
-  }
 
   private def doInitialize(runDelegateInit: => Unit): Unit = {
     // Single-use: the lane and the SDK emitter `super.shutdown()` stops are not replaced, so a wrapper shut down once
@@ -363,9 +369,10 @@ final class CircuitBreakerProvider private (
       // for network errors), so a returned evaluation is classified exactly like a thrown error. It is passed
       // back unchanged either way.
       classify(result.getErrorCode) match {
-        case Outcome.Success   => if (breaker.recordSuccess(permit)) emitReady()
+        case Outcome.Success   => emissionLock.synchronized(if (breaker.recordSuccess(permit)) emitReady())
         case Outcome.Reachable => breaker.recordReachable(permit)
-        case Outcome.Failure   => if (breaker.recordFailure(permit)) emitStale("Circuit breaker opened")
+        case Outcome.Failure   =>
+          emissionLock.synchronized(if (breaker.recordFailure(permit)) emitStale("Circuit breaker opened"))
       }
       result
     } catch {
@@ -382,8 +389,7 @@ final class CircuitBreakerProvider private (
         val _ = breaker.recordFailure(permit)
         throw e
       case e: Throwable =>
-        val didOpen = breaker.recordFailure(permit)
-        if (didOpen) emitStale("Circuit breaker opened")
+        emissionLock.synchronized(if (breaker.recordFailure(permit)) emitStale("Circuit breaker opened"))
         val unwrapped = FiberFailures.unwrap(e)
         val error     = new GeneralError(s"Circuit breaker: delegate failed: ${unwrapped.getMessage}")
         error.initCause(ProviderCalls.unwrap(unwrapped))

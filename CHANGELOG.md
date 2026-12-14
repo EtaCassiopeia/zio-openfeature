@@ -32,6 +32,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A `CircuitBreakerProvider` no longer reports Ready while its circuit is open** (#1142). The breaker decided what
+  to emit in one step and handed the emission to its ordered lane in another, so under a concurrent call or delegate
+  event an emission decided earlier could reach the lane later: a READY decided on a closed circuit could land after
+  the STALE or ERROR that opened it. Each emitting transition now decides and enqueues under one lock.
 - **Installing a shut-down `CachingProvider` or `CircuitBreakerProvider` again now fails with `FatalError`** (#1141).
   Such a wrapper's event lane and emitter were already closed, so it served without its delegate's events, initialized
   the delegate again and never shut it down again. `initialize()` after `shutdown()` now refuses, the instance keeps

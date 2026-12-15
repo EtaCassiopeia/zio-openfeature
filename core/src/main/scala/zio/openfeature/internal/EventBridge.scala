@@ -69,6 +69,27 @@ final private[openfeature] class EventBridge(
     probe.at(LifecycleProbe.Point.ApplySignal(signal)) *>
       lifecycle.run(LifecycleInput.Status(signal)).map(_.transitioned).tap(statusWritten)
 
+  /** After `fromAcquireAsync`'s switch: the status takes the state of this client's slot, read inside the serialized
+    * write, as a swap's success sets it (leaving `Fatal` too). The slot then reads the stack's state, or a later one
+    * the stack has reported since, never the fallback's. `errorMessage` words an ERROR or FATAL slot.
+    */
+  private[openfeature] def applySwitched(errorMessage: => String): UIO[Option[ProviderStatus]] =
+    lifecycle
+      .runWith { _ =>
+        val settled = scala.util.Try(client.getProviderState).toOption.flatMap(Option(_)) match {
+          case Some(JavaProviderState.STALE) => ProviderRegistration.Settled.Stale
+          case Some(JavaProviderState.ERROR) => ProviderRegistration.Settled.Error(errorMessage)
+          case Some(JavaProviderState.FATAL) => ProviderRegistration.Settled.Fatal(errorMessage)
+          case _                             => ProviderRegistration.Settled.Ready
+        }
+        val signal = Signal.SwapSucceeded(settled)
+        (LifecycleInput.Status(signal), signal)
+      }
+      .flatMap { case (signal, outcome) =>
+        probe
+          .at(LifecycleProbe.Point.ApplySignal(signal)) *> statusWritten(outcome.transitioned).as(outcome.transitioned)
+      }
+
   private def statusWritten(transitioned: Option[ProviderStatus]): UIO[Unit] =
     ZIO.foreachDiscard(transitioned)(next => probe.at(LifecycleProbe.Point.StatusWritten(next)))
 
@@ -84,13 +105,23 @@ final private[openfeature] class EventBridge(
     * applies no signal. Nor does an event reaching a bridge whose handlers have been removed: the slot may already
     * serve another provider, whose state is not this instance's. The slot is read before that check, so a slot state
     * written after the removal is never applied. Returns the signal applied, if any, and the transition.
+    *
+    * The event's provider is decided again in the step, against the installed name the step reads: the handler's guard
+    * ran before it, and a swap, or a rollback's `Reinstall`, may have renamed the record since. An event that no longer
+    * belongs to the installed provider applies no signal, a fatal one included. `readSlot` is false for an event that
+    * did not come from the SDK (the test seams), whose own signal applies.
     */
-  private def applySdkSignal(own: Signal): UIO[(Option[Signal], Option[ProviderStatus])] =
+  private def applyEventSignal(
+    own: Signal,
+    stamped: Option[String],
+    readSlot: Boolean
+  ): UIO[(Option[Signal], Option[ProviderStatus])] =
     probe.at(LifecycleProbe.Point.ApplySignal(own)) *> lifecycle
-      .runWith { _ =>
-        // A fatal error is final whatever the slot reports by the time its handler runs.
+      .runWith { st =>
         val (signal, unreadable) =
-          if (own == Signal.EventError(true)) (Some(own), None)
+          if (!EventBridge.attributable(stamped, st.name)) (None, None)
+          // A fatal error is final whatever the slot reports by the time its handler runs.
+          else if (own == Signal.EventError(true) || !readSlot) (Some(own), None)
           else
             try (EventBridge.signalForSlot(client.getProviderState), None)
             catch { case scala.util.control.NonFatal(e) => (Some(own), Some(e)) }
@@ -178,7 +209,7 @@ final private[openfeature] class EventBridge(
   // an event the identity guard attributes to the installed provider (see `publish`); the machine gates only the status
   // transition and the onReady latch. The one exception is a PROVIDER_READY the SDK itself does not back with a ready
   // state (see `onSdkEvent`): that one is not delivered at all. With `fromSdk` the status signal comes from the SDK's
-  // state for the slot (`applySdkSignal`); without it, from the event type.
+  // state for the slot (`applyEventSignal`); without it, from the event type.
 
   /** Publish a provider's event to the instance's observers, unless the identity guard attributes it to another
     * provider. Decided against the record and published in one serialized step, so an event of the provider a swap
@@ -192,16 +223,23 @@ final private[openfeature] class EventBridge(
       .unit
 
   /** The status signal applied for an event and its transition; None for an event from another provider, or one the
-    * SDK's state for the slot does not back.
+    * SDK's state for the slot does not back. The handler's guard here is a pre-filter, which keeps an event already
+    * known to be foreign off the probe; the step's check decides.
     */
-  private def applyFor(current: Boolean, fromSdk: Boolean, own: Signal): UIO[Option[(Signal, Option[ProviderStatus])]] =
-    if (!current) ZIO.none
-    else if (fromSdk) applySdkSignal(own).map { case (signal, transitioned) => signal.map((_, transitioned)) }
-    else applySignal(own).map(t => Some((own, t)))
+  private def applyFor(
+    details: EventDetails,
+    fromSdk: Boolean,
+    own: Signal
+  ): UIO[Option[(Signal, Option[ProviderStatus])]] =
+    if (!fromCurrentProvider(details)) ZIO.none
+    else
+      applyEventSignal(own, Option(details.getProviderName), readSlot = fromSdk).map { case (signal, transitioned) =>
+        signal.map((_, transitioned))
+      }
 
   private[openfeature] def onReadyEvent(details: EventDetails, fromSdk: Boolean = false): UIO[Unit] =
     extractEventMetadata(details).flatMap { em =>
-      applyFor(fromCurrentProvider(details), fromSdk, Signal.EventReady).flatMap { applied =>
+      applyFor(details, fromSdk, Signal.EventReady).flatMap { applied =>
         // Before the event and the latch, so whoever waits for this READY reads the name.
         settlePendingName *>
           publish(details, ProviderEvent.Ready(eventProviderMetadata(details), em)) *>
@@ -248,7 +286,7 @@ final private[openfeature] class EventBridge(
       val error     = new RuntimeException(Option(details.getMessage).getOrElse("Provider error"))
       val errorCode = Option(details.getErrorCode).map(ErrorCodeConverter.fromJava)
       val fatal     = errorCode.contains(ErrorCode.ProviderFatal)
-      applyFor(fromCurrentProvider(details), fromSdk, Signal.EventError(fatal)).flatMap { applied =>
+      applyFor(details, fromSdk, Signal.EventError(fatal)).flatMap { applied =>
         // A Fatal transition must release latch waiters (registry handshake, awaitReady seeds) so they observe Fatal
         // instead of stalling the full timeout.
         ZIO.succeed(onReady.foreach(_.countDown())).when(applied.exists(_._2.contains(ProviderStatus.Fatal)))
@@ -262,7 +300,7 @@ final private[openfeature] class EventBridge(
   private[openfeature] def onStaleEvent(details: EventDetails, fromSdk: Boolean = false): UIO[Unit] =
     extractEventMetadata(details).flatMap { em =>
       val reason = Option(details.getMessage).getOrElse("Provider stale")
-      applyFor(fromCurrentProvider(details), fromSdk, Signal.EventStale) *>
+      applyFor(details, fromSdk, Signal.EventStale) *>
         publish(details, ProviderEvent.Stale(reason, eventProviderMetadata(details), em))
     }
 

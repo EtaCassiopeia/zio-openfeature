@@ -128,8 +128,10 @@ object ProviderRegistrationSpec extends ZIOSpecDefault {
           val gate    = new java.util.concurrent.CountDownLatch(1)
           val wrapper = ManagedProvider(new Provider("busy", _ => { inits.incrementAndGet(); gate.await() }))
           val other   = domain + "-b"
+          // The first registration is in the default slot, which the library sees holding it: a slot that only the SDK
+          // knows of is no holder to share with.
           for {
-            first  <- ProviderRegistration.registerAndAwait(api, Some(domain), Bound.Managed(wrapper), 10.seconds).fork
+            first  <- ProviderRegistration.registerAndAwait(api, None, Bound.Managed(wrapper), 10.seconds).fork
             _      <- Live.live(ZIO.succeed(inits.get()).repeatUntil(_ == 1).timeout(5.seconds))
             second <- ProviderRegistration.registerAndAwait(api, Some(other), Bound.Managed(wrapper), 10.seconds).fork
             _      <- Live.live(ZIO.succeed(api.getProvider(other) eq wrapper).repeatUntil(identity).timeout(5.seconds))
@@ -415,8 +417,9 @@ object ProviderRegistrationSpec extends ZIOSpecDefault {
           _ => { inits.incrementAndGet(); gate.await(10, java.util.concurrent.TimeUnit.SECONDS); () }
         )
         val bound = Bound.Managed(ManagedProvider(provider))
+        // The default slot, which the library sees holding it, lets the second binding share the call.
         (for {
-          a       <- ProviderRegistration.register(api, Some(domain + "-a"), bound)
+          a       <- ProviderRegistration.register(api, None, bound)
           b       <- ProviderRegistration.register(api, Some(domain + "-b"), bound)
           waitA   <- a.settle(5.seconds).fork
           waitB   <- b.settle(5.seconds).fork

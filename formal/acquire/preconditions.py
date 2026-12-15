@@ -42,6 +42,8 @@ guards = [
     ("FixRelease2 rel = 1", "FixRelease2 == Fix /\\ rel = 1 /\\ ApiShutdown(2)",
      "FixRelease2 == Fix /\\ ApiShutdown(2)", "api-shutdown-twice"),
     ("FixRelease3 rel = 2", "/\\ Fix /\\ rel = 2 /\\ rel' = 3", "/\\ Fix /\\ rel' = 3", "owned-released-twice"),
+    ("FixRelease3 waits for the stack's shutdown", "    /\\ ~stackRunning  \\* the wait for a shutdown() of the switch still running\n",
+     "", "resource-closed-under-a-running-shutdown"),
     ("the attempt in progress", "InProgress == att = Step.attempt", "InProgress == TRUE", "accepted-out-of-turn",
      TRACE),
     ("what the release shut down", "FixRelease3 /\\ owned = Step.owned", "FixRelease3", "owned-real-after-compose",

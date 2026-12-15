@@ -171,6 +171,13 @@ mutants = {
         ('RegisteredNotShutDown',), [
         ("HeldVisibly(p) == bound[Default] = p \\/ Visible(p)\n",
          "HeldVisibly(p) == p \\in userOwned /\\ (bound[Default] = p \\/ Visible(p))\n")]),
+    # A retry with another provider fails too, and the domain's previous failed client releases the provider it replaced
+    # although another domain's slot still holds it for its own retry (the slot check dropped from ReleaseShuts).  Two
+    # domains failing on one provider and a retry: three instances.
+    'a retry\'s failed replacement releases a provider another slot holds': (
+        ('ReplacedReleaseSparesSlotted',), [
+        ("ReleaseShuts(i, p) == LibraryShuts(i, p) /\\ SlotsOf(p) = {}\n", "ReleaseShuts(i, p) == LibraryShuts(i, p)\n")],
+        {'Instances': '{i1, i2, i3}', 'MaxSwaps': '0'}),
 }
 
 

@@ -324,11 +324,13 @@ final private[openfeature] class FeatureFlagsLive(
     *
     * Caveat: re-registration starts a fresh state manager for the old provider, so the SDK calls its `initialize()`
     * again (an Optimizely poller restarts, an OFREP client re-fetches, ...) — unless the old provider is still bound to
-    * another domain of a shared API, whose READY manager is reused and skips re-init. It is never called for an old
-    * provider whose `initialize()` has not returned, or has not started yet on the SDK's executor (a timed-out swap's,
-    * or the async build's): that would run two of its `initialize()` calls at once. It refuses one whose `shutdown()`
-    * is still running after `SdkShutDownWait` (the async build's init watchdog shuts the provider down while it stays
-    * bound): initialized again, it would be closed when that call returns, while serving.
+    * another domain of a shared API, whose READY manager is reused and skips re-init. An event the old provider reports
+    * meanwhile does not skip it: the wrapper holds its events until that `initialize()` has entered. A state it
+    * reported before the re-registration, still on its way to the SDK, is dropped: the re-initialization supersedes it.
+    * It is never called for an old provider whose `initialize()` has not returned, or has not started yet on the SDK's
+    * executor (a timed-out swap's, or the async build's): that would run two of its `initialize()` calls at once. It
+    * refuses one whose `shutdown()` is still running after `SdkShutDownWait` (the async build's init watchdog shuts the
+    * provider down while it stays bound): initialized again, it would be closed when that call returns, while serving.
     */
   private def restoreSdkRegistration(
     oldProvider: Bound,
@@ -344,11 +346,24 @@ final private[openfeature] class FeatureFlagsLive(
         // by the binding (ProviderStateAccess.bindReclaiming); a provider of the user's, bound as it is, is reset here,
         // and only on the SDK's "already attached" refusal: any other failure propagates.
         awaitShutDownReturned(oldProvider) *>
+          refuseIfShutDownUndecided(oldProvider) *>
           ProviderRegistration
             .register(api, domain, oldProvider, reclaimForeign = true, claimant = this, replacing = newProvider.managed)
             .tap(_ => probe.at(Point.RollbackBind))
             .asSome
       }
+    }
+
+  // A sibling slot's swap moved off the provider while this slot held it, moments ago: the SDK may still be deciding to
+  // shut its old registration down, and will if nothing holds it. Bound again now, it would be closed once serving.
+  private def refuseIfShutDownUndecided(provider: Bound): Task[Unit] =
+    ZIO.foreachDiscard(provider.managed) { m =>
+      ZIO
+        .attemptBlocking(
+          m.sdkShutDownUndecided(OrphanedProviders.SdkShutDownWait) &&
+            !ProviderStateAccess.boundIn(api, null, m) && !ApiInstances.boundInAnySlot(api, m)
+        )
+        .flatMap(undecided => ZIO.when(undecided)(ZIO.fail(new ProviderRegistration.ShutdownUndecided(m))))
     }
 
   // The wait swaps and builds make for a `shutdown()` of the provider still running, bounded, then refused if it runs on.
@@ -366,9 +381,10 @@ final private[openfeature] class FeatureFlagsLive(
     * for that shutdown. An instance that owns its API watches the call instead, for when it throws or never finishes;
     * one that shares its API leaves the provider to the SDK, as it leaves a timed-out swap's, so if the call then
     * throws nothing shuts it down. It threw after binding: the failed provider is unbound and no SDK shutdown is
-    * coming, so it is shut down here. The registration was refused before it bound, or the previous provider's
-    * `shutdown()` was still running after the bounded wait: the slot keeps the failed provider, which is installed
-    * again (`refused`), and the previous provider is released (`releasePrevious`).
+    * coming, so it is shut down here. The registration was refused before it bound, the previous provider's
+    * `shutdown()` was still running after the bounded wait, or a sibling slot's swap had moved off the previous
+    * provider within `SdkShutDownWait` while no slot holds it (the SDK may still shut it down): the slot keeps the
+    * failed provider, which is installed again (`refused`), and the previous provider is released (`releasePrevious`).
     */
   private def rollBack(oldProvider: Bound, oldName: String, incoming: Bound, incomingName: ProviderName): UIO[Unit] = {
     val newName = incomingName.render
@@ -565,6 +581,15 @@ final private[openfeature] class FeatureFlagsLive(
     registration: Bound,
     label: String,
     timeout: Duration = ProviderRegistration.DefaultShutdownTimeout
+  ): UIO[Boolean] = decideFailedShutdown(registration, label, timeout, sparedWhileSlotted = false)
+
+  // With `sparedWhileSlotted`, a wrapper any slot still holds is left as well: that slot keeps it for its own retry,
+  // and the SDK or the API's shutdown reaches it later.
+  private def decideFailedShutdown(
+    registration: Bound,
+    label: String,
+    timeout: Duration,
+    sparedWhileSlotted: Boolean
   ): UIO[Boolean] =
     markFailed(registration.sdk) *> ZIO.suspendSucceed {
       // A provider's metadata may throw, and this runs on a path already reporting a failure.
@@ -574,7 +599,11 @@ final private[openfeature] class FeatureFlagsLive(
       val decide = probe.step(ZIO.succeed(registration match {
         case Bound.Foreign(_)                                                         => false
         case Bound.Managed(wrapper) if ApiInstances.heldByAnother(api, this, wrapper) => false
-        case Bound.Managed(_)                                                         => true
+        case Bound.Managed(wrapper)
+            if sparedWhileSlotted &&
+              (ProviderStateAccess.boundIn(api, null, wrapper) || ApiInstances.boundInAnySlot(api, wrapper)) =>
+          false
+        case Bound.Managed(_) => true
       }))(shut => Point.FailDecided(registration.sdk, shut))
       decide.flatMap { shut =>
         registration match {
@@ -589,7 +618,7 @@ final private[openfeature] class FeatureFlagsLive(
               .as(false)
           case Bound.Managed(wrapper) if !shut =>
             nameOf(wrapper)
-              .flatMap(name => ZIO.logDebug(s"$label: another instance is bound to '$name'; leaving it"))
+              .flatMap(name => ZIO.logDebug(s"$label: another instance or slot holds '$name'; leaving it"))
               .as(false)
           case Bound.Managed(wrapper) =>
             ProviderRegistration.boundedProviderShutdown(wrapper, label, timeout).as(true)
@@ -604,10 +633,12 @@ final private[openfeature] class FeatureFlagsLive(
   /** Release the registration this instance was built with, whose initialization failed, once its caller knows nothing
     * else will: the async build hands the instance out before its provider is ready, so the build's own failure path
     * never runs. As there, the bridge's handlers are removed first, and `shutDownFailedRegistration` decides what to
-    * leave alone.
+    * leave alone. It releases a provider a registry retry replaced, so it leaves that provider while any slot still
+    * holds it, as the SDK's `shutDownOld` does.
     */
   private[openfeature] def shutDownFailedBuild(label: String, timeout: Duration): UIO[Boolean] =
-    stopEventBridge *> shutDownFailedRegistration(Bound.ofRegistered(initialProvider), label, timeout)
+    stopEventBridge *>
+      decideFailedShutdown(Bound.ofRegistered(initialProvider), label, timeout, sparedWhileSlotted = true)
 
   /** Async-init watchdog escalation. Only when the machine actually transitions (the provider never became usable — the
     * `everReady` gate) does it publish a terminal Error event with code PROVIDER_FATAL, release the onReady latch, and
@@ -1026,7 +1057,7 @@ final private[openfeature] class FeatureFlagsLive(
           s"'${ProviderNames.of(provider)}' cannot be installed again until '${ProviderNames.of(holder)}', which replaced it, finishes " +
             "initializing"
         )
-      // Only a switch is refused this way, and a switch reports it as `false`, not as an error.
+      // Only a switch is refused this way, and the switch returns the refusal to its caller, not this error.
       case Refusal.NotInstalled(provider) =>
         failed(s"'${ProviderNames.of(provider)}' is no longer the installed provider")
       // Only a status override is refused this way, and the testkit reports it as a defect.
@@ -1074,73 +1105,108 @@ final private[openfeature] class FeatureFlagsLive(
 
   /** `fromAcquireAsync`'s swap: point the registered switchable [[ManagedProvider]] at `next`, an already-initialized
     * provider, without going through the SDK — so status never leaves `Ready` and the SDK never refuses an evaluation.
-    * Serialized with [[setProvider]] by `swapLock`. Returns `false`, changing nothing, when the step refuses the
-    * switch: the instance shut down or closed, or a user `setProvider` installed another provider first; the caller
-    * then owns `next`. On `true` the replaced delegate has been shut down (bounded). Uninterruptible: a failure means
-    * `switchTo` threw and the switch still holds the replaced delegate, so the caller may discard `next`.
+    * Serialized with [[setProvider]] by `swapLock`. Returns the step's refusal, changing nothing, when it refuses the
+    * switch: `Closed` when the instance shut down or closed, `NotInstalled` when a user `setProvider` installed another
+    * provider first; the caller then owns `next`. On `Right` the replaced delegate has been shut down (bounded).
+    * Uninterruptible: a failure means `switchTo` threw and the switch still holds the replaced delegate, so the caller
+    * may discard `next`.
     */
-  private[openfeature] def switchProvider(switch: ManagedProvider, next: OFFeatureProvider): Task[Boolean] =
+  private[openfeature] def switchProvider(
+    switch: ManagedProvider,
+    next: OFFeatureProvider
+  ): Task[Either[Refusal, Unit]] =
     swapLock
       .withPermit {
         val name = ProviderNames.afterInit(next)
         // The step renames before the flip: the SDK stamps the switch's (now `next`'s) name on every event, and the
         // identity guard compares that against the name. Renaming first drops a straggler event from the old delegate
         // rather than one from `next`.
-        lifecycle.runWith(st => (LifecycleInput.Switch(switch, name), st.name)).flatMap {
-          case (_, outcome) if outcome.effects.nonEmpty => ZIO.none
-          case (oldName, _)                             =>
-            ZIO
-              .attempt(Some(switch.switchTo(next)))
-              .tapError(_ => lifecycle.run(LifecycleInput.Reinstall(switch, oldName)))
+        lifecycle.runWith(st => (LifecycleInput.Switch(switch, name), st.name)).flatMap { case (oldName, outcome) =>
+          // The step's only effect is its refusal.
+          outcome.effects.collectFirst { case LifecycleEffect.Refuse(r) => r } match {
+            case Some(refusal) => ZIO.left(refusal)
+            case None          =>
+              ZIO
+                .attempt(switch.switchTo(next))
+                .tapError(_ => lifecycle.run(LifecycleInput.Reinstall(switch, oldName)))
+                .flatMap(switched => takeSwitchedState(switch, switched).as(Right(switched.replaced)))
+          }
         }
       }
       .flatMap {
-        case Some(old) =>
-          ProviderRegistration.boundedProviderShutdown(old, "fromAcquireAsync (replaced fallback)").as(true)
-        case None => ZIO.succeed(false)
+        case Right(old) =>
+          ProviderRegistration.boundedProviderShutdown(old, "fromAcquireAsync (replaced fallback)").as(Right(()))
+        case Left(refusal) => ZIO.left(refusal)
       }
       // The replaced delegate's shutdown too: an interrupt there (the layer's release) would fail the swap after the
       // flip, and the caller would then discard `next`, which now serves. The shutdown is bounded.
       .uninterruptible
+
+  /** After a switch, the stack's state replaces what the fallback reported: once the slot has applied the state the
+    * switch announced (bounded, like the lane's own close), the status takes the slot's state as a swap's would. Also
+    * when the switch announced none: the slot reads READY then, and a status the fallback left on `Fatal` still leaves
+    * it. Under `swapLock`, as a swap's status is.
+    */
+  private def takeSwitchedState(switch: ManagedProvider, switched: ManagedProvider.Switched): UIO[Unit] = {
+    val applied = ZIO
+      .fromCompletableFuture(
+        switched.delivered.thenApply[AnyRef](_ => null).orTimeout(3L, java.util.concurrent.TimeUnit.SECONDS)
+      )
+      .unit
+      .catchAll(_ =>
+        ZIO.logWarning(
+          s"the SDK did not apply the switched provider's ${switched.announced.mkString} within 3s; the status takes the slot as it reads"
+        )
+      )
+    applied *> eventBridge.applySwitched(switch.lastErrorMessage.getOrElse("")).unit
+  }
 
   /** The API's evaluation context, which the SDK passes to `initialize()`; `fromAcquireAsync` initializes its composed
     * stack itself and passes the same.
     */
   private[openfeature] def apiEvaluationContext: dev.openfeature.sdk.EvaluationContext = api.getEvaluationContext
 
-  /** Take the SDK's state for this instance's slot once `provider` is registered there. A registration that reuses an
-    * existing one — the same provider already initialized, or failed, for another domain — sends no lifecycle event, so
-    * without this the status would wait out the init timeout, and the watchdog would then shut down a provider other
-    * domains are serving. A fresh registration is still `NOT_READY` here and is left to its events; a state that an
-    * event also reports is applied twice, which the machine absorbs.
-    */
   // An init-watchdog deadline that fell inside a swap, which drops it: replayed when the swap ends on that provider.
   private def replayInitTimeout: UIO[Unit] =
     lifecycle.run(LifecycleInput.ReplayDeferred).flatMap(o => runEffects(o.effects))
 
-  private[openfeature] def reconcileRegistration(provider: OFFeatureProvider): UIO[Unit] =
-    ZIO
-      .attemptBlocking {
-        val bound = domain.fold(api.getProvider())(d => api.getProvider(d))
-        // `==`, as the SDK matches a provider to its existing registration.
-        if (bound == provider) Some(client.getProviderState) else None
-      }
-      .flatMap {
-        // Status only: the onReady latch counts READY deliveries, which come from the bridge.
-        case Some(JavaProviderState.READY) => applySignal(Signal.EventReady).unit
-        case Some(JavaProviderState.STALE) => applySignal(Signal.EventStale).unit
-        case Some(JavaProviderState.ERROR) => applySignal(Signal.EventError(false)).unit
-        case Some(JavaProviderState.FATAL) =>
-          applySignal(Signal.EventError(true)).flatMap(t =>
-            ZIO.succeed(onReady.foreach(_.countDown())).when(t.contains(ProviderStatus.Fatal))
-          )
-        // NOT_READY: a fresh registration, which its own events will move on.
-        case _ => ZIO.unit
-      }
-      .unit
-      .catchAllCause(c => ZIO.logWarningCause("could not read the SDK state of a new registration", c)) *>
+  /** Take the SDK's state for this instance's slot once `provider` is registered there. A registration that reuses an
+    * existing one — the same provider already initialized, or failed, for another domain — sends no lifecycle event, so
+    * without this the status would wait out the init timeout, and the watchdog would then shut down a provider other
+    * domains are serving. A fresh registration is still `NOT_READY` here and is left to its events. The binding and the
+    * slot are read inside the serialized step that applies their state, as a bridge event's slot is, so whichever of
+    * this and a bridge event applies last reads the slot's final state.
+    */
+  private[openfeature] def reconcileRegistration(provider: OFFeatureProvider): UIO[Unit] = {
+    // `==`, as the SDK matches a provider to its existing registration. Both reads are lock-free in the SDK.
+    def slotSignal(): Option[Signal] =
+      if (domain.fold(api.getProvider())(d => api.getProvider(d)) == provider)
+        EventBridge.signalForSlot(client.getProviderState)
+      else None
+    // The probe's label only: the step reads again, and applies what it reads then.
+    val hint = ZIO.attempt(slotSignal()).orElseSucceed(None)
+    hint.flatMap(ZIO.foreachDiscard(_)(s => probe.at(Point.ApplySignal(s)))) *>
+      lifecycle
+        .runWith { _ =>
+          try {
+            val signal = slotSignal()
+            (signal.fold[LifecycleInput](LifecycleInput.Idle)(LifecycleInput.Status(_)), (signal, None))
+          } catch { case scala.util.control.NonFatal(e) => (LifecycleInput.Idle, (None, Some(e))) }
+        }
+        .flatMap { case ((signal, unreadable), outcome) =>
+          ZIO.foreachDiscard(unreadable)(e =>
+            ZIO.logWarningCause("could not read the SDK state of a new registration", Cause.die(e))
+          ) *>
+            ZIO.foreachDiscard(outcome.transitioned)(next => probe.at(Point.StatusWritten(next))) *>
+            // Status only: the onReady latch counts READY deliveries, which come from the bridge.
+            ZIO
+              .succeed(onReady.foreach(_.countDown()))
+              .when(signal.contains(Signal.EventError(true)) && outcome.transitioned.contains(ProviderStatus.Fatal))
+              .unit
+        } *>
       // A state taken here may be the READY no event brings: a reused registration's, or one dropped under a swap's gate.
       eventBridge.settlePendingName
+  }
 
   // Shutdown API (spec 1.6.1, 1.6.2)
 

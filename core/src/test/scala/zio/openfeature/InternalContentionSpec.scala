@@ -111,7 +111,7 @@ object InternalContentionSpec extends ZIOSpecDefault {
     val switcher  = new Thread(() => {
       start.await()
       providers.tail.foreach { p =>
-        try wrapper.switchTo(p).shutdown()
+        try wrapper.switchTo(p).replaced.shutdown()
         catch { case _: IllegalStateException => p.shutdown() }
       }
     })

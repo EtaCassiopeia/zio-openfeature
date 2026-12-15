@@ -47,7 +47,8 @@ import scala.util.Try
   * own status is the worst of them, by the appendix's precedence `FATAL` > `NOT_READY` > `ERROR` > `STALE` > `READY`. A
   * child's status event is re-emitted, with that child's details, only when it changes the chain's status; a
   * configuration change is always re-emitted. `getState` reports the chain's status. A chain shut down and initialized
-  * again, as a retry of a failed initialization does, keeps forwarding its children's events.
+  * again, as a retry of a failed initialization does, keeps forwarding its children's events. Its children shut down at
+  * the same time, so one whose `shutdown()` never returns keeps none of the others from shutting down.
   */
 final private[openfeature] class LongAwareMultiProvider(
   providers: java.util.List[OFFeatureProvider],
@@ -122,7 +123,8 @@ final private[openfeature] class LongAwareMultiProvider(
   //
   // It shuts the members down itself rather than through `super.shutdown()`: the SDK's would also close the chain's
   // own event emitter, which nothing reopens, so a chain initialized again could no longer re-emit its members'
-  // events. The emitter's threads are daemon threads that exit once idle.
+  // events. The emitter's threads are daemon threads that exit once idle. The members shut down at the same time, so
+  // one whose shutdown() never returns keeps none of the others from shutting down; this returns once all have.
   override def shutdown(): Unit =
     if (shutDown.compareAndSet(false, true)) {
       lock.synchronized {
@@ -130,7 +132,7 @@ final private[openfeature] class LongAwareMultiProvider(
         chainState = ProviderState.NOT_READY
       }
       childStates.indices.foreach(detach)
-      onEveryChild(_.shutdown())
+      shutDownMembers()
     }
 
   @scala.annotation.nowarn("msg=deprecated")
@@ -211,8 +213,53 @@ final private[openfeature] class LongAwareMultiProvider(
 
   // Runs `call` on every child in order, so one throwing child does not starve the rest; the first failure is rethrown
   // once all have run, carrying the others as suppressed.
-  private def onEveryChild(call: OFFeatureProvider => Unit): Unit = {
-    val failures = children.asScala.toList.flatMap(child => Try(call(child)).failed.toOption)
+  private def onEveryChild(call: OFFeatureProvider => Unit): Unit =
+    rethrowFirst(children.asScala.toList.flatMap(child => Try(call(child)).failed.toOption))
+
+  // Every member's shutdown(), each instance on a daemon thread of its own: an instance listed twice is shut down twice,
+  // one call after the other. Failures are rethrown as onEveryChild's are, in member order, once every call has
+  // returned. An interrupt of the caller reaches the calls still running, and the caller still waits for them, as it
+  // did when they ran on its thread: a caller that closes the members' resources once this returns, after the SDK
+  // interrupted its wait, must not close them under a member still shutting down. It returns with its flag set.
+  private def shutDownMembers(): Unit = {
+    val members = children.asScala.toList.zipWithIndex
+    val groups  = members.foldLeft(List.empty[(OFFeatureProvider, List[Int])]) { case (acc, (child, index)) =>
+      if (acc.exists(_._1 eq child)) acc.map { case (c, is) => if (c eq child) (c, is :+ index) else (c, is) }
+      else acc :+ ((child, List(index)))
+    }
+    groups match {
+      case List((only, indices)) => rethrowFirst(indices.flatMap(_ => Try(only.shutdown()).failed.toOption))
+      case _                     =>
+        val failures = new java.util.concurrent.ConcurrentHashMap[Int, Throwable]()
+        // Named after the caller first: a member's shutdown is the caller's, the SDK's or the library's, as it was when
+        // it ran on the caller's thread.
+        val caller  = Thread.currentThread().getName
+        val threads = groups.map { case (child, indices) =>
+          val name = Try(child.getMetadata.getName).getOrElse("unknown")
+          val t    = new Thread(
+            () => indices.foreach(i => Try(child.shutdown()).failed.foreach(e => failures.put(i, e): Unit)),
+            s"$caller/multi-provider-shutdown-$name"
+          )
+          t.setDaemon(true)
+          t.start()
+          t
+        }
+        var interrupted = false
+        threads.foreach { t =>
+          while (t.isAlive)
+            try t.join()
+            catch {
+              case _: InterruptedException =>
+                if (!interrupted) threads.filter(_.isAlive).foreach(_.interrupt())
+                interrupted = true
+            }
+        }
+        if (interrupted) Thread.currentThread().interrupt()
+        rethrowFirst(members.flatMap { case (_, i) => Option(failures.get(i)) })
+    }
+  }
+
+  private def rethrowFirst(failures: List[Throwable]): Unit =
     failures.headOption.foreach { first =>
       // Children may rethrow shared or cached instances: a Throwable cannot suppress itself, and one already suppressed
       // by an earlier call must not be added again, or a cached exception's list grows with every event.
@@ -222,7 +269,6 @@ final private[openfeature] class LongAwareMultiProvider(
         .foreach(first.addSuppressed)
       throw first
     }
-  }
 
   override def getLongEvaluation(
     key: String,

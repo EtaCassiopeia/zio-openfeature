@@ -128,7 +128,9 @@ One API has one default slot and one slot per domain, so instances on it are not
   install one again until it has run. It cannot see it for a provider you registered yourself: installed again right
   after a swap moved off it, that provider can be shut down by the queued call while it serves, so wait for its
   `shutdown()` first. Swapped off one slot and then another in quick succession, it can also see a second
-  `shutdown()`, so make it safe to call twice. Providers the library wraps absorb it.
+  `shutdown()`, so make it safe to call twice. Providers the library wraps absorb it. A swap that fails within three
+  seconds of a sibling's swap off a provider the two shared does not roll back to it: it stays on the failed provider
+  with status `Error`, since that provider could still be shut down by the sibling's queued call; retry shortly.
 - **What is per instance and what is shared.** `setGlobalContext` and `addZioApiHook` belong to this instance
   (`addZioApiHook` is API level in the hook order, not shared across instances). `addApiHook` and `clearApiHooks` act
   on the shared Java API.
@@ -188,8 +190,9 @@ The strategy decides when the chain moves on:
   although another member could answer. A member that sends no events (not an `EventProvider`, such as a
   `DeferredProvider`) counts as `Ready` once the chain has initialized. This also holds once a failed initialization
   of the chain has been retried, for example by a registry's next `getClient`.
-- Shutting the chain down shuts down every member. If a member's `shutdown()` throws, the chain's `shutdown()` fails
-  with that error once all of them have run.
+- Shutting the chain down shuts down every member, all at the same time, and returns once every member's
+  `shutdown()` has returned, even when the caller is interrupted: one that never returns keeps none of the others from shutting down. If a member's
+  `shutdown()` throws, the chain's `shutdown()` fails with the first member's error once all of them have run.
 - The chain takes over its members' event channels, as the SDK does for a registered provider. A member whose channel
   something else already holds (it is also registered with an API, sits in another chain, or appears twice in this
   one) keeps it, and counts in this chain as a member that sends no events.
@@ -204,7 +207,9 @@ The strategy decides when the chain moves on:
 Some providers do network work in the constructor, so even `fromProviderAsync` blocks. `fromAcquireAsync` takes the
 provider as an effect: the layer starts at once on a fallback while a background fiber builds, verifies and initializes
 the real provider, then switches to it without registering it again. The SDK holds the library's wrapper, as with every
-factory, and its metadata names the provider serving. The status is `Ready` throughout:
+factory, and its metadata names the provider serving. The status is `Ready` throughout. A state the fallback
+reported meanwhile, stale or error, does not outlive the switch: the status and the SDK's slot take the stack's state,
+and a handler of the provider's events sees it once.
 
 ![fromAcquireAsync: the fallback answers while a background fiber acquires, verifies and initializes the real provider, then switches to it; the status stays Ready and AcquireStatus moves from Constructing to Live.](assets/acquire.svg)
 
@@ -220,8 +225,8 @@ The layer's error type is `Nothing`: a real provider that never comes up is retr
 
 | Argument | Meaning |
 |:--|:--|
-| `acquire` | Builds the real provider. The library shuts down every provider it returns, exactly once, so don't call `shutdown()` from a finalizer. Its `Scope` is for the provider's other resources, and closes after that `shutdown()`. |
-| `fallback` | Builds a fallback; runs again for the swap, so return a fresh instance each time. |
+| `acquire` | Builds the real provider. The library shuts down every provider it returns, exactly once, so don't call `shutdown()` from a finalizer. Its `Scope` is for the provider's other resources, and closes after that `shutdown()` has returned, even one that outlasts the OpenFeature SDK's 3 s wait (up to 15 s). |
+| `fallback` | Builds a fallback; runs again for the swap, so return a fresh instance each time. Its `Scope` is for that instance's resources: the layer's for the first fallback, and its own for the fresh one, which closes after that fallback's `shutdown()`. |
 | `config` | A [`FeatureFlagsConfig`](#configure-it-with-featureflagsconfig): domain, version, hooks, timeouts (`initTimeout` bounds the swapped-in provider's initialization), API ownership, context source, fallback logging and `maxAbandonedCalls`. `initMode` does not apply: the fallback serves at once and the real provider always comes later. |
 | `acquireConfig` | An `AcquireConfig`: what only this path takes, below. |
 
@@ -250,7 +255,9 @@ that only answers afterwards.
 A timeout or layer release does not wait for a blocking `acquire` or `verify`. That attempt keeps its provider and
 `Scope` until the call returns, then shuts the provider down and closes the `Scope`, possibly after the next attempt
 has started or `onConstructionError` has run. An attempt suspended in an asynchronous call is interrupted instead, and
-its provider is shut down before either happens.
+its provider is shut down before either happens. A candidate `verify` rejects, or an `acquire` that fails, is released
+before the next attempt starts, `onConstructionError` runs or a layer release returns, whatever timeout lands while
+its `shutdown()` or its `Scope`'s close runs.
 
 The snippet's `compose` is passed with `AcquireConfig.withCompose`: it asks the real provider first and falls back only
 when it lacks the flag, where the default falls back on any error.
@@ -268,7 +275,9 @@ fallback; for ongoing health wrap it in a [`CircuitBreakerProvider`](extras.md#c
 
 The swap never fails evaluations with `ProviderNotReady`. If initializing the composed provider fails or exceeds
 `initTimeout`, the fallback keeps serving and the state becomes `Failed(ProviderSwapFailed(error))`. If you call
-`setProvider` yourself first, your provider wins and the state becomes `Failed`.
+`setProvider` yourself first, your provider wins and the state becomes `Failed`. If the instance is shut down, or
+retired by its API's owner, before the swap, the acquired provider is discarded and the state becomes
+`Failed(ProviderSwapFailed(ProviderNotReady(NotReady)))`.
 
 ## Domains
 
@@ -294,7 +303,15 @@ A domain names a client, so different parts of an app can use different provider
 - A provider that fails or is not ready within `initTimeout` (30 seconds by default) gives
   `ProviderInitializationFailed`, and the failed client is released. The next `getClient` runs the provider's
   `initialize()` again (with its own `initTimeout`) unless the failure was `PROVIDER_FATAL`, which is final and fails at
-  once. A retry that times out leaves that `initialize()` running, and later attempts fail until it returns.
+  once. A retry that times out leaves that `initialize()` running, and later attempts fail until it returns. Closing
+  the registry refuses retries still waiting to run, so no provider is initialized after the close. If the init
+  watchdog shut the provider down, the next `getClient` runs its `initialize()` again rather than serve it, and fails
+  while that provider's earlier `initialize()` or its `shutdown()` is still running. A provider that cannot start again
+  after a shutdown then fails that retry.
+- With the default init mode, a domain's retry with another provider that fails too shuts down the provider it
+  replaced, unless another domain or the default client still holds it for its own retry; that one is shut down once
+  no slot holds it, or when the registry closes. With `withAsyncInit` the replaced provider runs until the registry
+  closes.
 - `addZioApiHook(hook)` adds an [API-level hook](hooks.md) to every client, current and future.
 - `fromProvider(defaultProvider, config)` applies `version`, initial hooks, the evaluation and init timeouts, context
   source, fallback logging, `maxAbandonedCalls` and init mode to every client (with `withAsyncInit`, `getClient`
@@ -382,9 +399,10 @@ evaluations keep going. To initialize a provider again, install a new instance.
   not returned (the one an async start was built with, one a timed-out swap or rollback installed, or one another
   instance is initializing under a different slot) is refused the same way, however many swaps have happened since,
   until that call returns, and the provider this slot holds stays in place. So is a build on one whose earlier
-  `initialize()`, from a timed-out swap or registry build, still runs while no slot holds it any more: the build fails
-  at once ("still initializing"; `ProviderInitializationFailed` from a registry's `getClient`), binds nothing and
-  shuts nothing down, and the next attempt after that call returns builds it. A call counts from the moment the
+  `initialize()`, from a timed-out swap or registry build, still runs while no slot holds it any more, even when the
+  SDK still holds it attached to that dead registration: the build fails at once ("still initializing";
+  `ProviderInitializationFailed` from a registry's `getClient`), binds nothing and shuts nothing down, and the next
+  attempt after that call returns builds it. A call counts from the moment the
   binding hands it to the Java SDK, which runs it on its own executor, not from when it starts: one the SDK has queued
   but not yet started is still initializing.
   A build into a slot that already holds the provider shares the running call instead. Two bindings share a running

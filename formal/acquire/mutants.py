@@ -16,12 +16,14 @@ spec = open(os.path.join(here, 'Acquire.tla')).read()
 
 FIX_RELEASE = spec[spec.index('FixRelease1 =='):spec.index('Release == CurrentRelease1')]
 CLOSE_FIRST = r'''FixRelease1 ==
+    /\ UNCHANGED stackRunning
     /\ Fix /\ rel = 0 /\ rel' = 1
     /\ CloseCandidate
     /\ UNCHANGED <<pc, real, serving, owned, composed, stackShut>>
     /\ UNCHANGED attempts
 
 FixRelease2 ==
+    /\ UNCHANGED stackRunning
     /\ Fix /\ rel = 1 /\ rel' = 2
     /\ (InterruptBetween \/ InterruptInInit \/ (pc \in Stopped /\ UNCHANGED <<pc, real, serving, owned, shutdowns, closed, usedClosed, composed, stackShut>>
                                                           /\ UNCHANGED attempts))
@@ -53,9 +55,13 @@ cases = {
         ('Abandoned == \\E a \\in Attempts : LateArrive(a) \\/ LateFail(a)', r'''LateAccepted(a) ==
     /\ ab[a].st = "running" /\ pc = "attempt"
     /\ pc' = "accepted" /\ real' = TRUE /\ owned' = "real" /\ realFrom' = a
-    /\ UNCHANGED <<rel, serving, shutdowns, closed, usedClosed, composed, stackShut, att, ab>>
+    /\ UNCHANGED <<rel, serving, shutdowns, closed, usedClosed, composed, stackShut, att, ab, stackRunning>>
 
 Abandoned == \E a \in Attempts : LateArrive(a) \/ LateFail(a) \/ LateAccepted(a)''')]),
+    'the fresh fallback\'s scope closes with the layer\'s': ('ShutDownBeforeResources', True, False, True, [
+        (r"/\ fbClosed' = (fbClosed \/ (composed' /\ closed'))", r"/\ fbClosed' = (fbClosed \/ (composed' /\ (closed' \/ rel' > 0)))")]),
+    'the candidate closes while the SDK\'s shutdown of the stack still runs': ('ShutDownBeforeResources', True, False, True, [
+        ("    /\\ ~stackRunning  \\* the wait for a shutdown() of the switch still running\n", "")]),
     'a late arrival is not shut down': ('NoLeak', True, False, True, [
         ('provider |-> TRUE, shuts |-> 1,', 'provider |-> TRUE, shuts |-> 0,')]),
     'the timeout closes the scope it abandons': ('NoCloseUnderConstructor', True, False, True, [

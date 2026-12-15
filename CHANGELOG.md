@@ -32,6 +32,113 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A failed swap's rollback no longer serves a provider a sibling's swap had just moved off, only to see it closed**
+  (#1108). When two instances shared a provider and one swapped off it, the SDK decided that provider's shutdown
+  late, on its own thread. If the other instance's swap then failed and rolled back to the provider, the late
+  shutdown closed it while it served. Such a rollback is now refused for three seconds after the sibling's swap,
+  while no slot holds the provider: the instance stays on the failed provider with status `Error`.
+- **A `CircuitBreakerProvider` no longer reports Ready while its circuit is open** (#1142). The breaker decided what
+  to emit in one step and handed the emission to its ordered lane in another, so under a concurrent call or delegate
+  event an emission decided earlier could reach the lane later: a READY decided on a closed circuit could land after
+  the STALE or ERROR that opened it. Each emitting transition now decides and enqueues under one lock.
+- **Installing a shut-down `CachingProvider` or `CircuitBreakerProvider` again now fails with `FatalError`** (#1141).
+  Such a wrapper's event lane and emitter were already closed, so it served without its delegate's events, initialized
+  the delegate again and never shut it down again. `initialize()` after `shutdown()` now refuses, the instance keeps
+  the provider it had, and the delegate is free for a new wrapper. A registry retry after the init watchdog shut such
+  a wrapper down fails with `FatalError` too.
+- **A swap's or build's reconcile no longer applies a slot state that a bridge event has since replaced** (#1139).
+  The reconcile read the SDK's state for the slot in one effect and applied it in a later lifecycle step, so a bridge
+  event applied in between was overwritten: a READY left the instance `Error`, or an ERROR left it `Ready`, until
+  the provider reported again. The binding and the slot are now read inside the step that applies them.
+- **A FATAL from a provider that is no longer installed no longer makes the installed one Fatal** (#1137). The
+  event bridge checked an event's provider when its handler started, but applied a fatal error as sent once the
+  status step ran, so a FATAL a swap or a failed swap's rollback overtook in between made the new provider Fatal for
+  good. The provider is now checked again inside the step, against the name the status step reads.
+- **A `fromAcquireAsync` stack switched in after the fallback reported STALE, ERROR or FATAL no longer keeps the
+  fallback's state** (#1134). The switch only renamed the instance and flipped the wrapper's delegate, so the status
+  and the SDK's slot kept what the fallback last reported, and a fatal one failed every evaluation the healthy stack
+  could have answered. The switch now has the wrapper's event lane emit the stack's state after everything the
+  fallback reported, waits (at most 3 s) for the SDK to apply it, and sets the status from the slot as a swap does. A
+  switch from a fallback that reported nothing emits nothing new.
+- **An ERROR the previous provider reported before a failed swap's rollback no longer reaches it after the rollback's
+  re-initialization** (#1140). The rollback registers the previous provider again, and the event, still on the way
+  to the SDK, was written into the new registration after its re-initialization set READY, so the provider stayed
+  `Error`. A READY, STALE or ERROR reported under a registration a later binding replaced is now dropped; a
+  configuration change is still delivered.
+- **An event a provider reported in an earlier cycle, or as the fallback `fromAcquireAsync` switched away from, no
+  longer lands on the current registration** (#1138, #1135). The provider's emitter runs the library's event callback
+  late, and the callback read the lane, the attempt and the last error message when it ran, so an ERROR from before a
+  swap back, or from the fallback before the switch to the stack, reached the new registration and left the provider
+  `Error`. The callback is now bound to the cycle and the delegate it was attached for, checked and enqueued under the
+  wrapper's lock, and a new cycle attaches a fresh one even when the last cycle's shutdown still runs. An event an
+  earlier cycle's lane still holds when the next `initialize()` enters is dropped rather than emitted.
+- **A provider event that arrives between a registration's binding and the SDK's init task no longer costs that
+  registration its `initialize()`** (#1136). The SDK calls `initialize()` only if the new registration is still
+  `NOT_READY` when its task runs, so a READY the provider reported from its own thread in that window made the SDK
+  skip the call. The swap, rollback or build then waited out its init timeout, and every later install of that
+  provider was refused as still initializing. The library's wrapper now holds its provider's events from the binding
+  until that `initialize()` has entered, then delivers them in order. Events held for a call a shutdown cancelled are
+  dropped, since that registration never serves. A provider registered outside the library is not covered.
+- **The `fromAcquireAsync` Teardown scaladoc no longer calls each attempt's `Scope` a child of the layer's** (#1128,
+  docs only). Each attempt's `Scope` is its own: a layer release does not close it while an abandoned `acquire` or
+  `verify` is still running, as the scaladoc's next paragraph and `docs/providers.md` already said.
+- **A `fromAcquireAsync` layer release no longer closes `acquire`'s `Scope` while the provider's `shutdown()` still
+  runs past the OpenFeature SDK's 3 s wait** (#1130). On an owning instance the SDK's `api.shutdown()` stops waiting
+  for a provider's `shutdown()` after 3 s, and the release then closed the provider's resources under it; the same
+  held for the first fallback on a release before the swap. The release now waits for a `shutdown()` still running,
+  up to 15 s. A `multiProvider` chain whose caller is interrupted, as the SDK's wait does, also still waits for its
+  members' `shutdown()`, so that wait covers the composed stack (`docs/providers.md`).
+- **A timeout or layer release that lands while `fromAcquireAsync` releases a rejected or failed candidate waits for
+  that release** (#1129). The attempt's own fiber shut a candidate `verify` rejected down and closed its scope, or
+  closed a failed `acquire`'s scope, inside the timed call, so a timeout firing during a slow `shutdown()` or close
+  started the next attempt, ran `onConstructionError` with the timeout instead of `verify`'s error, or let the
+  layer's release return, while that release still ran. The attempt's caller now does the release, before the next
+  attempt, the outcome or the layer's release, and the attempt fails with `verify`'s or `acquire`'s own error
+  (`docs/providers.md`).
+- **A `fromAcquireAsync` layer whose build is interrupted, or fails, before the switch is bound shuts the first
+  fallback down** (#1127). Nothing owned the first fallback between `fallback` returning it and the switch being bound
+  in the API, so an interrupt there, or a build refused while the API's owner tore it down, left its `shutdown()` uncalled.
+  Once the switch is bound nothing changes: the API's shutdown, or its owner, still stops it.
+- **A shutdown or retirement during `fromAcquireAsync` construction is no longer reported as a `setProvider`
+  replacement** (#1126). When the instance was shut down, or retired by its API's owner, before the switch, the
+  state became `Failed` and `onConstructionError` ran with "provider replaced by setProvider", a call nobody made.
+  The cause is now `ProviderSwapFailed(ProviderNotReady(NotReady))`, which a callback can match to skip its own
+  shutdown. A user `setProvider` that wins the switch is reported as before (`docs/providers.md`).
+- **A provider whose `shutdown()` never returns no longer keeps the other members of a `multiProvider` chain from
+  shutting down** (#1125). The chain shut its members down one after another on the caller's thread, so a hung real
+  provider kept `fromAcquireAsync`'s fresh fallback, the next member of the default compose, from ever being shut
+  down. Members now shut down at the same time; the chain's `shutdown()` still returns once all of them have, and an
+  interrupt of the caller reaches the ones still running (`docs/providers.md`).
+- **A `fromAcquireAsync` layer release no longer closes the fresh fallback's `Scope` before the fallback is shut down**
+  (#1124). The fresh fallback the composed stack holds was made in the layer's `Scope` after everything else, so its
+  resources closed first at release, while the stack still served from them and before its `shutdown()`. It now gets
+  a `Scope` of its own, as `acquire`'s provider does, closed after the stack holding it is shut down: right away for a
+  stack that does not make it into service, at layer release for the one that does, whether or not the instance
+  owns its API (`docs/providers.md`).
+- **A build on a provider whose evicted registration is still attached is refused instead of starting a second
+  `initialize()`** (#1123). The refusal of a build on a provider still initializing that no slot holds exempted a
+  provider the SDK still held attached, as if a slot the library cannot see held it. The SDK's queued `shutDownOld`
+  can detach it between that check and the SDK's own, which then attached it and ran a second `initialize()`
+  alongside the first, shutting it down twice later. The registry's corpus replay failed intermittently on this. The
+  build is now refused whatever the attachment says (`docs/providers.md`).
+- **A domain's failed retry with another provider no longer shuts down the provider another domain still holds**
+  (#1111). Domains without a provider of their own share the default one, and a failed build leaves it in each slot
+  for that domain's retry. When one domain then retried with another provider that failed too, the release of the
+  provider it replaced shut the shared one down, and a provider that cannot restart (the Optimizely provider) then
+  failed every later `getClient` of the other domain. The release now leaves a provider any slot still holds, as the
+  SDK does when the replacing provider succeeds (`docs/providers.md`).
+- **A provider the init watchdog shut down is initialized again by the registry's next `getClient` instead of served
+  `Ready`** (#1110). When a domain's provider outlasted `initTimeout`, the watchdog shut it down while its
+  `initialize()` still ran; that call then returned normally, the SDK recorded the registration `READY`, and the next
+  `getClient` skipped the retry and handed out a `Ready` client on the shut-down provider. The retry now resets that
+  registration and initializes the provider again, and fails while the earlier `initialize()` or the watchdog's
+  `shutdown()` is still running (`docs/providers.md`).
+- **A timed-out registry retry waiting behind another no longer initializes its provider after the registry closed**
+  (#1109). A `getClient` retry of a failed provider keeps its `initialize()` running past `initTimeout`, and a second
+  one waits behind it in the SDK. Closing the registry shut the provider down, and the waiting retry then initialized
+  it again, leaving it running with no owner. The provider's wrapper now counts the shutdowns it receives, the SDK's
+  and the library's, and refuses an `initialize()` a retry decided before one of them; a retry that starts while the
+  registry closes fails at once (`docs/providers.md`).
 - **A non-owning instance retired while its build is still initializing is no longer handed out `Ready`** (#1100).
   When the API's owner shuts down or closes its scope, it retires every other instance on the API. A sibling whose
   sync build was still waiting on its provider's `initialize()` then had its initial status seeded over the retirement,

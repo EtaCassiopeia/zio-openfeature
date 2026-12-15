@@ -13,8 +13,8 @@ The mapping (formal/acquire/trace-map.md):
   AcquireAccepted                     -> AttemptOk
   AcquireRejected after the attempt's
     AcquireVerifyFailed               -> VerifyFails; the run is not covered when another attempt follows it
-  AcquireRejected otherwise           -> LateArrive: verify was interrupted when the attempt was abandoned, and its
-                                         fiber released the provider. The attempt's AcquireAbandoned may come before it
+  AcquireRejected otherwise           -> LateArrive: verify was interrupted when the attempt was abandoned, and the
+                                         attempt's caller released the provider. The attempt's AcquireAbandoned may come before it
                                          or after it; after, its Timeout (or FixRelease1) is taken first. The run is
                                          not covered when there is none (a verify that interrupted itself)
   AcquireAbandoned, not interrupted   -> Timeout
@@ -33,7 +33,11 @@ The mapping (formal/acquire/trace-map.md):
   AcquireDiscarded                    -> SwitchRefused after an AcquireSwitched(false), else InitFails; the run is not
                                          covered when nothing was composed (a compose that threw)
   AcquireReleaseInterrupted           -> FixRelease1, unless an interrupted AcquireAbandoned already took it
-  ScopeClose                          -> FixRelease2
+  ScopeClose                          -> FixRelease2; in an owning run whose stack serves, then StackReturns at once
+                                         unless a shutdown of the stack is still running then (one started before it,
+                                         by an explicit shutdown or a user setProvider, included) or starts after it
+  ShutdownReturned of a stack's
+    ProviderShutDown still running    -> StackReturns, once none is left running
   AcquireReleaseOwned                 -> FixRelease3, carrying `owned`: "none", "real" or "stack", by the instance held
   End                                 -> End, last whatever its sequence number: a step recorded after the test read its
                                          counts happened before it read them, since every point follows its effect
@@ -74,8 +78,9 @@ def labels(records):
     failed, abandoned, verify_failed, settled = set(), set(), set(), set()
     real = stack = None
     late = {}
-    composed = refused = False
+    composed = refused = serving = False
     release_taken = False
+    stack_open, stack_pending = set(), False
     def abandon_early(k, r, pos):
         """The attempt's abandonment, when the step at `pos` follows it in the code but was recorded first: the
         abandonment's own point comes once the attempt's handler has marked it abandoned, and its fiber may settle the
@@ -154,6 +159,7 @@ def labels(records):
         elif point == "AcquireSwitched":
             if r["arg"] == "true":
                 emit("SwitchOk")
+                serving = True
             else:
                 refused = True
         elif point == "AcquireDiscarded":
@@ -167,6 +173,20 @@ def labels(records):
                 emit("FixRelease1")
         elif point == "ScopeClose":
             emit("FixRelease2")
+            if common["owning"] and serving:
+                later = any(s["point"] == "ProviderShutDown" and s.get("providerInstance") == stack
+                            for s in run[pos + 1:])
+                if stack_open or later:
+                    stack_pending = True
+                else:
+                    emit("StackReturns")
+        elif point == "ProviderShutDown" and stack is not None and r.get("providerInstance") == stack:
+            stack_open.add(r["arg"])
+        elif point == "ShutdownReturned" and r["arg"].split(" ")[0] in stack_open:
+            stack_open.discard(r["arg"].split(" ")[0])
+            if stack_pending and not stack_open:
+                emit("StackReturns")
+                stack_pending = False
         elif point == "AcquireReleaseOwned":
             held = r.get("providerInstance", "")
             owned = ("none" if not held else "stack" if composed and held == stack

@@ -5,7 +5,6 @@ import java.util.concurrent.{CompletableFuture, TimeoutException}
 import dev.openfeature.sdk.{
   ErrorCode,
   EvaluationContext => OFEvaluationContext,
-  EventProviderAccess,
   FeatureProvider => OFFeatureProvider,
   NoOpProvider,
   OpenFeatureAPI,
@@ -53,6 +52,16 @@ private[openfeature] object ProviderRegistration {
       extends RuntimeException(
         s"'${ProviderNames.of(provider)}' is still initializing from another registration and cannot be installed " +
           "until that initialize() returns"
+      )
+
+  /** A failed swap's rollback to `provider` while the SDK may still be deciding a shutdown of it that a sibling slot's
+    * swap queued: bound again now under a new registration, it would be shut down once installed. Not a
+    * [[ShutdownQueued]]: no slot holds `provider`, so no other registration is certain to shut it down.
+    */
+  final class ShutdownUndecided(provider: OFFeatureProvider)
+      extends RuntimeException(
+        s"'${ProviderNames.of(provider)}' cannot be installed again yet: another slot's swap moved off it moments ago " +
+          "while this slot held it, and the OpenFeature SDK may still shut it down; retry shortly"
       )
 
   /** The SDK has a shutdown of this provider queued, keyed by the state manager it had when a swap or a build replaced
@@ -324,15 +333,22 @@ private[openfeature] object ProviderRegistration {
         throw new StillInitializing(bound.sdk)
       // The SDK shuts the provider this binding replaces down once the call it leads to returns, unless another slot
       // still holds it: that shutdown is owed from here, so installing it again before it arrives is refused.
-      val owed = for {
+      val replaced = for {
         previous <- replacing
         call     <- armed.map(_.attempt.outcome)
-        if !holdsAlready(api, domain, bound) && !heldOutside(api, domain, previous)
-      } yield { previous.oweSdkShutDown(call); (previous, call) }
+        if !holdsAlready(api, domain, bound)
+      } yield (previous, call)
+      val owed = replaced.filterNot { case (previous, _) => heldOutside(api, domain, previous) }
+      owed.foreach { case (previous, call) => previous.oweSdkShutDown(call) }
+      // Another slot still holds it: the SDK decides once this call returns whether to shut its registration down, and
+      // does if that slot has moved off it by then. A rollback that binds it again meanwhile is refused.
+      val shared = replaced.filterNot(owed.contains)
+      shared.foreach { case (previous, call) => previous.noteSharedReplacement(call) }
       try bind(api, domain, bound, reclaimForeign, claimant, armed)
       catch {
         case e: Throwable =>
           owed.foreach { case (previous, call) => previous.withdrawSdkShutDown(call) }
+          shared.foreach { case (previous, call) => previous.withdrawSharedReplacement(call) }
           throw e
       }
       val state  = domain.fold(api.getClient())(d => api.getClient(d)).getProviderState
@@ -345,6 +361,8 @@ private[openfeature] object ProviderRegistration {
         case Some(_) if armed.exists(_.attempt.entered) => None
         case _                                          => if (state == ProviderState.NOT_READY) None else Some(state)
       }
+      // A reused registration runs no initialize(): the SDK decides the replaced provider's shutdown at once.
+      if (reused.nonEmpty) shared.foreach { case (previous, call) => previous.sharedReplacementDecided(call) }
       new Registration(api, bound, domain, reused, armed, foreignState)
     }
 
@@ -401,6 +419,12 @@ private[openfeature] object ProviderRegistration {
           ApiInstances.releaseSwapOff(api, attempt, claimed)
           claimed = null
         }
+        // Whether this binding holds the wrapper's events back: from its last check until it has recorded its call.
+        var holding         = false
+        def endHold(): Unit = if (holding) {
+          holding = false
+          wrapper.releaseEvents()
+        }
         try
           ProviderStateAccess.bindReclaiming(
             api,
@@ -414,21 +438,30 @@ private[openfeature] object ProviderRegistration {
               // Last, so a binding refused above takes no claim.
               if (claimant == null) claimed = claimReplaced(api, domain, attempt)
               record()
+              wrapper.holdEventsForBind()
+              holding = true
             },
             // A registration bound NOT_READY leads to an initialize() of the wrapper: counted from here.
-            (state, replacing) =>
+            (state, replacing, manager) => {
+              wrapper.registered(manager)
               if (state == ProviderState.NOT_READY) {
-                wrapper.submitted(attempt, replacing)
+                wrapper.submitted(attempt, replacing, manager)
                 val previous = claimed
                 claimed = null
                 if (previous != null)
                   attempt.outcome
                     .whenComplete((_: Unit, _: Throwable) => ApiInstances.releaseSwapOff(api, attempt, previous)): Unit
-              } else release()
+                endHold()
+              } else {
+                release()
+                endHold()
+              }
+            }
           )
         catch {
           case e: Throwable =>
             release()
+            endHold()
             throw e
         }
       case Bound.Foreign(_) if reclaimForeign =>
@@ -530,13 +563,13 @@ private[openfeature] object ProviderRegistration {
     else None
   }
 
-  // The SDK reuses a registration only from a slot that holds the provider; for an unheld one it starts a new call. The
-  // slots the library can see are checked first; a wrapper still attached is held by a slot it cannot see, which shares
-  // the call, or by a dead registration, which the reclaim then refuses.
+  // The SDK reuses a registration only from a slot that holds the provider; for any binding no slot holds it starts a
+  // new call. A wrapper still attached is no evidence of a holder: the SDK's shutDownOld may detach it between this
+  // check and the SDK's own, which then attaches it and starts a second call alongside the running one.
   private def refuseUnheld(api: OpenFeatureAPI, wrapper: ManagedProvider): Unit =
     if (
       wrapper.initUnfinished && !ProviderStateAccess.boundIn(api, null, wrapper) &&
-      !ApiInstances.boundInAnySlot(api, wrapper) && !EventProviderAccess.attached(wrapper)
+      !ApiInstances.boundInAnySlot(api, wrapper)
     ) throw new StillInitializing(wrapper)
 
   // The SDK runs one task per binding, each with its own slot's previous provider. A task that makes the call and sees
@@ -689,30 +722,63 @@ private[openfeature] object ProviderRegistration {
       .unit
 
   /** Run `provider`'s initialization again when its registration in `domain`'s slot (the default slot for `None`) is
-    * `ERROR` because its last `initialize()` failed: the SDK would otherwise reuse that registration and never call
-    * `initialize()` again. Anything else — another provider in the slot, `FATAL`, a provider that is initializing or
-    * initialized once — is left alone. Fails with what `initialize()` throws, or a `TimeoutException` after `timeout`.
+    * `ERROR` because its last `initialize()` failed, or when the library shut its wrapper down since that call started
+    * (the init watchdog does): the SDK would otherwise reuse that registration and never call `initialize()` again.
+    * Anything else — another provider in the slot, `FATAL`, a provider that is initializing or initialized once and not
+    * shut down since — is left alone. Fails with what `initialize()` throws, with `StillInitializing` while a shut-down
+    * provider's earlier `initialize()` has not settled, or a `TimeoutException` after `timeout`.
+    *
+    * A retry outlives its timeout and may wait behind another, so it is refused rather than run when its provider's
+    * wrapper was shut down after the retry began, and fails with an `IllegalStateException` when `closing` reads true:
+    * the provider is never initialized again once its owner has let it go.
     */
   def retryFailedInitialization(
     api: OpenFeatureAPI,
     domain: Option[String],
     provider: OFFeatureProvider,
-    timeout: Duration
+    timeout: Duration,
+    closing: () => Boolean
   ): Task[Unit] =
     Timeouts.failAfter(
-      ProviderCalls
-        // The slot's manager holds the provider's wrapper, when the library registered it.
-        .blocking(
-          ProviderStateAccess
-            .retryFailedInit(
-              api,
-              domain.orNull,
-              ManagedProvider.existing(provider).fold[OFFeatureProvider](provider)(m => m)
-            )
-        )
-        .disconnect,
+      ProviderCalls.blocking {
+        // The slot's manager holds the provider's wrapper, when the library registered it. The count is read before
+        // `closing`: a retry that finds the flag unset counted before the close's shutdown, which then fences it.
+        val fenced = ManagedProvider.existing(provider).map(m => (m, m.shutdownsReceived))
+        if (closing())
+          throw new IllegalStateException("the registry is closing; its providers are not initialized again")
+        fenced match {
+          case Some((wrapper, seen)) => retryWrapped(api, domain.orNull, wrapper, seen)
+          case None                  => ProviderStateAccess.retryFailedInit(api, domain.orNull, provider)
+        }
+      }.disconnect,
       timeout,
       new TimeoutException(s"Provider initialization exceeded $timeout")
+    )
+
+  /** The retry of a wrapper's registration in `domain`'s slot (null: the default slot), decided when the wrapper had
+    * received `seen` shutdowns. A registration whose wrapper was shut down since its last `initialize()` started is
+    * reset and initialized again, unless that `shutdown()` or an `initialize()` of the wrapper is still running, or
+    * another shutdown has arrived since `seen`: the retry then fails and leaves the registration as it is.
+    */
+  private[openfeature] def retryWrapped(
+    api: OpenFeatureAPI,
+    domain: String,
+    wrapper: ManagedProvider,
+    seen: Long
+  ): Unit =
+    wrapper.unlessShutDownSince(seen)(
+      ProviderStateAccess.retryFailedInit(
+        api,
+        domain,
+        wrapper,
+        shutDownSinceInit = () => wrapper.shutDownInCycle,
+        refuseReset = () =>
+          if (wrapper.shutdownsReceived != seen) Some(new ManagedProvider.ShutDownBeforeInitialize(wrapper.delegate))
+          else if (wrapper.shutDownRunning) Some(ManagedProvider.stillShuttingDown(wrapper))
+          else if (wrapper.initsInFlightAnywhere > 0) Some(new StillInitializing(wrapper))
+          else None,
+        resetQuietly = reset => wrapper.resettingRegistration(reset())
+      )
     )
 
   /** How long a failure path the caller is waiting on gives the failed provider's `shutdown()`: the initialization

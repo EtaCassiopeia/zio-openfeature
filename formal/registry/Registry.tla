@@ -331,10 +331,22 @@ ShutFailed(i, p) ==
          /\ registered' = registered \ {p}
     ELSE UNCHANGED << shuts, by, registered >>
 
+\* The release of a provider a registry retry replaced decides as a failed build does, and only once no slot holds the
+\* provider: another domain, or the default client, may still keep it for its own retry (the SDK's shutDownOld rule).
+ReleaseShuts(i, p) == LibraryShuts(i, p) /\ SlotsOf(p) = {}
+
+ReleaseFailed(i, p) ==
+    IF p \in registered /\ ReleaseShuts(i, p)
+    THEN /\ shuts' = [shuts EXCEPT ![p] = @ + 1]
+         /\ by' = [by EXCEPT ![p] = "library"]
+         /\ registered' = registered \ {p}
+    ELSE UNCHANGED << shuts, by, registered >>
+
 \* A retry with another provider failed as well: the domain's previous failed client releases the provider its build
 \* bound, which the retry replaced (FeatureFlagRegistry.releaseReplacedFailure, the previous client's
-\* shutDownFailedBuild), deciding as a failed build does (LibraryShuts).  Before the retry's BuildFail; or after a
-\* deadline or failure under the retry closed it (FailDecide), which its failed wait for readiness then follows.
+\* shutDownFailedBuild), deciding as a failed build does, and only once no slot holds q (ReleaseShuts).  Before the
+\* retry's BuildFail; or after a deadline or failure under the retry closed it (FailDecide), which its failed wait for
+\* readiness then follows.
 ReleaseReplaced(i) ==
     LET q == builtOn[i] IN
     /\ apiOpen
@@ -344,7 +356,7 @@ ReleaseReplaced(i) ==
     /\ \E j \in Instances : /\ domainOf[j] = domainOf[i]
                             /\ phase[j] \in {"building", "closed"}
                             /\ builtOn[j] = replaced[q]
-    /\ ShutFailed(i, q)
+    /\ ReleaseFailed(i, q)
     /\ replaced' = [replaced EXCEPT ![q] = None]
     /\ UNCHANGED << phase, domainOf, owner, apiOpen, lock, swapping, swaps, bound, userOwned, everBound, failedOn, deciding,
                     prior, swappedOff, builtOn >>
@@ -783,6 +795,11 @@ ClosedApiServesNone ==
 \* manager only while nothing has bound it again under a new one, and a failed swap's rollback would.
 SwapOffNotQueued ==
     \A i \in swapping : prior[i] # None => replaced[prior[i]] = None
+
+\* A provider the SDK or the library releases because another replaced it in its slot is never one a slot still holds.
+ReplacedReleaseSparesSlotted ==
+    [][\A p \in Providers :
+        (replaced[p] # None /\ replaced'[p] = None /\ SlotsOf(p) # {} /\ p \in registered) => p \in registered']_vars
 
 \* A non-owner's close changes no sibling and no slot.
 SiblingsUnaffected ==

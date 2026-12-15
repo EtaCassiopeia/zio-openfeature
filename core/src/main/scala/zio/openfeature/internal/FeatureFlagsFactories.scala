@@ -227,7 +227,7 @@ private[openfeature] object FeatureFlagsFactories {
     * for both as a swap does, then refuses if either still holds. A shutdown that waits on a registration of this API
     * still initializing is refused at once, as the binding would refuse it: that call may take far longer.
     */
-  private def awaitEarlierShutDown(api: OpenFeatureAPI, provider: OFFeatureProvider): Task[Unit] = {
+  private[openfeature] def awaitEarlierShutDown(api: OpenFeatureAPI, provider: OFFeatureProvider): Task[Unit] = {
     def pending(managed: ManagedProvider) = managed.shutDownRunning || managed.sdkShutDownOwed
     ZIO.foreachDiscard(ManagedProvider.existing(provider).filter(pending)) { managed =>
       val wait = OrphanedProviders.SdkShutDownWait
@@ -551,21 +551,26 @@ private[openfeature] object FeatureFlagsFactories {
     )
 
   // What has become of the provider one attempt's `acquire` returns. It can arrive, or finish `verify`, after the
-  // attempt was abandoned.
+  // attempt was abandoned. `AcquireFailed` and `Rejected` are a call that returned a failure, its release left to the
+  // attempt's caller: the scope still open, and the provider still up.
   sealed private trait Arrival
   private object Arrival {
-    case object Waiting                                 extends Arrival
-    final case class Verifying(real: OFFeatureProvider) extends Arrival
-    final case class Arrived(real: OFFeatureProvider)   extends Arrival
-    case object Abandoned                               extends Arrival
+    case object Waiting                                                         extends Arrival
+    final case class Verifying(real: OFFeatureProvider)                         extends Arrival
+    final case class Arrived(real: OFFeatureProvider)                           extends Arrival
+    final case class AcquireFailed(cause: Cause[Throwable])                     extends Arrival
+    final case class Rejected(real: OFFeatureProvider, cause: Cause[Throwable]) extends Arrival
+    case object Abandoned                                                       extends Arrival
   }
 
   /** `effect.disconnect`, so the per-attempt timeout returns promptly even when `acquire` is a blocking
     * `attemptBlocking(new Provider(...))`, except that the interrupt waits for a blocking call to return. Interrupting
     * during the call discards the value it returns, and that value is a provider nobody could then shut down. A fiber
     * suspended where an interrupt lands holds no such value, so it is interrupted at once. The caller waits for that,
-    * so the attempt's release is done before the caller goes on, but only up to a bound: a suspended fiber can be
-    * waiting for a child stuck in a blocking call, and a hung attempt must not hang the timeout or the layer's release.
+    * but only up to a bound: a suspended fiber can be waiting for a child stuck in a blocking call, and a hung attempt
+    * must not hang the timeout or the layer's release. A call that has returned leaves its release to the caller, so it
+    * is not cut short by that bound; one that returns in the few steps before it records so still reads as running, and
+    * releases on its own fiber, as a blocking call that returns late does.
     */
   private def abandonable[A](effect: Task[A]): Task[A] =
     ZIO.uninterruptibleMask { restore =>
@@ -605,17 +610,34 @@ private[openfeature] object FeatureFlagsFactories {
   private val AbandonPoll = 100.millis
   private val AbandonWait = 1.second
 
+  // The SDK's `api.shutdown()` stops waiting for a provider's `shutdown()` after 3 s, and the resources of the providers
+  // the switch delegates to must outlive that call: wait for one still running, up to the library's shutdown bound.
+  private def awaitSwitchShutDown(switch: ManagedProvider): UIO[Unit] = {
+    val bound = ProviderRegistration.DefaultShutdownTimeout
+    switch.awaitShutDownReturned(bound) *>
+      ZIO
+        .when(switch.shutDownRunning)(
+          ZIO.logWarning(
+            s"fromAcquireAsync: the provider's shutdown() is still running after $bound; closing its resources without waiting for it"
+          )
+        )
+        .unit
+  }
+
   private def shutDownOwned(provider: OFFeatureProvider): UIO[Unit] =
     ProviderRegistration.boundedProviderShutdown(provider, "fromAcquireAsync (not in service)")
 
   /** One attempt = acquire, then verify the candidate, inside a scope of its own (not a child of the layer's). The
     * scope exists so a REJECTED candidate is released right away instead of lingering until layer close. Whatever
     * `acquire` returned is the library's to shut down from the moment it arrives, before the scope closes: `arrival`
-    * holds it until the attempt is accepted. An attempt abandoned before it is accepted, in `acquire` or in `verify`,
-    * leaves both to its own fiber, because the constructor or `verify` still running may be using the provider and what
-    * the scope holds; the fiber also releases a candidate `verify` rejects. The mask keeps "shut down and close on
-    * failure" and "take ownership on success" from being skipped by an interrupt landing between them; `restore` keeps
-    * the attempt itself interruptible.
+    * holds it until the attempt is accepted. A call that has returned, `acquire` failing or `verify` rejecting, leaves
+    * its release to the attempt's caller, which releases before the attempt's outcome leaves here, whatever timeout or
+    * layer release lands meanwhile. Only an attempt abandoned while `acquire` or `verify` still runs leaves both to its
+    * own fiber, because that call may be using the provider and what the scope holds. The caller's release is bounded
+    * only by the provider shutdown's bound and the scope's own finalizers. The attempt fails with the call's own error,
+    * unless the caller was interrupted or the call was only interrupted by the abandonment. The mask keeps "shut down
+    * and close on failure" and "take ownership on success" from being skipped by an interrupt landing between them;
+    * `restore` keeps the attempt itself interruptible.
     */
   private def acquireAttempt(
     acquire: RIO[Scope, OFFeatureProvider],
@@ -630,11 +652,15 @@ private[openfeature] object FeatureFlagsFactories {
         scope   <- Scope.make
         _       <- probe.at(LifecycleProbe.Point.AcquireAttemptStart(scope))
         arrival <- Ref.make[Arrival](Arrival.Waiting)
-        release = (real: OFFeatureProvider, cause: Cause[Any]) =>
-          shutDownOwned(real) *> scope.close(Exit.failCause(cause))
+        // A finalizer of the attempt's scope that dies is logged, and does not become the attempt's outcome.
+        close = (cause: Cause[Any]) =>
+          scope
+            .close(Exit.failCause(cause))
+            .catchAllCause(c => ZIO.logWarningCause("fromAcquireAsync: closing an attempt's scope failed", c))
+        release = (real: OFFeatureProvider, cause: Cause[Any]) => shutDownOwned(real) *> close(cause)
         // `verify`, then settled by this fiber, as a constructor's return is: a provider whose attempt was abandoned
-        // meanwhile, that `verify` rejects, or whose `verify` was interrupted, is released here, once `verify` no
-        // longer uses it.
+        // meanwhile is released here, once `verify` no longer uses it; one `verify` rejects, or whose `verify` was
+        // interrupted, is left to the caller.
         verified = (inner: ZIO.InterruptibilityRestorer, real: OFFeatureProvider) =>
           inner(verify(real)).exit.flatMap { exit =>
             arrival.modify {
@@ -650,9 +676,8 @@ private[openfeature] object FeatureFlagsFactories {
                   case Exit.Failure(cause) =>
                     (
                       ZIO.unless(cause.isInterrupted)(probe.at(LifecycleProbe.Point.AcquireVerifyFailed(scope))) *>
-                        release(real, cause) *> probe.at(LifecycleProbe.Point.AcquireRejected(scope, real)) *>
                         ZIO.failCause(cause),
-                      Arrival.Abandoned
+                      Arrival.Rejected(real, cause)
                     )
                 }
             }.flatten
@@ -663,7 +688,14 @@ private[openfeature] object FeatureFlagsFactories {
               ZIO.uninterruptibleMask { inner =>
                 inner(scope.extend[Any](acquire))
                   .onError(cause =>
-                    scope.close(Exit.failCause(cause)).ensuring(probe.at(LifecycleProbe.Point.AcquireFailed(scope)))
+                    arrival.modify {
+                      case Arrival.Abandoned =>
+                        (
+                          close(cause).ensuring(probe.at(LifecycleProbe.Point.AcquireFailed(scope))),
+                          Arrival.Abandoned
+                        )
+                      case _ => (ZIO.unit, Arrival.AcquireFailed(cause))
+                    }.flatten
                   )
                   .flatMap { real =>
                     arrival.modify {
@@ -681,16 +713,32 @@ private[openfeature] object FeatureFlagsFactories {
             constructionTimeout,
             new TimeoutException(s"Provider construction exceeded $constructionTimeout")
           )
-        ).onError { cause =>
+        ).catchAllCause { outer =>
+          // The call's own error, unless the caller was interrupted (a release is not an outcome) or the call only
+          // was, by the abandonment: the caller's timeout then.
+          def reported(own: Cause[Throwable]): Cause[Throwable] =
+            if (outer.isInterrupted || own.isInterruptedOnly) outer else own
+          val abandoned = probe.at(LifecycleProbe.Point.AcquireAbandoned(scope, outer.isInterrupted))
           arrival.modify {
             case Arrival.Arrived(real) =>
               (
-                probe.at(LifecycleProbe.Point.AcquireAbandoned(scope, cause.isInterrupted)) *> release(real, cause) *>
-                  probe.at(LifecycleProbe.Point.AcquireLateArrival(scope, real)),
+                abandoned *> release(real, outer) *> probe.at(LifecycleProbe.Point.AcquireLateArrival(scope, real)) *>
+                  ZIO.refailCause(outer),
                 Arrival.Abandoned
               )
-            case _ =>
-              (probe.at(LifecycleProbe.Point.AcquireAbandoned(scope, cause.isInterrupted)), Arrival.Abandoned)
+            case Arrival.Rejected(real, own) =>
+              (
+                release(real, own) *> probe.at(LifecycleProbe.Point.AcquireRejected(scope, real)) *> abandoned *>
+                  ZIO.refailCause(reported(own)),
+                Arrival.Abandoned
+              )
+            case Arrival.AcquireFailed(own) =>
+              (
+                close(own) *> probe.at(LifecycleProbe.Point.AcquireFailed(scope)) *> abandoned *>
+                  ZIO.refailCause(reported(own)),
+                Arrival.Abandoned
+              )
+            case _ => (abandoned *> ZIO.refailCause(outer), Arrival.Abandoned)
           }.flatten
         }
         _ <- owned.set(Some(real)) *> candidate.set(Some(scope))
@@ -699,23 +747,35 @@ private[openfeature] object FeatureFlagsFactories {
     }
 
   /** A provider that does not make it into service is dead: shut it down (a composed stack reaches the real provider
-    * and the fresh fallback) and release the candidate now rather than at layer close. With nothing owned there is
-    * nothing to discard: construction never got that far, or the provider is serving and its candidate has to outlive
-    * it.
+    * and the fresh fallback), then release the fresh fallback's scope and the candidate now rather than at layer close.
+    * With nothing owned there is nothing to discard: construction never got that far, or the provider is serving and
+    * its scopes have to outlive it.
     */
   private def discardOwned(
     owned: Ref[Option[OFFeatureProvider]],
+    freshScope: Ref[Option[Scope.Closeable]],
     candidate: Ref[Option[Scope.Closeable]],
     probe: LifecycleProbe
   )(cause: Cause[Any]): UIO[Unit] =
     owned
       .getAndSet(None)
       .flatMap(ZIO.foreachDiscard(_) { provider =>
-        (shutDownOwned(provider) *>
-          candidate.getAndSet(None).flatMap(ZIO.foreachDiscard(_)(_.close(Exit.failCause(cause)))))
+        (shutDownOwned(provider) *> closeScopes(freshScope, candidate, Exit.failCause(cause)))
           .ensuring(probe.at(LifecycleProbe.Point.AcquireDiscarded))
       })
       .uninterruptible
+
+  // The fresh fallback's scope, then the candidate's: the reverse of the order they were made in. Each closes once,
+  // and the candidate closes even when a finalizer of the fresh fallback's scope dies.
+  private def closeScopes(
+    freshScope: Ref[Option[Scope.Closeable]],
+    candidate: Ref[Option[Scope.Closeable]],
+    exit: Exit[Any, Any]
+  ): UIO[Unit] =
+    freshScope
+      .getAndSet(None)
+      .flatMap(ZIO.foreachDiscard(_)(_.close(exit)))
+      .ensuring(candidate.getAndSet(None).flatMap(ZIO.foreachDiscard(_)(_.close(exit))))
 
   /** Background construction + swap. The fiber is `forkScoped`, so an in-flight attempt is interrupted on release. A
     * terminal construction/verification/swap failure is caught, reported, and left on the fallback — nothing escapes to
@@ -729,6 +789,7 @@ private[openfeature] object FeatureFlagsFactories {
     switch: ManagedProvider,
     state: SubscriptionRef[AcquireState],
     owned: Ref[Option[OFFeatureProvider]],
+    freshScope: Ref[Option[Scope.Closeable]],
     initTimeout: Duration,
     onSwapped: UIO[Unit],
     probe: LifecycleProbe
@@ -736,15 +797,23 @@ private[openfeature] object FeatureFlagsFactories {
     for {
       real <- attempt
       // The fresh fallback is owned from the moment it exists: the stack holds it, or a compose that threw leaves
-      // it to be shut down here. `compose` is synchronous, so a release waits for it.
+      // it to be shut down here. `compose` is synchronous, so a release waits for it. Its resources live in a scope of
+      // its own, not the layer's, which would close them before the stack holding it is shut down; that scope closes
+      // after the fallback's shutdown, here, in discardOwned, or with the candidate at layer release.
       composed <- ZIO.uninterruptibleMask { restore =>
-        restore(fallback).flatMap { freshFallback =>
-          ZIO
-            .succeed(compose(real, freshFallback))
-            .tapErrorCause(_ => shutDownOwned(freshFallback))
-            .tap(stack => owned.set(Some(stack)))
-            .tap(stack => probe.at(LifecycleProbe.Point.AcquireComposed(stack)))
-        }
+        Scope.make
+          .tap(scope => freshScope.set(Some(scope)))
+          .flatMap(scope => restore(scope.extend[Any](fallback)))
+          .flatMap { freshFallback =>
+            ZIO
+              .succeed(compose(real, freshFallback))
+              .tapErrorCause(cause =>
+                shutDownOwned(freshFallback) *>
+                  freshScope.getAndSet(None).flatMap(ZIO.foreachDiscard(_)(_.close(Exit.failCause(cause))))
+              )
+              .tap(stack => owned.set(Some(stack)))
+              .tap(stack => probe.at(LifecycleProbe.Point.AcquireComposed(stack)))
+          }
       }
       // Initialize the composed stack ourselves, where the SDK's `setProvider` used to, bounded the same way. The
       // fallback keeps serving throughout; a shutdown of the stack is best-effort against an init still running.
@@ -758,15 +827,24 @@ private[openfeature] object FeatureFlagsFactories {
         .mapError(e => ProviderSwapFailed(FeatureFlagError.ProviderInitializationFailed(e)))
       switched <- ff
         .switchProvider(switch, composed)
-        .tap(ok => owned.set(None).when(ok))
-        .tap(ok => probe.at(LifecycleProbe.Point.AcquireSwitched(ok)))
+        .tap(result => owned.set(None).when(result.isRight))
+        .tap(result => probe.at(LifecycleProbe.Point.AcquireSwitched(result.isRight)))
         .uninterruptible
-      _ <- ZIO.unless(switched) {
-        ZIO.fail(
-          new IllegalStateException(
-            "provider replaced by setProvider before the acquired provider was swapped in"
+      // A refusal leaves the stack owned, for the caller's discard; its cause is the one the step gave.
+      _ <- switched match {
+        case Right(())            => ZIO.unit
+        case Left(Refusal.Closed) =>
+          ZIO.fail(ProviderSwapFailed(FeatureFlagError.ProviderNotReady(ProviderStatus.NotReady)))
+        case Left(Refusal.NotInstalled(_)) =>
+          ZIO.fail(
+            new IllegalStateException("provider replaced by setProvider before the acquired provider was swapped in")
           )
-        )
+        case Left(other) =>
+          ZIO.fail(
+            ProviderSwapFailed(
+              FeatureFlagError.ProviderInitializationFailed(new IllegalStateException(s"switch refused: $other"))
+            )
+          )
       }
       // State flips before the callback so a probe reading `AcquireStatus.get` from inside it already sees Live.
       _ <- state.set(AcquireState.Live) *> onSwapped
@@ -829,42 +907,58 @@ private[openfeature] object FeatureFlagsFactories {
     // carry an intersection.
     ZLayer.scopedEnvironment {
       for {
-        // What the library must shut down and is not serving, and the scope of the provider `acquire` returned. One
-        // finalizer releases both, registered before `build` so it runs after the fiber's interrupt and the API's
-        // shutdown: a serving provider stops before its resources go away, and the fiber cannot swap in a provider whose
-        // resources are gone.
-        owned     <- Ref.make(Option.empty[OFFeatureProvider])
-        candidate <- Ref.make(Option.empty[Scope.Closeable])
-        _         <- ZIO.addFinalizerExit { exit =>
+        // What the library must shut down and is not serving, and the scopes of the fresh fallback and of the provider
+        // `acquire` returned. One finalizer releases them, registered before `build` so it runs after the fiber's
+        // interrupt, the API's shutdown and any `shutdown()` of the switch still running: a serving provider stops
+        // before its resources go away, and the fiber cannot swap in a provider whose resources are gone.
+        owned      <- Ref.make(Option.empty[OFFeatureProvider])
+        freshScope <- Ref.make(Option.empty[Scope.Closeable])
+        candidate  <- Ref.make(Option.empty[Scope.Closeable])
+        _          <- ZIO.addFinalizerExit { exit =>
           owned.getAndSet(None).flatMap { held =>
-            (ZIO.foreachDiscard(held)(shutDownOwned) *>
-              candidate.getAndSet(None).flatMap(ZIO.foreachDiscard(_)(_.close(exit))))
+            (ZIO.foreachDiscard(held)(shutDownOwned) *> closeScopes(freshScope, candidate, exit))
               .ensuring(probe.at(LifecycleProbe.Point.AcquireReleaseOwned(held)))
           }
         }
+        state <- SubscriptionRef.make[AcquireState](AcquireState.Constructing)
+        apiOverride = apiOverrideOf(config, None)
         // Build immediately on a fresh fallback. An in-memory fallback whose init fails is a programming bug, not a
         // recoverable condition, so a failed build is a defect (`orDie`) — this is what makes the layer a `URLayer`.
-        firstFallback <- fallback
-        // The one provider the SDK ever sees on this path: it delegates to the fallback until the real provider
-        // is initialized, then is flipped to the composed stack. No SDK swap, so no NotReady window.
-        switch = ManagedProvider.switchable(firstFallback, probe)
-        state <- SubscriptionRef.make[AcquireState](AcquireState.Constructing)
-        ff    <- build(
-          switch,
-          domain = config.domain,
-          version = config.version,
-          initialHooks = config.initialHooks,
-          statusRef = None,
-          addShutdownFinalizer = ownsApiOf(config),
-          apiOverride = apiOverrideOf(config, None),
-          evaluationTimeout = evaluationTimeoutOf(config),
-          initTimeout = initTimeout,
-          contextSource = config.contextSource,
-          fallbackLogging = config.fallbackLogging,
-          maxAbandonedCalls = maxAbandonedCalls,
-          probe = probe
-        ).orDie
-        attempt = acquireAttempt(acquire, verify, constructionTimeout, owned, candidate, probe)
+        // The library owns the first fallback from the moment `fallback` returns it, and the SDK takes it over once the
+        // switch is bound: a build that fails or is interrupted before that shuts it down.
+        built <- ZIO.uninterruptibleMask { restore =>
+          restore(fallback).flatMap { firstFallback =>
+            // The one provider the SDK ever sees on this path: it delegates to the fallback until the real provider
+            // is initialized, then is flipped to the composed stack. No SDK swap, so no NotReady window.
+            val switch = ManagedProvider.switchable(firstFallback, probe)
+            // Registered before `build`, so it runs after the API's shutdown and before the fallbacks' and the
+            // candidate's scopes close.
+            ZIO.addFinalizer(awaitSwitchShutDown(switch)) *> restore(
+              build(
+                switch,
+                domain = config.domain,
+                version = config.version,
+                initialHooks = config.initialHooks,
+                statusRef = None,
+                addShutdownFinalizer = ownsApiOf(config),
+                apiOverride = apiOverride,
+                evaluationTimeout = evaluationTimeoutOf(config),
+                initTimeout = initTimeout,
+                contextSource = config.contextSource,
+                fallbackLogging = config.fallbackLogging,
+                maxAbandonedCalls = maxAbandonedCalls,
+                probe = probe
+              )
+            ).onExit {
+              case Exit.Success(_) => ZIO.unit
+              case Exit.Failure(_) =>
+                val api = apiOverride.getOrElse(OpenFeatureAPI.getInstance())
+                ZIO.unless(Bound.heldByApi(api, config.domain, switch))(shutDownOwned(switch)).unit
+            }.map(ff => (switch, ff))
+          }
+        }.orDie
+        (switch, ff) = built
+        attempt      = acquireAttempt(acquire, verify, constructionTimeout, owned, candidate, probe)
         // Runs once the release has interrupted the fiber below, and the fiber has ended.
         _ <- ZIO.addFinalizer(probe.at(LifecycleProbe.Point.AcquireReleaseInterrupted))
         _ <- constructAndSwitch(
@@ -875,11 +969,13 @@ private[openfeature] object FeatureFlagsFactories {
           switch,
           state,
           owned,
+          freshScope,
           initTimeout,
           onSwapped,
           probe
-        ).catchAllCause(recordConstructionOutcome(_, discardOwned(owned, candidate, probe), state, onConstructionError))
-          .forkScoped
+        ).catchAllCause(
+          recordConstructionOutcome(_, discardOwned(owned, freshScope, candidate, probe), state, onConstructionError)
+        ).forkScoped
       } yield ZEnvironment[FeatureFlags](ff).add[FeatureFlagsAdmin](ff).add[AcquireStatus](AcquireStatus.fromRef(state))
     }
   }

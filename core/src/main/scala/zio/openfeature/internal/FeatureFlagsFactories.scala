@@ -62,7 +62,8 @@ private[openfeature] object FeatureFlagsFactories {
     * instance closed, so a later `setProvider` is refused. An instance that owns its API then tears it down, which
     * settles or interrupts a timed-out swap's pending initialization, and resolves the orphans; one that shares its API
     * leaves the API, and every provider on it, to the API's owner. An owning build that was `refused` because another
-    * owner was tearing the API down bound nothing, and leaves the API to that owner too.
+    * owner was tearing the API down bound nothing, and leaves the API to that owner too. An owner whose `shutdown` has
+    * already torn the API down only marks itself closed: what is on the API since then is not its own.
     */
   private def scopeFinalizer(
     ownsApi: Boolean,
@@ -74,7 +75,8 @@ private[openfeature] object FeatureFlagsFactories {
     refused: java.util.concurrent.atomic.AtomicBoolean
   ): UIO[Unit] =
     ZIO.suspendSucceed {
-      val tearsDown   = ownsApi && !refused.get()
+      // Read again at each step: a `shutdown` running at the same time may tear the API down in between.
+      def tearsDown   = ownsApi && !refused.get() && !Option(self.get()).exists(_.apiTornDown)
       val apiShutdown =
         ProviderRegistration.boundedApiShutdown(api) *> orphans.resolveAll *> ApiInstances.releaseLeftBehind(api)
       def teardown =
@@ -85,7 +87,7 @@ private[openfeature] object FeatureFlagsFactories {
           swapLock.withPermit(
             ZIO.suspendSucceed(ZIO.foreachDiscard(Option(self.get()))(_.markClosed)) *>
               probe.at(LifecycleProbe.Point.ScopeClose) *>
-              ZIO.when(tearsDown)(apiShutdown).unit
+              ZIO.when(tearsDown)(apiShutdown *> ZIO.succeed(Option(self.get()).foreach(_.markApiTornDown()))).unit
           )
       if (tearsDown) ApiInstances.whileTearingDown(api)(teardown) else teardown
     }

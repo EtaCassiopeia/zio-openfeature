@@ -30,7 +30,7 @@ labels; its docstring gives the exact rules. `FFF` is `internal/FeatureFlagsFact
 | `UserBind(d, p)` | the test's own `api.setProvider` | `UserBind`, written by the test (`RegistryRecording.environment`) |
 | `FailMark(i)` | `shutDownFailedRegistration`, `failedRegistration` set: a failed build (`FFF.build`'s `failedBuild`), the init watchdog (`escalateInitTimeout`) | `FailedRegistration(provider)` |
 | `FailDecide(i)` | the rest of it: `Bound.Foreign`, `ApiInstances.heldByAnother`, or the shutdown; a failed build's scope then closes | `FailDecided(provider, shut)`, checked against `LibraryShuts` |
-| `CloseInstance(i)` | a non-owner's `shutdown` (`teardown(tearDownApi = false)`) or scope close (`scopeFinalizer`) | `ShutdownDone`, `ScopeClose` |
+| `CloseInstance(i)` | a non-owner's `shutdown` (`teardown(ownsTeardown = false)`) or scope close (`scopeFinalizer`) | `ShutdownDone`, `ScopeClose` |
 | `OwnerClose` | the owner's `shutdown` or scope close: `ApiInstances.retireSiblings`, then the API's shutdown, then `OrphanedProviders.resolveAll`, then `ApiInstances.releaseLeftBehind` | `RetireSiblings`, then the owner's `ShutdownStart` or `ScopeClose`; the others' teardowns in between are their retirement |
 | `RegistryClose` | the registry's layer finalizer: `ApiInstances.retireAll`, then the API's shutdown, then `ApiInstances.releaseLeftBehind` | `ApiShutdown`, taken at the end of the run: every client still open is retired first (`UnretiredSibling`), and the shutdowns after it are counted |
 | (the outcome) | each provider's `shutdown()` calls | `ProviderShutDown`, counted per provider into `End` |

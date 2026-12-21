@@ -163,6 +163,16 @@ final private[openfeature] class FeatureFlagsLive(
   /** The layer's scope closed, under `swapLock`: the API is torn down, so no swap may start. */
   private[openfeature] def markClosed: UIO[Unit] = lifecycle.run(LifecycleInput.ScopeClose).unit
 
+  private val apiTornDownRef = new java.util.concurrent.atomic.AtomicBoolean(false)
+
+  /** Whether this instance, as its API's owner, has torn the API down. The SDK leaves the API usable, so what is on it
+    * since then was built or bound by someone else, and this instance has nothing left to tear down. Never reset.
+    */
+  private[openfeature] def apiTornDown: Boolean = apiTornDownRef.get()
+
+  /** Record that this instance's teardown of its API has returned, or was given up on after its timeout. */
+  private[openfeature] def markApiTornDown(): Unit = apiTornDownRef.set(true)
+
   /** A build whose provider failed to initialize: the status is `Error`, or `Fatal`, as the provider's own error would
     * make it.
     */
@@ -1213,19 +1223,24 @@ final private[openfeature] class FeatureFlagsLive(
   // An instance that owns its API retires the others on it first: their provider goes with the API. Before taking its
   // own swap lock, and a retirement never retires anything itself, so two owners of one API cannot wait on each other.
   // The API is marked as being torn down from before that retirement until its shutdown: a build meanwhile is refused.
+  // An owner does this once, in `shutdown` or at its scope close: checked before the API is marked, so a later call does
+  // not refuse builds on the reused API, and again once it is marked, as another call may have finished in between.
   override def shutdown: UIO[Unit] =
-    if (ownsApi)
-      ApiInstances.whileTearingDown(api)(
-        probe.at(Point.RetireSiblings) *> ApiInstances.retireSiblings(api, this) *> teardown(tearDownApi = true)
-      )
-    else teardown(tearDownApi = false)
+    ZIO.suspendSucceed {
+      if (ownsApi && !apiTornDown)
+        ApiInstances.whileTearingDown(api)(
+          ZIO.unless(apiTornDown)(probe.at(Point.RetireSiblings) *> ApiInstances.retireSiblings(api, this)) *>
+            teardown(ownsTeardown = true)
+        )
+      else teardown(ownsTeardown = false)
+    }
 
   /** The teardown of an instance that does not own its API, called when the instance that does tears it down: the
     * instance's own state goes, and its status ends `NotReady` as after its own `shutdown`.
     */
-  private[openfeature] def retire: UIO[Unit] = teardown(tearDownApi = false)
+  private[openfeature] def retire: UIO[Unit] = teardown(ownsTeardown = false)
 
-  private def teardown(tearDownApi: Boolean): UIO[Unit] =
+  private def teardown(ownsTeardown: Boolean): UIO[Unit] =
     // ShuttingDown rejects evaluations for the duration of the teardown (checkProviderStatus); the terminal state
     // after teardown is NotReady. The machine keeps both terminal: while ShuttingDown no bridge event transitions,
     // and ShutdownCompleted makes the final NotReady stick against a late event from the dying provider.
@@ -1234,7 +1249,9 @@ final private[openfeature] class FeatureFlagsLive(
     // Serialized with swaps by `swapLock`: a swap's outcome signals are never gated, so one that settled after the
     // teardown would move the status out of the final NotReady. A shutdown during a swap therefore waits for it to
     // settle (each swap is bounded by `initTimeout`); waiting for the permit stays interruptible, as in `setProvider`.
-    swapLock.withPermit(
+    swapLock.withPermit(ZIO.suspendSucceed {
+      // Read under the lock: the teardown this one waited for may have been this instance's own.
+      val tearDownApi = ownsTeardown && !apiTornDown
       (probe.at(Point.ShutdownStart) *>
         applySignal(Signal.ShutdownStarted) *>
         // Deregister the bridge handlers BEFORE tearing down the API so no emitter thread races the teardown (the scope
@@ -1256,9 +1273,10 @@ final private[openfeature] class FeatureFlagsLive(
         ZIO.when(tearDownApi)(
           ProviderRegistration.boundedApiShutdown(api) *> orphans.resolveAll *> ApiInstances.releaseLeftBehind(api)
         ) *>
+        ZIO.succeed(if (tearDownApi) markApiTornDown()) *>
         probe.at(Point.ShutdownDone) *>
         applySignal(Signal.ShutdownCompleted).unit).uninterruptible
-    )
+    })
 
   // Tracking API
 

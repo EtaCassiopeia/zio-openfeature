@@ -110,7 +110,8 @@ One API has one default slot and one slot per domain, so instances on it are not
   `NotReady`, as after their own `shutdown`: typed reads fail with `ProviderNotReady`, and `*OrDefault` reads serve
   the default. A `FeatureFlagRegistry` does the same to its clients when its scope closes. A build on that API while
   the owner tears it down fails with an `IllegalStateException` ("being shut down by the instance that owns it") and
-  binds nothing; building again once the owner's shutdown has returned works.
+  binds nothing; building again once the owner's shutdown has returned works. An owner tears its API down only once:
+  after its shutdown, its later scope close leaves what was built since alone.
 - **Two instances swapping off one provider.** The SDK queues the shutdown of the provider a swap replaces when the
   swap binds, keyed by that provider's registration, and runs it once the new provider has initialized. While one
   instance's swap moves its slot off a provider, another instance's swap off the same provider from another slot fails

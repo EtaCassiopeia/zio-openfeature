@@ -37,6 +37,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   late, on its own thread. If the other instance's swap then failed and rolled back to the provider, the late
   shutdown closed it while it served. Such a rollback is now refused for three seconds after the sibling's swap,
   while no slot holds the provider: the instance stays on the failed provider with status `Error`.
+- **An owner that was shut down no longer tears its reused API down again when its scope closes** (#1106). The scope
+  close repeated the teardown, so a layer built on the API after the shutdown, as the docs advise, went `NotReady` for
+  good, and a provider bound on it directly was shut down. An owner now tears its API down once, by its shutdown or its
+  scope close, whichever comes first.
 - **A `CircuitBreakerProvider` no longer reports Ready while its circuit is open** (#1142). The breaker decided what
   to emit in one step and handed the emission to its ordered lane in another, so under a concurrent call or delegate
   event an emission decided earlier could reach the lane later: a READY decided on a closed circuit could land after

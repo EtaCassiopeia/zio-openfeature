@@ -255,6 +255,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   returns, on its own thread and after it has marked the slot READY. A `setProvider` of that provider landing in
   between waited up to three seconds and then installed it, and the SDK's late shutdown closed it while the status
   stayed `Ready`. It now fails with `ProviderInitializationFailed` and changes nothing; retry once the shutdown has run.
+  The same holds for the provider a failed swap's rollback moves off (#1107): another instance's swap to it, or a build
+  on it, is refused until the SDK's queued shutdown of it has run.
 - **A timed-out swap's previous provider that the library shut down itself is no longer reinstalled ahead of the SDK's
   shutdown** (#1097). When the new provider initialized late and the SDK's queued shutdown of the old one did not arrive
   within three seconds, the instance shut the old one down itself, which counted as the SDK's: a swap back to it then

@@ -160,6 +160,25 @@ object BreakerEmissionOrderSpec extends ZIOSpecDefault {
     evaluation: Either[String, Boolean]
   )
 
+  /** The SDK runs each event's handlers as separate tasks on an unordered pool, so the marker's handler can run before
+    * the status write of an emission accepted ahead of it. Reads the status until it has held for `quiet`; a status
+    * that keeps changing fails the test at `limit`.
+    */
+  private def quiescentStatus(ff: FeatureFlags): Task[ProviderStatus] = {
+    val interval                                                      = 20.millis
+    val quiet                                                         = 100.millis
+    def loop(last: ProviderStatus, since: Long): Task[ProviderStatus] =
+      ZIO.sleep(interval) *> ff.providerStatus.zip(Clock.nanoTime).flatMap { case (now, at) =>
+        if (now != last) loop(now, at)
+        else if (at - since >= quiet.toNanos) ZIO.succeed(now)
+        else loop(last, since)
+      }
+    ff.providerStatus
+      .zip(Clock.nanoTime)
+      .flatMap { case (first, at) => loop(first, at) }
+      .timeoutFail(new AssertionError("the status never settled after the marker"))(5.seconds)
+  }
+
   /** Waits until every emission the lane accepted so far is applied, then reads the instance. */
   private def settle(delegate: Delegate, ff: FeatureFlags, admin: FeatureFlagsAdmin): Task[Settled] =
     for {
@@ -168,7 +187,7 @@ object BreakerEmissionOrderSpec extends ZIOSpecDefault {
       _      <- delegate.marker()
       _      <- seen.await.timeoutFail(new AssertionError("the marker never reached the instance"))(5.seconds)
       _      <- off
-      status <- ff.providerStatus
+      status <- quiescentStatus(ff)
       gate   <- ff.awaitReady(1.second)
       eval   <- ff.boolean("flag", default = false).mapError(_.toString).either
     } yield Settled(status, gate, eval)

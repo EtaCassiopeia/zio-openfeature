@@ -448,9 +448,17 @@ private[openfeature] object ProviderRegistration {
                 wrapper.submitted(attempt, replacing, manager)
                 val previous = claimed
                 claimed = null
-                if (previous != null)
+                if (previous != null) {
+                  // The SDK shuts `previous` down after this call returns and it writes READY, once the claim below
+                  // has ended: owed from here, unless another slot still holds it, as for a swap's binding.
+                  previous match {
+                    case managed: ManagedProvider if !heldOutside(api, domain, managed) =>
+                      managed.oweSdkShutDown(attempt.outcome)
+                    case _ => ()
+                  }
                   attempt.outcome
                     .whenComplete((_: Unit, _: Throwable) => ApiInstances.releaseSwapOff(api, attempt, previous)): Unit
+                }
                 endHold()
               } else {
                 release()

@@ -1,4 +1,5 @@
 """Put each fixed lifecycle bug back into the model and check that TLC reports an invariant violated for it; then put
+each bug in an optional branch's guards in and check that TLC reports its invariant violated on the branch's cfg; then put
 each evaluation bug in and check that TLC reports its invariant violated on Evaluation.cfg; then put each progress bug
 in and check that TLC reports its recovery property violated under FairSpec.
 
@@ -110,8 +111,8 @@ mutants = {
     'a provider a registration still initializing replaced is installed again': (
         '    /\\ ~\\E q \\in All : prevOf[q] = p /\\ inits[q] > 0\n',
         ''),
-    # A provider the SDK's executor has yet to shut down is installed again (the bounded wait Admit asks for removed): the
-    # shutdown queued for its old registration reaches the new one.
+    # A provider the SDK's executor has yet to shut down is installed again (Admit's wait elapses at its bound and the swap
+    # proceeds, as before the owed mark refused it): the shutdown queued for its old registration reaches the new one.
     'a provider whose queued shutdown has not run is installed again': (
         '    /\\ ~oldPending[p]\n',
         ''),
@@ -128,6 +129,36 @@ mutants = {
     'no swap gate': (
         '    /\\ gate\' = TRUE\n    /\\ status\' = "NotReady"',
         '    /\\ gate\' = FALSE\n    /\\ status\' = "NotReady"'),
+}
+
+# Bugs in the optional branches' guards: each must make TLC report the named invariant violated on the cfg that turns its
+# branch on (Branches.cfg or Siblings.cfg).
+branches = {
+    # The watcher's own shutdown is taken as the SDK's: a swap back no longer waits for the SDK's call still queued, which
+    # then reaches the provider's new registration.  The bind already puts the provider both bound and owed that call
+    # (TearDownOnce), one step before the call lands (BoundNotShutDown); TLC reports the first it reaches.
+    "the watcher's own shutdown counts as the SDK's": ('Branches.cfg', ('TearDownOnce', 'BoundNotShutDown'), [
+        ('    /\\ ~oldPending[p]\n', '    /\\ (~oldPending[p] \\/ shuts[p] >= 1)\n'),
+    ]),
+    # A provider whose shutdown() still runs is installed again (StillShuttingDown removed).
+    'a provider whose shutdown is still running is installed again': ('Branches.cfg', 'BoundNotShuttingDown', [
+        ('    /\\ ~running[p]\n', ''),
+    ]),
+    # The bind does not read a sibling's queued shutdown: a swap that started before the sibling moved off the provider
+    # binds it, and the SDK's call for the sibling's slot reaches it.
+    "the bind does not read a sibling's queued shutdown": ('Siblings.cfg', 'BoundNotShutDown', [
+        ('    /\\ ~sibPending[swap.new]\n', ''),
+    ]),
+    # Neither the swap nor the bind reads it.  The swap's own refusal alone is not a mutant: the bind refuses the same
+    # swap later, so removing only the earlier refusal changes no state an invariant reads.
+    "no check reads a sibling's queued shutdown": ('Siblings.cfg', 'BoundNotShutDown', [
+        ('    /\\ ~sibPending[p]\n', ''),
+        ('    /\\ ~sibPending[swap.new]\n', ''),
+    ]),
+    # A build the API's owner retired while it waited is seeded, and a shut-down instance reports a serving status.
+    'a build retired while it waits is seeded': ('Siblings.cfg', 'FinalNotReady', [
+        ('IF status = "NotReady" /\\ ~shutDown /\\ ~closed THEN StatusOf(sdk[bound])', 'IF status = "NotReady" THEN StatusOf(sdk[bound])'),
+    ]),
 }
 
 # Progress bugs: each must make TLC report the named temporal property violated under FairSpec (Liveness.cfg's bounds,
@@ -242,6 +273,17 @@ for name, (invs, edits) in shutdowns.items():
         print(f'{name}: caught by {m.group(1)}')
     else:
         print(f'{name}: NOT CAUGHT by {" or ".join(invs)}: {m.group(1) if m else "no violation"}\n{out[-600:]}')
+        missed.append(name)
+
+for name, (config, invs, edits) in branches.items():
+    invs = invs if isinstance(invs, tuple) else (invs,)
+    out = tlc(mutate(name, edits), open(os.path.join(here, config)).read(), deadlock=True)
+    m = re.search(r'Invariant (\w+) is violated', out)
+    if m and m.group(1) in invs:
+        print(f'{name}: caught by {m.group(1)} on {config}')
+    else:
+        print(f'{name}: NOT CAUGHT by {" or ".join(invs)} on {config}: {m.group(1) if m else "no violation"}\n'
+              f'{out[-600:]}')
         missed.append(name)
 
 for name, (invs, edits) in evaluation.items():

@@ -57,6 +57,33 @@ The mapping (formal/lifecycle/README.md, "Trace validation"):
     teardown, on the SDK's executor  -> ShutDownOld, naming the provider (the SDK's queued shutdown of a replaced one)
   ShutdownStart, ShutdownDone,
   ScopeClose                         -> themselves
+The optional branches (Lifecycle.tla `Branches`):
+  SwapRollback whose rollback bound
+    again, then OrphanRecorded (an
+    owner) or the swap's SwapReconcile
+    with nothing settled (a non-owner) -> SwapRollbackTimeout: the rollback's own wait timed out. That OrphanRecorded is
+                                        the watch on the failed provider, part of the step.
+  OrphanDropped of an entry whose
+    previous provider the watcher shut
+    down itself after its claim, its
+    watched provider initialized      -> OrphanResolvedWaitElapsed instead of OrphanResolved: the watcher's wait for the
+                                        SDK's shutdown elapsed
+  SwapRefused<why>, the test's record
+    of a setProvider it saw refused   -> SwapRefused, naming the provider, carrying `refusal` (StillShuttingDown,
+                                        ShutdownQueued or Closed): a check of the state, no step
+  ShutdownReturned outside a teardown
+    of a call a StillShuttingDown
+    refusal of its provider waited on -> ShutdownReturnsLate, naming the provider
+  BuildReturned (a run whose Begin,
+    arg "building", came before its
+    synchronous build)               -> BuildSeed, carrying `status`: the status the build returned the instance in. Every
+                                        label of such a run carries `building`.
+A run of several instances on one API (lines tagged `instance`) is first projected onto the instance whose build binds
+the Begin line's provider (`project`): its own lines, the test's, and the wrapper lines of the providers it registered.
+A sibling's swap off a provider this instance names later, but has not bound, is SiblingMovesOff; the SDK's executor
+running that shutdown SdkShutDownSibling; the API's owner retiring this live instance and tearing the API down
+SiblingOwnerTearDown, carrying the status the retirement wrote last and the teardown's counts over this instance's
+providers.
 A named provider is `q0` (the Begin line's instance, and only that), `q1`, `q2`, ... by first appearance of its
 instance in seq order: a label's `provider` and `watch` hold that name, or "" when the record carries no identity.
 Everything else is part of one of those steps, or no action at all: the StatusWritten points (read as the `status` of the
@@ -85,15 +112,229 @@ import re
 import sys
 
 
-def labels(records):
-    records = sorted(records, key=lambda r: r["seq"])
+SDK_THREAD = "openfeature-provider-thread-"
+WRAPPER_POINTS = {"InitEntering", "InitEntered", "InitReturned", "InitOutcome", "ProviderShutDown", "ShutdownReturned"}
+# A retired instance's own points between the owner's RetireSiblings and the end of its API teardown.
+RETIRED_POINTS = {"ShutdownStart", "ShutdownDone", "StatusWritten", "ApplySignal"}
+
+
+def _begin(records):
     begin = next((k for k, r in enumerate(records) if r["point"] == "Begin"), None)
     if begin is None:
         raise ValueError("the run has no Begin marker")
+    return begin
+
+
+def project(records):
+    """A run of several instances on one API, as the instance its Begin line names sees it.
+
+    That instance (`me`) is the last one built before Begin on the Begin line's provider, or, in a run that begins
+    before its build, the first one after. Kept: its lines, the test's (untagged), and the wrapper lines of the providers
+    it registered (a wrapper records with the probe of the instance that first wrapped it, so these may carry another
+    tag): an InitOutcome when the provider's latest registration is this instance's, a ProviderShutDown and its
+    ShutdownReturned. Added, at the sibling's record:
+      SiblingMovesOff   a sibling's swap off x succeeded (its SwapDone point), x named by this instance later and not
+                        bound by it yet, nor the provider it binds: the SDK has x's shutdown decided;
+      SiblingShutDown   (a renamed ProviderShutDown) the SDK's executor running such a shutdown of x;
+      SiblingTearDown   the API's owner retires this live instance (RetireSiblings): this instance's teardown points
+                        and its providers' shutdowns until the owner's API teardown ends are renamed Retired*.
+    """
+    records = sorted(records, key=lambda r: r["seq"])
+    begin = _begin(records)
+    initial = records[begin].get("providerInstance")
+    binds = [k for k, r in enumerate(records) if r["point"] == "BuildBind" and r.get("providerInstance") == initial]
+    before = [k for k in binds if k < begin]
+    at = before[-1] if before else (binds[0] if binds else None)
+    me = records[at].get("instance") if at is not None else None
+    if not me:
+        raise ValueError("no build binds the Begin line's provider")
+    later = {r.get("providerInstance") for r in records[begin + 1:]
+             if (r.get("instance") == me and r["point"] == "SwapStart")
+             or (r.get("instance") is None and r["point"].startswith("SwapRefused"))}
+    registered = {initial}
+    mine = {initial}  # the providers this instance has bound
+    latest, bound, target, moving, succeeded, pname = {}, {}, {}, {}, {}, {}
+    sib_pending, calls = {}, {}
+    live, window, owner_done = True, False, False
+    out = []
+    for k, r in enumerate(records):
+        tag, point = r.get("instance"), r["point"]
+        p = r.get("providerInstance", "")
+        if p:
+            pname.setdefault(p, r.get("provider", ""))
+        if point == "BuildBind":
+            bound[tag] = p
+            latest[p] = tag
+        if k <= begin:
+            if k == begin or tag in (None, me):
+                out.append(r)
+            continue
+        # The owner's API teardown has ended at the first line of this instance, or of the test, after the owner's close.
+        if window and owner_done and point not in WRAPPER_POINTS and tag in (None, me):
+            window = False
+        if point in WRAPPER_POINTS:
+            if point == "InitOutcome":
+                if latest.get(p) == me:
+                    out.append(r)
+            elif point == "ProviderShutDown":
+                call = r.get("arg", "")
+                if p not in registered:
+                    calls[call] = "drop"
+                elif window:
+                    calls[call] = "retired"
+                    out.append(dict(r, point="RetiredProviderShutDown"))
+                elif r.get("caller", "").startswith(SDK_THREAD) and sib_pending.get(p, 0) > 0:
+                    sib_pending[p] -= 1
+                    calls[call] = "sibling"
+                    out.append(dict(r, point="SiblingShutDown"))
+                else:
+                    calls[call] = "keep"
+                    out.append(r)
+            elif point == "ShutdownReturned":
+                how = calls.get((r.get("arg", "").split() or [""])[0], "drop")
+                if how == "retired":
+                    out.append(dict(r, point="RetiredShutdownReturned"))
+                elif how != "drop":
+                    out.append(r)
+            elif tag == me:
+                out.append(r)
+            continue
+        if tag is None:
+            out.append(r)
+            continue
+        if tag == me:
+            if point == "SwapStart":
+                registered.add(p)
+                latest[p] = me
+                target[me] = p
+            elif point == "SdkBind":
+                mine.add(target.get(me))
+                bound[me] = target.get(me)
+            if window and point in RETIRED_POINTS:
+                out.append(dict(r, point="Retired" + point))
+                continue
+            if point in ("ScopeClose", "ShutdownDone"):
+                live = False
+            out.append(r)
+            continue
+        # A sibling's line.
+        if point == "SwapStart":
+            latest[p] = tag
+            target[tag] = p
+            succeeded[tag] = False
+            moving.pop(tag, None)
+        elif point == "SdkBind":
+            moving[tag] = bound.get(tag)
+            bound[tag] = target.get(tag)
+        elif point == "ApplySignal" and r.get("arg", "").startswith("SwapSucceeded"):
+            succeeded[tag] = True
+        elif point == "SwapDone":
+            x = moving.pop(tag, None)
+            if succeeded.get(tag) and x and x in later and x not in mine and x != bound.get(me):
+                sib_pending[x] = sib_pending.get(x, 0) + 1
+                registered.add(x)
+                out.append({"seq": r["seq"], "point": "SiblingMovesOff", "arg": "", "provider": pname.get(x, ""),
+                            "providerInstance": x})
+        elif point == "RetireSiblings" and live and not window:
+            window, owner_done = True, False
+            out.append({"seq": r["seq"], "point": "SiblingTearDown", "arg": ""})
+        elif point in ("ScopeClose", "ShutdownDone") and window:
+            owner_done = True
+    # The run records ProviderShutDown points (labels' `recorded`), whichever of them the projection keeps.
+    if any(r["point"] == "ProviderShutDown" for r in records):
+        out.append({"seq": records[begin]["seq"] - 0.25, "point": "ProviderShutDown", "arg": "", "caller": ""})
+    return sorted(out, key=lambda r: r["seq"])
+
+
+def _rollback_timeouts(records, begin):
+    """The rollbacks whose own wait timed out: (the indices of their SwapRollback records, the indices of the
+    OrphanRecorded records that are part of them). A rollback that bound again (RollbackBind), and then, in the same
+    swap, an OrphanRecorded (an owner watches the failed provider against the restored registration), or the swap's
+    SwapReconcile with no RollbackSucceeded, RollbackRefused or InitOutcome of the restored provider in between (a
+    non-owner records no orphan)."""
+    rollbacks, orphans = set(), set()
+    swap = None
+    for k in range(begin + 1, len(records)):
+        r = records[k]
+        point, arg = r["point"], r.get("arg", "")
+        if point == "SwapStart":
+            swap = {"rollback": None, "bind": False, "orphan": False, "settled": False, "prev": None}
+        elif swap is None:
+            continue
+        elif point == "SwapRollback" and swap["rollback"] is None:
+            swap["rollback"] = k
+        elif point == "RollbackBind" and swap["rollback"] is not None:
+            swap["bind"] = True
+        elif swap["bind"] and (point == "RollbackRefused" or (point == "ApplySignal"
+                                                             and arg.startswith("RollbackSucceeded"))):
+            swap["settled"] = True
+        elif swap["bind"] and point == "InitOutcome":
+            swap["settled"] = True
+        elif point == "OrphanRecorded" and swap["bind"] and not swap["orphan"] and not swap["settled"]:
+            swap["orphan"] = True
+            rollbacks.add(swap["rollback"])
+            orphans.add(k)
+        elif point == "SwapReconcile" and swap["bind"] and not swap["orphan"] and not swap["settled"]:
+            rollbacks.add(swap["rollback"])
+        elif point == "SwapDone":
+            swap = None
+    return rollbacks, orphans
+
+
+def _self_shut(records, begin):
+    """The indices of the claims (OrphanResolved) and drops (OrphanDropped) of the entries the watcher shut down itself:
+    between claim and drop its previous provider was shut down off the SDK's executor, while the watched provider's
+    last InitOutcome before the claim was ok (the watcher's wait for the SDK's shutdown elapsed)."""
+    out = set()
+    for k in range(begin + 1, len(records)):
+        r = records[k]
+        a, b = r.get("providerInstance"), r.get("watchInstance")
+        if r["point"] != "OrphanResolved" or not a or not b:
+            continue
+        drop = next((j for j in range(k + 1, len(records)) if records[j]["point"] == "OrphanDropped"
+                     and records[j].get("providerInstance") == a and records[j].get("watchInstance") == b), None)
+        if drop is None:
+            continue
+        shut = any(records[j]["point"] == "ProviderShutDown" and records[j].get("providerInstance") == a
+                   and not records[j].get("caller", "").startswith(SDK_THREAD) for j in range(k + 1, drop))
+        outcomes = [x for x in records[begin + 1:k] if x["point"] == "InitOutcome" and x.get("providerInstance") == b]
+        if shut and outcomes and outcomes[-1].get("arg") == "true":
+            out |= {k, drop}
+    return out
+
+
+def _retired(records, k):
+    """The SiblingOwnerTearDown fields for the SiblingTearDown record at k, or None when the retirement did not end."""
+    after = records[k + 1:]
+    if not any(r["point"] == "RetiredShutdownDone" for r in after):
+        return None
+    shuts, threw, returned, calls, status = 0, 0, 0, set(), ""
+    for r in after:
+        if r["point"] == "RetiredProviderShutDown":
+            shuts += 1
+            calls.add(r.get("arg", ""))
+        elif r["point"] == "RetiredShutdownReturned":
+            parts = r.get("arg", "").split()
+            if parts and parts[0] in calls:
+                calls.discard(parts[0])
+                returned += 1
+                threw += len(parts) > 1 and parts[1] == "false"
+        elif r["point"] == "RetiredStatusWritten":
+            status = r.get("arg", "")
+    return {"shuts": shuts, "threw": threw, "returned": returned, "status": status}
+
+
+def labels(records):
+    records = sorted(records, key=lambda r: r["seq"])
+    if len({r["instance"] for r in records if r.get("instance")}) > 1:
+        records = project(records)
+    begin = _begin(records)
+    timeouts, timeout_orphans = _rollback_timeouts(records, begin)
+    self_shut = _self_shut(records, begin)
     out = []
     names = {}
     # The SDK's executor, which runs shutDownOld; the library's own calls run on the ZIO blocking pool.
-    sdk_thread = "openfeature-provider-thread-"
+    sdk_thread = SDK_THREAD
 
     def who(r, key):
         """The model name of the provider instance `r` records under `key`, or "" when it records none."""
@@ -104,6 +345,8 @@ def labels(records):
         return names.setdefault(instance, f"q{len(names) + (0 if 'q0' in names.values() else 1)}")
 
     pending = records[begin].get("arg") == "pending"
+    # The run began before its synchronous build: its points follow, and BuildReturned ends it.
+    building = records[begin].get("arg") == "building"
     # A recorder that records every initialize() outcome says so on Begin; one that does not leaves the model's free.
     pin_inits = records[begin].get("pins") == "inits"
     initial = records[begin].get("providerInstance")
@@ -119,7 +362,9 @@ def labels(records):
     # an orphan, which only an owner does; the model then takes the owning topology, whose teardown the counts
     # constrain. Without either, the model may take either topology.
     owner = any(r["point"] == "OrphanRecorded" for r in records) or any(
-        r["point"] == "BuildBind" and r.get("owns") == "true" for r in records[:begin])
+        r["point"] == "BuildBind" and r.get("owns") == "true" for r in records[:begin]) or (building and any(
+            r["point"] == "BuildBind" and r.get("owns") == "true" and r.get("providerInstance") == initial
+            for r in records[begin + 1:]))
     teardown = None
     in_swap = False
     swap_outcome = None
@@ -138,14 +383,16 @@ def labels(records):
     in_shutdown = False
     shut_down = False
     closed = False
-    claims = []  # entries claimed and not yet dropped: [previous, watch, whether previous was shut down since]
+    claims = []  # entries claimed and not yet dropped: [previous, watch, whether previous was shut down since, claim]
+    made = {}  # each shutdown() call outside a teardown, by number: the provider it was for
+    refusals = set()  # the providers a StillShuttingDown refusal was recorded for, since their call was made
     # A recording made before the settle recorded its drop marks an entry resolved at its claim, as before.
     resolved = "OrphanDropped" if any(r["point"] == "OrphanDropped" for r in records) else "OrphanResolved"
 
     def act(label, **fields):
         entry = {"action": label, "event": "", "state": "", "ok": False, "shuts": -1, "threw": 0, "returned": 0,
-                 "owner": owner, "provider": "", "watch": "", "pending": pending,
-                 "pinInits": pin_inits, "status": "", "seenBefore": False, "dropped": []}
+                 "owner": owner, "provider": "", "watch": "", "pending": pending, "building": building,
+                 "pinInits": pin_inits, "status": "", "seenBefore": False, "dropped": [], "refusal": ""}
         entry.update(fields)
         if label != "Deliver":
             open_delivers.clear()
@@ -181,13 +428,49 @@ def labels(records):
         """An entry whose provider was shut down after its claim has settled, though its drop may come after the
         teardown that is starting: the model resolves it before the teardown's step."""
         for claim in [c for c in claims if c[2]]:
-            act("OrphanResolved", provider=claim[0], watch=claim[1])
+            act("OrphanResolvedWaitElapsed" if claim[3] in self_shut else "OrphanResolved", provider=claim[0],
+                watch=claim[1])
             claims.remove(claim)
 
     for k, r in enumerate(records[begin + 1:], begin + 1):
         point, arg = r["point"], r.get("arg", "")
         if point == "Watchdog":
             return None
+        if k in timeout_orphans:
+            continue
+        # The test's record of a setProvider it saw refused: a check, wherever it falls.
+        if point.startswith("SwapRefused"):
+            refusal = point[len("SwapRefused"):]
+            act("SwapRefused", provider=who(r, "providerInstance"), refusal=refusal)
+            if refusal == "StillShuttingDown":
+                refusals.add(who(r, "providerInstance"))
+            continue
+        if point == "SiblingMovesOff":
+            act("SiblingMovesOff", provider=who(r, "providerInstance"))
+            continue
+        if point == "SiblingShutDown":
+            act("SdkShutDownSibling", provider=who(r, "providerInstance"))
+            continue
+        if point == "SiblingTearDown":
+            fields = _retired(records, k)
+            if fields is not None:
+                act("SiblingOwnerTearDown", **fields)
+                shut_down = True
+            continue
+        if point.startswith("Retired"):
+            continue
+        if point == "BuildReturned":
+            act("BuildSeed", status=arg)
+            continue
+        if not (closed or in_shutdown):
+            if point == "ProviderShutDown":
+                made[arg] = who(r, "providerInstance")
+                refusals.discard(made[arg])
+            elif point == "ShutdownReturned" and made.get((arg.split() or [""])[0]) in refusals:
+                provider = made.pop(arg.split()[0])
+                refusals.discard(provider)
+                act("ShutdownReturnsLate", provider=provider)
+                continue
         # A provider whose name is read only once it has initialized (a multi-provider's) is "unknown" at SwapStart;
         # its InitOutcome names it, and its events name it so too.
         if (point == "InitOutcome" and who(r, "providerInstance") and r.get("provider") not in (None, "", "unknown")
@@ -195,7 +478,7 @@ def labels(records):
             provider_names[who(r, "providerInstance")] = r["provider"]
         claiming = resolved == "OrphanDropped" and point == "OrphanResolved"
         if claiming and not (closed or in_shutdown) and who(r, "providerInstance"):
-            claims.append([who(r, "providerInstance"), who(r, "watchInstance"), False])
+            claims.append([who(r, "providerInstance"), who(r, "watchInstance"), False, k])
         if point == "ProviderShutDown" and not (closed or in_shutdown):
             for claim in claims:
                 claim[2] = claim[2] or claim[0] == who(r, "providerInstance")
@@ -258,6 +541,10 @@ def labels(records):
             elif point == "SwapTimeout" and swap_outcome is None:
                 swap_outcome = "SwapTimeout"
                 act("SwapTimeout")
+            elif point == "SwapRollback" and swap_outcome is None and k in timeouts:
+                swap_outcome = "SwapRollbackTimeout"
+                act("SwapRollbackTimeout")
+                bound = swap_prev
             elif point == "SwapRollback" and swap_outcome is None:
                 swap_outcome = "SwapRollback"
                 rollback = act("SwapRollback" if bound_new else "SwapRollbackUnbound", seenBefore=swap_seen)
@@ -281,7 +568,8 @@ def labels(records):
                 reconcile = act("SwapReconcile", dropped=list(dropped))
             # A failed swap settles an earlier swap's orphan before it ends; the model's OrphanResolved takes no lock.
             elif point == resolved:
-                act("OrphanResolved", provider=who(r, "providerInstance"), watch=who(r, "watchInstance"))
+                act("OrphanResolvedWaitElapsed" if k in self_shut else "OrphanResolved",
+                    provider=who(r, "providerInstance"), watch=who(r, "watchInstance"))
             elif point == "GateDown":
                 gate_down = True
             elif point == "StatusWritten":
@@ -309,7 +597,8 @@ def labels(records):
                 open_delivers[0]["status"] = arg
             open_delivers.clear()
         elif point == resolved:
-            act("OrphanResolved", provider=who(r, "providerInstance"), watch=who(r, "watchInstance"))
+            act("OrphanResolvedWaitElapsed" if k in self_shut else "OrphanResolved",
+                provider=who(r, "providerInstance"), watch=who(r, "watchInstance"))
     # A run cut off inside a shutdown never reached ShutdownDone: the entry made for it is not a step it took.
     if in_shutdown:
         del out[-1]

@@ -1,0 +1,30 @@
+{"seq":0,"point":"InitEntering","arg":"","instance":"A"}
+{"seq":1,"point":"BuildBind","arg":"","provider":"a0","providerInstance":"c79a51e","domain":"lifecycle-branches-A-32ff2a4f-b3bc-4b10-b8bc-d57cb1fbc984","owns":"true","async":"false","instance":"A"}
+{"seq":2,"point":"InitEntered","arg":"","instance":"A"}
+{"seq":3,"point":"InitOutcome","arg":"true","provider":"a0","providerInstance":"c79a51e","instance":"A"}
+{"seq":4,"point":"InitReturned","arg":"","instance":"A"}
+{"seq":5,"point":"DeliverEvent","arg":"PROVIDER_READY","provider":"a0","instance":"A"}
+{"seq":6,"point":"ApplySignal","arg":"EventReady","instance":"A"}
+{"seq":7,"point":"Begin","arg":"building","provider":"b0","providerInstance":"39271a6d","pins":"inits"}
+{"seq":8,"point":"InitEntering","arg":"","instance":"B"}
+{"seq":9,"point":"InitEntered","arg":"","instance":"B"}
+{"seq":10,"point":"BuildBind","arg":"","provider":"b0","providerInstance":"39271a6d","domain":"lifecycle-branches-B-62fbe78a-4c13-4c7f-913b-c8563dfa46c6","owns":"false","async":"false","instance":"B"}
+{"seq":11,"point":"InitOutcome","arg":"true","provider":"b0","providerInstance":"39271a6d","instance":"B"}
+{"seq":12,"point":"InitReturned","arg":"","instance":"B"}
+{"seq":13,"point":"DeliverEvent","arg":"PROVIDER_READY","provider":"b0","instance":"B"}
+{"seq":14,"point":"ApplySignal","arg":"EventReady","instance":"B"}
+{"seq":15,"point":"StatusWritten","arg":"Ready","instance":"B"}
+{"seq":16,"point":"RetireSiblings","arg":"","instance":"A"}
+{"seq":17,"point":"ShutdownStart","arg":"","instance":"B"}
+{"seq":18,"point":"ApplySignal","arg":"ShutdownStarted","instance":"B"}
+{"seq":19,"point":"StatusWritten","arg":"ShuttingDown","instance":"B"}
+{"seq":20,"point":"ShutdownDone","arg":"","instance":"B"}
+{"seq":21,"point":"ApplySignal","arg":"ShutdownCompleted","instance":"B"}
+{"seq":22,"point":"StatusWritten","arg":"NotReady","instance":"B"}
+{"seq":23,"point":"ScopeClose","arg":"","instance":"A"}
+{"seq":24,"point":"ProviderShutDown","arg":"23","provider":"a0","providerInstance":"c79a51e","caller":"openfeature-provider-thread-2","instance":"A"}
+{"seq":25,"point":"ProviderShutDown","arg":"24","provider":"b0","providerInstance":"39271a6d","caller":"openfeature-provider-thread-3","instance":"B"}
+{"seq":26,"point":"ShutdownReturned","arg":"24 true","instance":"B"}
+{"seq":27,"point":"ShutdownReturned","arg":"23 true","instance":"A"}
+{"seq":28,"point":"BuildReturned","arg":"Ready"}
+{"seq":29,"point":"ScopeClose","arg":"","instance":"B"}

@@ -44,7 +44,9 @@ def check(tla_jar, cm_jar, actions):
     behaviours = ['"ok"']
     if any(a["threw"] > 0 for a in actions):
         behaviours.append('"throws"')
-    if any(a["shuts"] > a["returned"] >= 0 for a in actions):
+    # A call that outlived its bound, or one a refusal waited on and that returned late.
+    if any(a["shuts"] > a["returned"] >= 0 for a in actions) or any(
+            a["action"] == "ShutdownReturnsLate" or a["refusal"] == "StillShuttingDown" for a in actions):
         behaviours.append('"hangs"')
     # A run that names its providers (q0, q1, ... by trace_labels.py) may name more of them than it swaps.
     named = {int(a[k][1:]) for a in actions for k in ("provider", "watch") if a.get(k)}
@@ -60,6 +62,7 @@ def check(tla_jar, cm_jar, actions):
     MaxEvals = 0
     AllowDeath = FALSE
     Behaviours = {{{", ".join(behaviours)}}}
+    Branches = {{{", ".join(f'"{b}"' for b in BRANCHES)}}}
     None = None
     TraceFile = "{trace}"
 INIT TInit
@@ -75,6 +78,9 @@ def run(tla_jar, cm_jar, paths):
     """(path, actions, verdict, why) per trace; verdict None for a run the model does not cover."""
     return [r[:4] for r in tracecheck.run(paths, lambda p: labels(read(p)), lambda a: check(tla_jar, cm_jar, a))]
 
+
+# Every optional branch of the model (Lifecycle.tla BranchNames): a recorded run takes one only at its label.
+BRANCHES = ("watcherElapsed", "rollbackTimeout", "lateReturn", "sibling", "ownerTearDown", "build")
 
 # The actions of LifecycleNext that no recorded run can take, each with why. `--actions` fails on an entry a run does
 # take, so this list cannot go stale.
@@ -94,6 +100,8 @@ def model_actions():
 UNCREDITED = {
     "Emit": "a provider's event, placed by the search wherever a delivery or reconcile can read it",
     "EmitStaleWhileStarting": "a provider's STALE while it starts, placed by the search, never recorded",
+    "SdkShutDownOldAbsorbed": "a queued SDK shutdown that meets a cycle the watcher ended leaves no record: the wrapper "
+                              "records a cycle's first call only",
 }
 
 
@@ -109,7 +117,7 @@ def taken(output, actions):
     forced = {"SdkBindFail"} | ({"SdkInitOk", "SdkInitFail"} if pins_inits else set()) | \
         ({"SdkShutDownOld"} if pins_shuts else set())
     steps = {s.get("took", '""').strip('"') for s in tracecheck.states(output)[1:]}
-    return (labelled | (steps & forced)) - {"", "InitOutcome", "ShutDownOld"}
+    return (labelled | (steps & forced)) - {"", "InitOutcome", "ShutDownOld", "SwapRefused"}
 
 
 

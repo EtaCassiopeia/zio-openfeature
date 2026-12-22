@@ -59,6 +59,8 @@ object LifecycleReplaySpec extends ZIOSpecDefault {
     def inits: Map[String, Long]         = fun("inits").map { case (p, n) => p -> asNum(n) }
     def prevOf: Map[String, String]      = fun("prevOf").map { case (p, s) => p -> asStr(s) }
     def oldPending: Map[String, Boolean] = fun("oldPending").map { case (p, b) => p -> asBool(b) }
+    def running: Map[String, Boolean]    = fun("running").map { case (p, b) => p -> asBool(b) }
+    def building: Boolean                = bool("building")
 
     /** The swap in flight: its new and previous provider, the status before it, and its phase. */
     def swap: Option[(String, String, String, String)] = field("swap") match {
@@ -151,7 +153,11 @@ object LifecycleReplaySpec extends ZIOSpecDefault {
     "OrphanResolved",
     "ShutdownStart",
     "ShutdownDone",
-    "ScopeClose"
+    "ScopeClose",
+    "OrphanResolvedWaitElapsed",
+    "SwapRollbackTimeout",
+    "SiblingOwnerTearDown",
+    "BuildSeed"
   )
 
   /** The actions that send the step no input: the SDK's, and the caller's interrupt, which is never enabled. */
@@ -165,7 +171,11 @@ object LifecycleReplaySpec extends ZIOSpecDefault {
     "EmitStaleWhileStarting",
     "Die",
     "Discard",
-    "CallerInterrupt"
+    "CallerInterrupt",
+    "SdkShutDownOldAbsorbed",
+    "ShutdownReturnsLate",
+    "SiblingMovesOff",
+    "SdkShutDownSibling"
   )
 
   /** The cases the generated set must contain, counted by `casesOf` and by what `guards` sees. */
@@ -189,7 +199,9 @@ object LifecycleReplaySpec extends ZIOSpecDefault {
     "refused: still initializing",
     "refused: pending orphan",
     "refused: held",
-    "awaits: queued shutdown"
+    "awaits: queued shutdown",
+    "awaits: shutdown still running",
+    "build retired before its seed"
   )
 
   /** The signal the bridge applies for the SDK's state of the slot, as the bridge maps it. */
@@ -301,8 +313,8 @@ object LifecycleReplaySpec extends ZIOSpecDefault {
         initializing(model, providers),
         holderInitializing(model, providers),
         released(model, providers),
-        // A shutdown in the model is one step: none is ever still running.
-        _ => false
+        // A shutdown() of it that hung and has not returned.
+        m => model.running(providers.nameOf(m))
       )
   }
 
@@ -322,6 +334,8 @@ object LifecycleReplaySpec extends ZIOSpecDefault {
       }
       val moved = act.name match {
         case "SdkBind" => regs.copy(current = next(pre.swap.map(_._1).getOrElse(sys.error("SdkBind with no swap"))))
+        case "SwapRollbackTimeout" =>
+          regs.copy(current = next(pre.swap.map(_._2).getOrElse(sys.error("SwapRollbackTimeout with no swap"))))
         case "SwapRollback" =>
           val (failed, prev, _, _) = pre.swap.getOrElse(sys.error("SwapRollback with no swap"))
           val registered           = regs.copy(current = next(prev))
@@ -401,6 +415,18 @@ object LifecycleReplaySpec extends ZIOSpecDefault {
             LifecycleInput.Reinstall(providers(failed), named(failed))
           )
         )
+      // The rollback's registration of the previous provider outlives its wait: that registration, still initializing,
+      // replaced the failed provider, which an owner watches against it.
+      case "SwapRollbackTimeout" =>
+        val (failed, prev, _, _) = swap
+        if (pre.inits(prev) > 0) sys.error(s"${act.name} with the previous provider still initializing")
+        Some(
+          List(
+            LifecycleInput.Reinstall(providers(prev), named(prev)),
+            LifecycleInput.Status(Signal.SwapFailed),
+            replaced(prev, failed)
+          ) ++ orphanRecorded(failed, prev)
+        )
       case "SwapRollbackUnbound" =>
         val (_, prev, before, _) = swap
         if (pre.bound != prev) sys.error(s"${act.name} with the slot not binding the previous provider")
@@ -421,13 +447,28 @@ object LifecycleReplaySpec extends ZIOSpecDefault {
       case "Deliver" =>
         val signal = code.bridge(act.str("e"), pre.sdk(pre.bound))
         Some(List(signal.fold[LifecycleInput](LifecycleInput.Idle)(LifecycleInput.Status(_))))
-      case "OrphanResolved"                 => Some(List(LifecycleInput.OrphanSettled(providers(act.str("prev")))))
-      case "ShutdownStart"                  => Some(List(LifecycleInput.Status(Signal.ShutdownStarted)))
-      case "ShutdownDone"                   => Some(resolveAll ++ List(LifecycleInput.Status(Signal.ShutdownCompleted)))
-      case "ScopeClose"                     => Some(List(LifecycleInput.ScopeClose) ++ resolveAll)
+      case "OrphanResolved" | "OrphanResolvedWaitElapsed" =>
+        Some(List(LifecycleInput.OrphanSettled(providers(act.str("prev")))))
+      case "ShutdownStart" => Some(List(LifecycleInput.Status(Signal.ShutdownStarted)))
+      case "ShutdownDone"  => Some(resolveAll ++ List(LifecycleInput.Status(Signal.ShutdownCompleted)))
+      case "ScopeClose"    => Some(List(LifecycleInput.ScopeClose) ++ resolveAll)
+      // The API's owner retires this instance (`retire`, a teardown that leaves the API alone), then tears the API down,
+      // which sends this instance nothing.
+      case "SiblingOwnerTearDown" =>
+        Some(List(LifecycleInput.Status(Signal.ShutdownStarted), LifecycleInput.Status(Signal.ShutdownCompleted)))
+      // `seedStatus`: the slot's state, as the model's StatusOf reads it.
+      case "BuildSeed"                      => Some(List(LifecycleInput.Seed(status(seedOf(act.str("settled"))))))
       case name if inputless.contains(name) => None
       case other                            => sys.error(s"a model action the replay does not map: $other")
     }
+  }
+
+  /** The status the build seeds for the slot's state (the model's StatusOf). */
+  def seedOf(state: String): String = state match {
+    case "STALE" => "Stale"
+    case "ERROR" => "Error"
+    case "FATAL" => "Fatal"
+    case _       => "Ready"
   }
 
   /** The named cases an action is an instance of, for the coverage check. */
@@ -452,6 +493,7 @@ object LifecycleReplaySpec extends ZIOSpecDefault {
         List("teardown settling orphans")
       case "ScopeClose" if pre.owns && !pre.shutDown && pre.orphans.nonEmpty => List("teardown settling orphans")
       case "SdkShutDownOld"                                                  => List("queued shutdown run by the SDK")
+      case "BuildSeed" if pre.shutDown                                       => List("build retired before its seed")
       case _                                                                 => Nil
     }
   }
@@ -513,13 +555,18 @@ object LifecycleReplaySpec extends ZIOSpecDefault {
           val orphan  = model.orphans.exists(_._1 == p)
           val held    = model.inits.exists { case (q, n) => n > 0 && model.prevOf(q) == p }
           val queued  = model.oldPending(p)
+          val running = model.running(p)
           val effects = code.step(state, regs.admit(model, providers, p)).effects
           val refusal = effects.collectFirst { case LifecycleEffect.Refuse(r) => r }
           val waits   = effects.collectFirst { case LifecycleEffect.AwaitSdkShutDown(m) => providers.nameOf(m) }
           val refused = closed || still || orphan || held
           val seen    = (refusal, waits) match {
-            case (None, None)    => if (refused || queued) None else Some(Nil)
-            case (None, Some(w)) => if (!refused && queued && w == p) Some(List("awaits: queued shutdown")) else None
+            case (None, None)    => if (refused || queued || running) None else Some(Nil)
+            case (None, Some(w)) =>
+              if (refused || w != p) None
+              else if (queued) Some(List("awaits: queued shutdown"))
+              else if (running) Some(List("awaits: shutdown still running"))
+              else None
             case (Some(Refusal.Closed), None)               => if (closed) Some(List("refused: closed")) else None
             case (Some(Refusal.StillInitializing(_)), None) =>
               if (still) Some(List("refused: still initializing")) else None
@@ -530,7 +577,7 @@ object LifecycleReplaySpec extends ZIOSpecDefault {
           }
           seen.toRight(
             s"Admit($p): refused $refusal, waits $waits; model guards closed=$closed still=$still orphan=$orphan " +
-              s"held=$held queued=$queued"
+              s"held=$held queued=$queued running=$running"
           )
         }
     val switches = model.inits.keys.toList.sorted.map { q =>
@@ -600,7 +647,9 @@ object LifecycleReplaySpec extends ZIOSpecDefault {
     val (initial, initialCases) = check(0, "Init", seeded, first, initialRegs)
     val buildCases              =
       List(
-        if (first.status == "NotReady") "async build" else "sync build",
+        if (first.building) "build waiting on its seed"
+        else if (first.status == "NotReady") "async build"
+        else "sync build",
         if (first.owns) "owned API" else "shared API"
       )
 
@@ -690,7 +739,8 @@ object LifecycleReplaySpec extends ZIOSpecDefault {
     sdk: Map[String, String] = Map("p0" -> "READY", "p1" -> "NONE"),
     inits: Map[String, Long] = Map("p0" -> 0L, "p1" -> 0L),
     prevOf: Map[String, String] = Map("p0" -> "None", "p1" -> "None"),
-    oldPending: Map[String, Boolean] = Map("p0" -> false, "p1" -> false)
+    oldPending: Map[String, Boolean] = Map("p0" -> false, "p1" -> false),
+    running: Map[String, Boolean] = Map("p0" -> false, "p1" -> false)
   ) {
     def after(act: Act): ModelState = {
       def fun[A](m: Map[String, A])(f: A => Json) = Json.Obj(m.map { case (k, v) => k -> f(v) })
@@ -730,7 +780,9 @@ object LifecycleReplaySpec extends ZIOSpecDefault {
           "sdk"        -> fun(sdk)(Json.Str(_)),
           "inits"      -> fun(inits)(Json.Num(_)),
           "prevOf"     -> fun(prevOf)(Json.Str(_)),
-          "oldPending" -> fun(oldPending)(Json.Bool(_))
+          "oldPending" -> fun(oldPending)(Json.Bool(_)),
+          "running"    -> fun(running)(Json.Bool(_)),
+          "building"   -> Json.Bool(false)
         )
       )
     }

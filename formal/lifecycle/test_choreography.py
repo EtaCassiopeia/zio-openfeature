@@ -169,15 +169,16 @@ class Drift(unittest.TestCase):
         with open(os.path.join(here, "trace_labels.py")) as f:
             source = f.read()
         labels = set(re.findall(r'\bact\(\s*"(\w+)"', source)) | set(re.findall(r'\["action"\] = "(\w+)"', source))
-        # A label built by a conditional expression, which the patterns above do not read.
-        labels.add("SwapRollbackUnbound")
+        # Labels built by a conditional expression, which the patterns above do not read.
+        labels |= {"SwapRollbackUnbound", "OrphanResolved"}
         self.assertIn("ShutDownOld", labels)
         self.assertEqual(labels, set(choreography.LABELS))
-        # The two labels that are not the action's own name.
+        # The three labels that are not the action's own name.
         self.assertEqual(choreography.LABELS["InitOutcome"], ["SdkInitOk", "SdkInitFail"])
         self.assertEqual(choreography.LABELS["ShutDownOld"], ["SdkShutDownOld"])
+        self.assertEqual(choreography.LABELS["SwapRefused"], ["SwapStart"])
         for label, actions in choreography.LABELS.items():
-            if label not in ("InitOutcome", "ShutDownOld"):
+            if label not in ("InitOutcome", "ShutDownOld", "SwapRefused"):
                 self.assertEqual(actions, [label])
         known = set(choreography.TABLE) | set(choreography.REFUSED)
         for label, actions in choreography.LABELS.items():

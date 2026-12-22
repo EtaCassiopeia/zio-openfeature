@@ -26,17 +26,17 @@ LEMMA FreezeType ==
   BY <1>1, <1>2, <1>3
 
 LEMMA InitType == Init => TypeInv
-  BY ConstantsOK, FS_EmptySet DEF Init, InitWith, InitAsync, TypeInv, SwapRec, OrphanRec, EventRec, EvalRec, EvalIdle,
+  BY ConstantsOK, FS_EmptySet DEF Init, InitWith, InitStarting, InitAsync, InitBuilding, TypeInv, SwapRec, OrphanRec, EventRec, EvalRec, EvalIdle,
                                  All, Statuses, SdkStates, Signals, ShutOutcomes
 
 LEMMA NextType == TypeInv /\ [Next]_vars => TypeInv'
 <1> SUFFICES ASSUME TypeInv, [Next]_vars PROVE TypeInv'
   OBVIOUS
 <1> USE ConstantsOK DEF TypeInv, SwapRec, OrphanRec, EventRec, EvalRec, All, Signals, SdkStates, Statuses, ShutOutcomes,
-                        CallShutdown, CallShutdowns, ShutOutcomeOf
+                        CallShutdown, CallShutdowns, ShutOutcomeOf, ShutdownsRun
 <1> SUFFICES ASSUME LifecycleNext, UNCHANGED evals PROVE TypeInv'
   <2>1. CASE EvalNext /\ UNCHANGED << status, installed, lock, gate, swap, pending, orphans, bridgeOn, shutDown, closed,
-                                      owns, swaps, sdkVars >>
+                                      owns, swaps, building, sdkVars >>
     BY <2>1 DEF EvalNext, EvalRead, EvalCheck, RollingBack, CheckedStatus, EvalCall, EvalReturn, Gen, sdkVars
   <2>2. CASE UNCHANGED vars
     BY <2>2 DEF vars
@@ -88,12 +88,38 @@ LEMMA NextType == TypeInv /\ [Next]_vars => TypeInv'
 <1>19. CASE ScopeClose
   BY <1>19, FS_EmptySet DEF ScopeClose, TearDown, TearDownShuts
 <1>20. CASE \E p \in All : SdkShutDownOld(p)
-  BY <1>20 DEF SdkShutDownOld
+  <2> SUFFICES ASSUME NEW p \in All, SdkShutDownOld(p) PROVE TypeInv'
+    BY <1>20
+  <2>1. shuts' \in [All -> Nat] /\ shutOutcome' \in [All -> ShutOutcomes]
+    BY DEF SdkShutDownOld
+  <2>2. running' \in [All -> BOOLEAN]
+    BY <2>1 DEF SdkShutDownOld
+  <2> QED
+    BY <2>1, <2>2 DEF SdkShutDownOld
 <1>21. CASE SwapRollbackRefused
   BY <1>21 DEF SwapRollbackRefused, Outcome, sdkVars
+<1>22. CASE \E p \in All : SdkShutDownOldAbsorbed(p)
+  BY <1>22 DEF SdkShutDownOldAbsorbed
+<1>23. CASE \E o \in orphans : OrphanResolvedWaitElapsed(o)
+  BY <1>23, FS_RemoveElement DEF OrphanResolvedWaitElapsed, Released, View, RanView
+<1>24. CASE SwapRollbackTimeout
+  <2>1. Freeze(orphans, swap.prev) \subseteq OrphanRec /\ IsFiniteSet(Freeze(orphans, swap.prev))
+    BY <1>24, FreezeType DEF SwapRollbackTimeout
+  <2>2. IsFiniteSet(Freeze(orphans, swap.prev) \cup (IF owns THEN {Watch(swap.new, swap.prev)} ELSE {}))
+    BY <2>1, FS_Union, FS_Singleton, FS_EmptySet
+  <2> QED
+    BY <1>24, <2>1, <2>2 DEF SwapRollbackTimeout, Outcome, Watch
+<1>25. CASE \E p \in All : ShutdownReturnsLate(p)
+  BY <1>25 DEF ShutdownReturnsLate
+<1>26. CASE \E x \in All : SiblingMovesOff(x) \/ SdkShutDownSibling(x)
+  BY <1>26 DEF SiblingMovesOff, SdkShutDownSibling
+<1>27. CASE SiblingOwnerTearDown
+  BY <1>27, FS_EmptySet DEF SiblingOwnerTearDown, TearDown, TearDownShuts
+<1>28. CASE BuildSeed
+  BY <1>28 DEF BuildSeed, StatusOf, sdkVars
 <1> QED
   BY <1>1, <1>2, <1>3, <1>4, <1>5, <1>6, <1>7, <1>8, <1>9, <1>10, <1>11, <1>12, <1>13, <1>14, <1>15, <1>16, <1>17,
-     <1>18, <1>19, <1>20, <1>21 DEF LifecycleNext
+     <1>18, <1>19, <1>20, <1>21, <1>22, <1>23, <1>24, <1>25, <1>26, <1>27, <1>28 DEF LifecycleNext
 
 THEOREM TypeCorrect == Spec => []TypeInv
   BY InitType, NextType, PTL DEF Spec
@@ -104,7 +130,8 @@ THEOREM TypeCorrect == Spec => []TypeInv
 IndInv == TypeInv /\ OneLockHolder /\ GateDownWhenIdle
 
 LEMMA InitInd == Init => IndInv
-  BY InitType, ConstantsOK DEF Init, InitWith, InitAsync, IndInv, OneLockHolder, GateDownWhenIdle
+  BY InitType, ConstantsOK DEF Init, InitWith, InitStarting, InitAsync, InitBuilding, IndInv, OneLockHolder,
+                               GateDownWhenIdle
 
 LEMMA NextInd == IndInv /\ [Next]_vars => IndInv'
 <1> SUFFICES ASSUME IndInv, [Next]_vars PROVE IndInv'
@@ -118,7 +145,7 @@ LEMMA NextInd == IndInv /\ [Next]_vars => IndInv'
   BY <1>0, <1>t, ConstantsOK DEF IndInv, OneLockHolder, GateDownWhenIdle, SwapRec, All, Statuses, SdkStates
 <1> SUFFICES ASSUME LifecycleNext, UNCHANGED evals PROVE OneLockHolder' /\ GateDownWhenIdle'
   <2>1. CASE EvalNext /\ UNCHANGED << status, installed, lock, gate, swap, pending, orphans, bridgeOn, shutDown, closed,
-                                      owns, swaps, sdkVars >>
+                                      owns, swaps, building, sdkVars >>
     BY <2>1, <1>t DEF OneLockHolder, GateDownWhenIdle
   <2>2. CASE UNCHANGED vars
     BY <2>2, <1>t DEF vars, OneLockHolder, GateDownWhenIdle
@@ -177,9 +204,24 @@ LEMMA NextInd == IndInv /\ [Next]_vars => IndInv'
 <1>21. CASE SwapRollbackRefused
   BY <1>21, <1>t, ConstantsOK DEF SwapRollbackRefused, Outcome, CallShutdown, CallShutdowns,
        OneLockHolder, GateDownWhenIdle, SwapRec, All, Statuses, SdkStates
+<1>22. CASE \E p \in All : SdkShutDownOldAbsorbed(p)
+  BY <1>22, <1>t DEF SdkShutDownOldAbsorbed, OneLockHolder, GateDownWhenIdle
+<1>23. CASE \E o \in orphans : OrphanResolvedWaitElapsed(o)
+  BY <1>23, <1>t DEF OrphanResolvedWaitElapsed, CallShutdown, CallShutdowns, OneLockHolder, GateDownWhenIdle
+<1>24. CASE SwapRollbackTimeout
+  BY <1>24, <1>t, ConstantsOK DEF SwapRollbackTimeout, Outcome,
+       OneLockHolder, GateDownWhenIdle, SwapRec, All, Statuses, SdkStates
+<1>25. CASE \E p \in All : ShutdownReturnsLate(p)
+  BY <1>25, <1>t DEF ShutdownReturnsLate, OneLockHolder, GateDownWhenIdle
+<1>26. CASE \E x \in All : SiblingMovesOff(x) \/ SdkShutDownSibling(x)
+  BY <1>26, <1>t DEF SiblingMovesOff, SdkShutDownSibling, CallShutdown, CallShutdowns, OneLockHolder, GateDownWhenIdle
+<1>27. CASE SiblingOwnerTearDown
+  BY <1>27, <1>t DEF SiblingOwnerTearDown, TearDown, TearDownShuts, CallShutdowns, OneLockHolder, GateDownWhenIdle
+<1>28. CASE BuildSeed
+  BY <1>28, <1>t DEF BuildSeed, OneLockHolder, GateDownWhenIdle
 <1> QED
   BY <1>1, <1>2, <1>3, <1>4, <1>5, <1>6, <1>7, <1>8, <1>9, <1>10, <1>11, <1>12, <1>13, <1>14, <1>15, <1>16, <1>17,
-     <1>18, <1>19, <1>20, <1>21 DEF LifecycleNext
+     <1>18, <1>19, <1>20, <1>21, <1>22, <1>23, <1>24, <1>25, <1>26, <1>27, <1>28 DEF LifecycleNext
 
 THEOREM LockAndGate == Spec => [](OneLockHolder /\ GateDownWhenIdle)
 <1>1. Spec => []IndInv

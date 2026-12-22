@@ -6,6 +6,7 @@ CONSTANTS
     MaxEvals = 0
     AllowDeath = FALSE
     Behaviours = {"ok", "throws", "hangs"}
+    Branches = {"watcherElapsed", "rollbackTimeout", "lateReturn", "sibling", "ownerTearDown", "build"}
     None = None
     OutDir = "{out}"
     Depth = {depth}

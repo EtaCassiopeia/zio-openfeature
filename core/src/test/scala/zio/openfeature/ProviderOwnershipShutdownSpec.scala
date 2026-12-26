@@ -396,7 +396,10 @@ object ProviderOwnershipShutdownSpec extends ZIOSpecDefault {
           _      <- wrapperIn(api, failing, "b")
           before <- ZIO.succeed(failing.shutdowns.get())
           _      <- RegistryRecording.environment("UserRetryInit", Some("b"), Some(failing))
-          retry  <- ProviderRegistration.retryFailedInitialization(api, Some("b"), failing, 10.seconds).exit.fork
+          retry  <- ProviderRegistration
+            .retryFailedInitialization(api, Some("b"), failing, 10.seconds, () => false)
+            .exit
+            .fork
           _      <- Live.live(ZIO.succeed(inits.get()).repeatUntil(_ == 2).timeout(5.seconds))
           _      <- goReconcile.succeed(())
           _      <- swap.join

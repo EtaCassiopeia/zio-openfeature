@@ -75,6 +75,12 @@ object AcquireOwnershipSpec extends ZIOSpecDefault {
 
   private val bound = 10.seconds
 
+  // A `Counting` whose shutdown() takes `slow` once it has been entered.
+  private class SlowShutdown(name: String, trail: Trail, slow: Duration) extends Counting(name, trail) {
+    val entered                   = new CountDownLatch(1)
+    override def shutdown(): Unit = { entered.countDown(); Thread.sleep(slow.toMillis); super.shutdown() }
+  }
+
   /** `real`, with a resource that records its close on `trail`. */
   private def withResource(trail: Trail, real: FeatureProvider): RIO[Scope, FeatureProvider] =
     ZIO.acquireRelease(ZIO.unit)(_ => ZIO.succeed(trail.add("resource.closed"))).as(real)
@@ -351,6 +357,23 @@ object AcquireOwnershipSpec extends ZIOSpecDefault {
             count <- settled(real.shutdowns.get(), 1)
             _     <- run.end(shuts = List(real -> count))
           } yield assertTrue(during == 1, count == 1)
+        }
+      },
+      test("a layer release during a rejected candidate's slow shutdown waits for it, then the resource closes") {
+        val trail  = new ConcurrentLinkedQueue[String]()
+        val real   = new SlowShutdown("real", trail, 500.millis)
+        val config = noRetry.withVerify(_ => ZIO.fail(new RuntimeException("verify boom")))
+        recorded("verify-rejects-release-during-shutdown") { run =>
+          for {
+            scope <- Scope.make
+            _     <- scope.extend[Any](
+              run.fromAcquireAsync(withResource(trail, real), new Fallbacks().effect, isolated, config).build
+            )
+            _ <- ZIO.attemptBlocking(real.entered.await(10, java.util.concurrent.TimeUnit.SECONDS))
+            _ <- scope.close(Exit.unit)
+            atRelease = trail.asScala.toList
+            _ <- run.end(shuts = List(real -> real.shutdowns.get()), trail = Some(atRelease))
+          } yield assertTrue(atRelease == List("real.shutdown", "resource.closed"))
         }
       },
       test("verify rejects a provider whose finalizer also calls shutdown: twice, the documented cost of that idiom") {

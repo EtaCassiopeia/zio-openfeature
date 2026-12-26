@@ -18,7 +18,7 @@ VARIABLE i
 Next1 == IF i < Len(Trace) THEN Trace[i + 1].action ELSE "END"
 Step == Trace[i + 1]
 
-Lib(label, A) == Next1 = label /\ A /\ i' = i + 1
+Lib(label, A) == Next1 = label /\ A /\ FreshScope /\ i' = i + 1
 
 (* The step is the attempt in progress's: the run numbers its attempts in the order they start. *)
 InProgress == att = Step.attempt
@@ -57,6 +57,7 @@ TraceStep ==
     \/ Lib("SwitchRefused", SwitchRefused)
     \/ Lib("FixRelease1", FixRelease1)
     \/ Lib("FixRelease2", FixRelease2)
+    \/ Lib("StackReturns", StackReturns)
     \* What the release shut down is what the run held.
     \/ Lib("FixRelease3", FixRelease3 /\ owned = Step.owned)
     \/ Lib("End", Ended)

@@ -64,7 +64,10 @@ returns or throws, with the real exception; it delegates `shutdown()` once per i
 shut down at most once by construction; a shutdown that reaches it while the SDK holds an `initialize()` it has not
 started cancels that call, which then fails without reaching the provider, so a provider is never initialized after
 its shutdown; and it forwards its delegate's events through one ordered lane, a thread that
-emits and awaits each event in turn, so the slot's state writes follow the order in which the wrapper received them. The SDK's own `READY` and `ERROR` for an initialization still go
+emits and awaits each event in turn, so the slot's state writes follow the order in which the wrapper received them. The
+lane holds the events from a binding until the `initialize()` that binding handed the SDK has entered: the SDK runs that
+call only if the new registration is still `NOT_READY` when its task starts, and an event delivered first would move it
+off `NOT_READY`. Events held for a call a shutdown cancelled are dropped. The SDK's own `READY` and `ERROR` for an initialization still go
 through its pool and are not ordered with the wrapper's emissions. The registration's outcome does not depend on those
 events, but `settle` waits, until the init deadline, for the SDK to write the slot's state after `initialize()` returns,
 and an async start becomes `Ready` only from the SDK's `READY` event, read against the slot.

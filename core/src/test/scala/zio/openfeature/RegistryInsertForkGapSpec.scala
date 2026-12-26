@@ -73,7 +73,9 @@ object RegistryInsertForkGapSpec extends ZIOSpecDefault {
         gatedLock(real, inserted, gate),
         hooks,
         FeatureFlagsConfig.default.withInitTimeout(500.millis),
-        _ => zio.openfeature.internal.LifecycleProbe.none
+        _ => zio.openfeature.internal.LifecycleProbe.none,
+        zio.openfeature.internal.InitDeadline.default,
+        new java.util.concurrent.atomic.AtomicBoolean(false)
       )
     } yield Rig(registry, clients, inserted, gate)
 

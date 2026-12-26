@@ -175,6 +175,60 @@ object RegistryFaultSpec extends ZIOSpecDefault {
         } yield assertTrue(out._1, out._2 < 5.seconds, out._3, out._4 == 0)
       }
     },
+    test("a domain's failed retry with another provider leaves the shared provider running for another domain") {
+      sharedFailedProviderOutlivesReplacement(_.getClient("e"))
+    },
+    test("a domain's failed retry with another provider leaves the default provider running for the default client") {
+      sharedFailedProviderOutlivesReplacement(_.defaultClient)
+    },
+    test("a domain's failed retry with another provider shuts down its own failed provider at once") {
+      bounded("single holder") {
+        for {
+          default <- FaultyProvider.scoped(Map("x" -> true), name = "default")
+          first   <- FaultyProvider.scoped(Map("x" -> true), name = "first")
+          _       <- first.script(Op.Initialize, Fault.Throw(new RuntimeException("down")))
+          next    <- FaultyProvider.scoped(Map("x" -> true), name = "next")
+          _       <- next.script(Op.Initialize, Fault.Throw(new RuntimeException("down too")))
+          out     <- ZIO.scoped {
+            registry(default).flatMap { reg =>
+              for {
+                _      <- reg.setProvider("d", first)
+                dFirst <- reg.getClient("d").either
+                _      <- reg.setProvider("d", next)
+                dRetry <- reg.getClient("d").either
+                downs  <- first.entered(Op.Shutdown)
+              } yield (dFirst.isLeft, dRetry.isLeft, downs)
+            }
+          }
+        } yield assertTrue(out == ((true, true, 1)))
+      }
+    },
+    test("the provider a failed retry spared is released once the last slot moves off it") {
+      bounded("spared then released") {
+        for {
+          shared <- FaultyProvider.scoped(Map("x" -> true), name = "shared-default")
+          _      <- shared.script(Op.Initialize, Fault.Throw(new RuntimeException("down")))
+          q      <- FaultyProvider.scoped(Map("x" -> true), name = "q")
+          _      <- q.script(Op.Initialize, Fault.Throw(new RuntimeException("down too")))
+          r      <- FaultyProvider.scoped(Map("x" -> true), name = "r")
+          _      <- r.script(Op.Initialize, Fault.Throw(new RuntimeException("down three")))
+          out    <- ZIO.scoped {
+            registry(shared).flatMap { reg =>
+              for {
+                _      <- reg.getClient("d").either
+                _      <- reg.getClient("e").either
+                _      <- reg.setProvider("d", q)
+                _      <- reg.getClient("d").either
+                spared <- shared.entered(Op.Shutdown)
+                _      <- reg.setProvider("e", r)
+                eRetry <- reg.getClient("e").either
+                downs  <- shared.entered(Op.Shutdown)
+              } yield (spared, eRetry.isLeft, downs)
+            }
+          }
+        } yield assertTrue(out == ((0, true, 1)))
+      }
+    },
     suite("retrying a registration")(
       test("re-runs a failed initialization") {
         withRegistered(Fault.Throw(new RuntimeException("transient")), Fault.Succeed) { (api, p) =>
@@ -227,6 +281,42 @@ object RegistryFaultSpec extends ZIOSpecDefault {
     )
   ) @@ TestAspect.sequential @@ TestAspect.withLiveClock @@ TestAspect.timeout(120.seconds) @@
     RegistryRecording.eachTest("registry-fault")
+
+  // Domain "d" and `holder` both fall back to the default provider, whose initialize() fails, so both builds fail and
+  // each slot keeps it for its own retry. Then "d" is given another provider that fails too. The default provider must
+  // not be shut down while `holder`'s slot still holds it: a provider that owns its client cannot come back from that.
+  private def sharedFailedProviderOutlivesReplacement(
+    holder: FeatureFlagRegistry => IO[FeatureFlagError, FeatureFlags]
+  ): ZIO[Scope, Any, TestResult] =
+    bounded("shared failed provider") {
+      for {
+        shared <- FaultyProvider.scoped(Map("x" -> true), name = "shared-default")
+        _      <- shared.script(Op.Initialize, Fault.Throw(new RuntimeException("down")))
+        other  <- FaultyProvider.scoped(Map("x" -> true), name = "replacement")
+        _      <- other.script(Op.Initialize, Fault.Throw(new RuntimeException("down too")))
+        out    <- ZIO.scoped {
+          registry(shared).flatMap { reg =>
+            for {
+              dFirst      <- reg.getClient("d").either
+              holderFirst <- holder(reg).either
+              _           <- reg.setProvider("d", other)
+              dRetry      <- reg.getClient("d").either
+              downs       <- shared.entered(Op.Shutdown)
+              _           <- shared.script(Op.Initialize, Fault.Succeed)
+              recovered   <- holder(reg).flatMap(_.boolean("x", false)).either
+              inits       <- shared.entered(Op.Initialize)
+            } yield (dFirst.isLeft, holderFirst.isLeft, dRetry.isLeft, downs, recovered, inits)
+          }
+        }
+      } yield assertTrue(
+        out._1,
+        out._2,
+        out._3,
+        out._4 == 0, // shut down while the holder's slot keeps it for its retry
+        out._5 == Right(true),
+        out._6 >= 2
+      )
+    }
 
   // A provider registered for domain "d" on an isolated API, its initialize() scripted, after that first
   // initialization has settled.

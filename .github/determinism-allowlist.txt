@@ -4,7 +4,9 @@
 # listed for it fails the check, and an entry whose file no longer uses its token fails as stale.
 
 core/src/main/scala/zio/openfeature/internal/OrderedEmitter.scala | Executors. | one daemon thread keeps provider events in emission order
+core/src/main/scala/zio/openfeature/internal/LongAwareMultiProvider.scala | new Thread( | one daemon thread per member's shutdown(), so a member that never returns keeps none of the others from shutting down
 core/src/main/scala/zio/openfeature/internal/OrderedEmitter.scala | new Thread( | that event thread's daemon factory
+core/src/main/scala/zio/openfeature/internal/ManagedProvider.scala | System.nanoTime | wall-clock window after a sibling's replacing initialize() returned, during which the SDK may still decide its shutdown on its own thread
 core/src/main/scala/zio/openfeature/internal/ProviderRegistration.scala | System.nanoTime | wall-clock deadline by contract (bounded under a frozen TestClock); waits on the SDK's READY write on its own thread
 core/src/main/scala/zio/openfeature/internal/ProviderRegistration.scala | LockSupport.parkNanos | backoff of that same blocking wait for the SDK's write
 extras/src/main/scala/zio/openfeature/extras/CircuitBreaker.scala | System.nanoTime | Ticker.system, the production side of the injectable time seam

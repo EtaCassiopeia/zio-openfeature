@@ -234,6 +234,61 @@ object ManagedProviderSpec extends ZIOSpecDefault {
         _ <- ZIO.attemptBlocking(wrapper.shutdown())
       } yield assertTrue(arrived, !cycle)
     } @@ TestAspect.withLiveClock,
+    test("events the provider emits while a shutdown overlaps the next initialize() reach the new cycle") {
+      val release  = new CountDownLatch(1)
+      val entered  = new CountDownLatch(1)
+      val delegate = new Delegate {
+        override def shutdown(): Unit = {
+          entered.countDown(); val _ = release.await(10, TimeUnit.SECONDS); super.shutdown()
+        }
+      }
+      val wrapper = ManagedProvider(delegate)
+      val seen    = new CopyOnWriteArrayList[ProviderEvent]()
+      EventProviderAccess.attach(wrapper, (e, _) => { seen.add(e); () })
+      for {
+        _        <- initOn(wrapper, None).flatMap(_.join)
+        stopping <- ZIO.attemptBlocking(wrapper.shutdown()).fork
+        _        <- ZIO.attemptBlocking(entered.await(5, TimeUnit.SECONDS))
+        _        <- initOn(wrapper, None).flatMap(_.join)
+        // The last cycle's shutdown() still runs, so it has not detached anything.
+        _       <- ZIO.attemptBlocking(delegate.emitAndWait(ProviderEvent.PROVIDER_STALE))
+        arrived <- eventually(seen.contains(ProviderEvent.PROVIDER_STALE))
+        _       <- ZIO.succeed(release.countDown())
+        _       <- stopping.join
+        _       <- ZIO.attemptBlocking(wrapper.shutdown())
+      } yield assertTrue(arrived)
+    } @@ TestAspect.withLiveClock,
+    test("an ERROR the provider's emitter delivers after the next cycle started is dropped, with its message") {
+      val reached = new CountDownLatch(1)
+      val release = new CountDownLatch(1)
+      val held    = {
+        val b = ProviderEventDetails.builder()
+        b.message("from the last cycle")
+        new ProviderEventDetails(b) {
+          override def getMessage: String = {
+            reached.countDown(); val _ = release.await(10, TimeUnit.SECONDS); super.getMessage
+          }
+        }
+      }
+      val delegate = new Delegate
+      val wrapper  = ManagedProvider(delegate)
+      val seen     = new CopyOnWriteArrayList[ProviderEvent]()
+      EventProviderAccess.attach(wrapper, (e, _) => { seen.add(e); () })
+      for {
+        _       <- initOn(wrapper, None).flatMap(_.join)
+        emitted <- ZIO.succeed(delegate.emit(ProviderEvent.PROVIDER_ERROR, held))
+        _       <- ZIO.attemptBlocking(reached.await(5, TimeUnit.SECONDS))
+        _       <- ZIO.attemptBlocking(wrapper.shutdown())
+        _       <- initOn(wrapper, None).flatMap(_.join)
+        _       <- ZIO.succeed(release.countDown())
+        _       <- ZIO.attemptBlocking(emitted.await())
+        // A marker through the new cycle's lane: anything enqueued before it has been delivered by then.
+        _      <- ZIO.attemptBlocking(delegate.emitAndWait(ProviderEvent.PROVIDER_CONFIGURATION_CHANGED))
+        marker <- eventually(seen.contains(ProviderEvent.PROVIDER_CONFIGURATION_CHANGED))
+        message = wrapper.lastErrorMessage
+        _ <- ZIO.attemptBlocking(wrapper.shutdown())
+      } yield assertTrue(marker, !seen.contains(ProviderEvent.PROVIDER_ERROR), message.isEmpty)
+    } @@ TestAspect.withLiveClock,
     test("a provider's ERROR then STALE, a hundred times over, leaves the slot STALE every time") {
       ZIO
         .attemptBlocking {
@@ -307,7 +362,7 @@ object ManagedProviderSpec extends ZIOSpecDefault {
       val switch = ManagedProvider.switchable(first)
       for {
         _        <- initOn(switch, None).flatMap(_.join)
-        replaced <- ZIO.attempt(switch.switchTo(next))
+        replaced <- ZIO.attempt(switch.switchTo(next).replaced)
       } yield assertTrue(
         replaced eq first,
         switch.delegate eq next,
@@ -334,6 +389,50 @@ object ManagedProviderSpec extends ZIOSpecDefault {
         reusable <- ZIO.attempt(EventProviderAccess.attach(first, (_, _) => ())).either
         _        <- ZIO.attemptBlocking(switch.shutdown())
       } yield assertTrue(arrived, seen.toArray.toList == List(ProviderEvent.PROVIDER_STALE), reusable.isRight)
+    } @@ TestAspect.withLiveClock,
+    test("a switch after the replaced provider reported STALE announces the next one's READY, after that STALE") {
+      val first  = new Delegate
+      val next   = new Delegate
+      val switch = ManagedProvider.switchable(first)
+      val seen   = new CopyOnWriteArrayList[ProviderEvent]()
+      EventProviderAccess.attach(switch, (e, _) => { seen.add(e); () })
+      for {
+        _        <- initOn(switch, None).flatMap(_.join)
+        _        <- ZIO.attemptBlocking(first.emitAndWait(ProviderEvent.PROVIDER_STALE))
+        switched <- ZIO.attempt(switch.switchTo(next))
+        applied  <- ZIO.fromCompletableFuture(switched.delivered.thenApply[AnyRef](_ => null)).timeout(5.seconds)
+        _        <- ZIO.attemptBlocking(switch.shutdown())
+      } yield assertTrue(
+        switched.announced.contains(ProviderState.READY),
+        applied.isDefined,
+        seen.toArray.toList == List(ProviderEvent.PROVIDER_STALE, ProviderEvent.PROVIDER_READY)
+      )
+    } @@ TestAspect.withLiveClock,
+    test("a switch announces nothing when the slot already reads READY and the next provider is READY") {
+      val switch = ManagedProvider.switchable(new Delegate)
+      for {
+        _        <- initOn(switch, None).flatMap(_.join)
+        switched <- ZIO.attempt(switch.switchTo(new Delegate))
+        _        <- ZIO.attemptBlocking(switch.shutdown())
+      } yield assertTrue(switched.announced.isEmpty, switched.delivered.isDone)
+    } @@ TestAspect.withLiveClock,
+    test("a switch to a provider that reads STALE announces STALE, not READY") {
+      val next = new Delegate {
+        @scala.annotation.nowarn("msg=deprecated")
+        override def getState: ProviderState = ProviderState.STALE
+      }
+      val switch = ManagedProvider.switchable(new Delegate)
+      val seen   = new CopyOnWriteArrayList[ProviderEvent]()
+      EventProviderAccess.attach(switch, (e, _) => { seen.add(e); () })
+      for {
+        _        <- initOn(switch, None).flatMap(_.join)
+        switched <- ZIO.attempt(switch.switchTo(next))
+        _        <- ZIO.fromCompletableFuture(switched.delivered.thenApply[AnyRef](_ => null)).timeout(5.seconds)
+        _        <- ZIO.attemptBlocking(switch.shutdown())
+      } yield assertTrue(
+        switched.announced.contains(ProviderState.STALE),
+        seen.toArray.toList == List(ProviderEvent.PROVIDER_STALE)
+      )
     } @@ TestAspect.withLiveClock,
     test("switchTo refuses a provider already attached elsewhere and keeps its delegate") {
       val first  = new Delegate
@@ -369,6 +468,101 @@ object ManagedProviderSpec extends ZIOSpecDefault {
         ManagedProvider.unwrap(wrapper) eq delegate,
         ManagedProvider.unwrap(delegate) eq delegate,
         wrapper.getMetadata.getName == "delegate"
+      )
+    },
+    test("an initialize() fenced before a shutdown does not reach the provider") {
+      val delegate = new Delegate
+      val wrapper  = ManagedProvider(delegate)
+      for {
+        _ <- initOn(wrapper, None).flatMap(_.join)
+        seen = wrapper.shutdownsReceived
+        _ <- ZIO.attemptBlocking(wrapper.shutdown())
+        before = (delegate.initsSeen.get(), wrapper.initsStarted)
+        fenced <- ZIO.attemptBlocking(wrapper.unlessShutDownSince(seen)(wrapper.initialize(ctx))).either
+        after    = (delegate.initsSeen.get(), wrapper.initsStarted, wrapper.initsInFlightAnywhere)
+        stillOff = wrapper.shutDownInCycle
+        _ <- initOn(wrapper, None).flatMap(_.join)
+      } yield assertTrue(
+        fenced.left.exists(_.isInstanceOf[ManagedProvider.ShutDownBeforeInitialize]),
+        before == ((1, 1L)),
+        after == ((1, 1L, 0)),
+        stillOff,
+        delegate.initsSeen.get() == 2,
+        !wrapper.shutDownInCycle
+      )
+    },
+    test("a fence ends with its call: a later initialize() on the same thread reaches the provider") {
+      val delegate = new Delegate
+      val wrapper  = ManagedProvider(delegate)
+      for {
+        _ <- initOn(wrapper, None).flatMap(_.join)
+        seen = wrapper.shutdownsReceived
+        _        <- ZIO.attemptBlocking(wrapper.shutdown())
+        outcomes <- ZIO.attemptBlocking {
+          val fenced = scala.util.Try(wrapper.unlessShutDownSince(seen)(wrapper.initialize(ctx)))
+          (fenced, scala.util.Try(wrapper.initialize(ctx)))
+        }
+      } yield assertTrue(
+        outcomes._1.failed.toOption.exists(_.isInstanceOf[ManagedProvider.ShutDownBeforeInitialize]),
+        outcomes._2.isSuccess,
+        delegate.initsSeen.get() == 2
+      )
+    },
+    test("a shutdown() inside resettingRegistration neither reaches the provider nor counts as a shutdown") {
+      val delegate = new Delegate
+      val wrapper  = ManagedProvider(delegate)
+      for {
+        _ <- initOn(wrapper, None).flatMap(_.join)
+        seen = wrapper.shutdownsReceived
+        _ <- ZIO.attemptBlocking(wrapper.resettingRegistration(wrapper.shutdown()))
+        quiet = (delegate.shutdowns.get(), wrapper.shutdownsReceived - seen, wrapper.shutDownInCycle)
+        _ <- ZIO.attemptBlocking(wrapper.shutdown())
+      } yield assertTrue(quiet == ((0, 0L, false)), delegate.shutdowns.get() == 1)
+    },
+    test("a shutdown the wrapper absorbs still fences a retry decided before it") {
+      val delegate = new Delegate
+      val wrapper  = ManagedProvider(delegate)
+      for {
+        _ <- initOn(wrapper, None).flatMap(_.join)
+        _ <- ZIO.attemptBlocking(wrapper.shutdown())
+        seen = wrapper.shutdownsReceived
+        _      <- ZIO.attemptBlocking(wrapper.shutdown())
+        fenced <- ZIO.attemptBlocking(wrapper.unlessShutDownSince(seen)(wrapper.initialize(ctx))).either
+      } yield assertTrue(
+        delegate.shutdowns.get() == 1,
+        fenced.left.exists(_.isInstanceOf[ManagedProvider.ShutDownBeforeInitialize]),
+        delegate.initsSeen.get() == 1
+      )
+    },
+    test("a library shutdown fences a retry decided before it") {
+      val delegate = new Delegate
+      val wrapper  = ManagedProvider(delegate)
+      for {
+        _ <- initOn(wrapper, None).flatMap(_.join)
+        seen = wrapper.shutdownsReceived
+        _      <- ZIO.attemptBlocking(wrapper.shutDownByLibrary())
+        fenced <- ZIO.attemptBlocking(wrapper.unlessShutDownSince(seen)(wrapper.initialize(ctx))).either
+      } yield assertTrue(
+        delegate.shutdowns.get() == 1,
+        fenced.left.exists(_.isInstanceOf[ManagedProvider.ShutDownBeforeInitialize]),
+        delegate.initsSeen.get() == 1
+      )
+    },
+    test("a retry decided after the last shutdown initializes the provider afresh") {
+      val delegate = new Delegate
+      val wrapper  = ManagedProvider(delegate)
+      for {
+        _ <- initOn(wrapper, None).flatMap(_.join)
+        _ <- ZIO.attemptBlocking(wrapper.shutdown())
+        seen = wrapper.shutdownsReceived
+        retried <- ZIO.attemptBlocking(wrapper.unlessShutDownSince(seen)(wrapper.initialize(ctx))).either
+        fresh = wrapper.shutDownInCycle
+        _ <- ZIO.attemptBlocking(wrapper.shutdown())
+      } yield assertTrue(
+        retried == Right(()),
+        delegate.initsSeen.get() == 2,
+        !fresh,
+        delegate.shutdowns.get() == 2
       )
     }
   ) @@ TestAspect.sequential @@ TestAspect.timeout(2.minutes)

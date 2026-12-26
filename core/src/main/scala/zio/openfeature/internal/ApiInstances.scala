@@ -99,7 +99,9 @@ private[openfeature] object ApiInstances {
     * Not covered: a swap off a provider another slot still holds sets no mark, as the SDK then skips its shutdown. If
     * that slot moves off it too before the first swap's SDK thread reaches the shutdown, two are pending under one
     * state manager, and the mark the second sets is cleared by the first. The library cannot tell whether the first has
-    * already run and skipped, so counting it would refuse the provider for good in the common case.
+    * already run and skipped, so counting it would refuse the provider for good in the common case. A failed swap's
+    * rollback to that provider is refused for `OrphanedProviders.SdkShutDownWait` after such a shared-slot swap, while
+    * no slot holds it ([[ManagedProvider.sdkShutDownUndecided]]); swaps and builds remain this residual.
     */
   def shutdownQueued(api: OpenFeatureAPI, provider: FeatureProvider): Boolean =
     sdkOwes(provider) || replacedByInitializing(api, provider)

@@ -947,7 +947,8 @@ object FeatureFlags extends FeatureFlagsTransactionAccessors {
     * `zio.openfeature.extras.IntegerWideningLongProvider` for Int-range values.
     *
     * `track` goes to every child, in order, whatever the strategy; a bare `new MultiProvider(...)` drops it. If a child
-    * throws, the rest still receive the event and the call fails with the first error.
+    * throws, the rest still receive the event and the call fails with the first error. `shutdown()` reaches every child
+    * at the same time, so a child whose `shutdown()` never returns keeps none of the others from shutting down.
     */
   def multiProvider(
     providers: List[OFFeatureProvider],
@@ -1084,14 +1085,22 @@ object FeatureFlags extends FeatureFlagsTransactionAccessors {
     *     survive the swap; the composed stack's events reach them through the switch. An initialization that fails or
     *     exceeds `initTimeout` is a swap failure: the composed stack is shut down, the fallback keeps serving, and the
     *     state becomes `Failed`. A user `setProvider` that lands before the switch wins: the acquired provider is
-    *     discarded and the state becomes `Failed`.
+    *     discarded and the state becomes `Failed`. So does a shutdown of the instance, or its retirement by the API's
+    *     owner, before the switch, with the cause `ProviderSwapFailed(ProviderNotReady(NotReady))`.
     *   - **Teardown.** The library shuts down every provider `acquire` returns, exactly once: the one it swapped in
     *     with the API, when the instance owns the API, and any other as soon as it is out of the running. Don't call
     *     `shutdown()` from a finalizer `acquire` registers. Its `Scope` is for the provider's other resources, such as
-    *     an HTTP client. Every attempt has its own child `Scope`, which closes after the provider has shut down: right
-    *     away for a candidate that does not make it into service, at layer release for the one that does. A swapped-in
-    *     provider on an instance that does not own the API stays bound to that API, so the API's owner shuts it down,
-    *     and its `Scope` still closes at layer release.
+    *     an HTTP client. Every attempt has a `Scope` of its own, not a child of the layer's, so a layer release does
+    *     not close it by itself. The library closes it after the provider has shut down: right away for a candidate
+    *     that does not make it into service, at layer release for the one that does, and for an abandoned attempt as
+    *     the next bullet describes. A swapped-in provider on an instance that does not own the API stays bound to that
+    *     API, so the API's owner shuts it down, and its `Scope` still closes at layer release. A `shutdown()` of the
+    *     providers the instance serves that is still running at layer release, past the OpenFeature SDK's own 3 s wait
+    *     in `api.shutdown()`, is waited for, up to 15 s, before their `Scope`s close. The fresh fallback a composed
+    *     stack holds gets a `Scope` of its own the same way, which closes after the stack holding it is shut down:
+    *     right away for a stack that does not make it into service, at layer release for the one that does. The first
+    *     fallback's `Scope` is the layer's, and a layer build that fails or is interrupted before the switch reaches
+    *     the API shuts the first fallback down.
     *   - **An abandoned attempt.** A timeout or a layer release does not wait for a blocking constructor or `verify`.
     *     The attempt keeps its provider and its `Scope`, and when the call returns the provider is shut down and the
     *     `Scope` closes, possibly after the next attempt has started or `onConstructionError` has run; one that never
@@ -1106,9 +1115,11 @@ object FeatureFlags extends FeatureFlagsTransactionAccessors {
     * @param acquire
     *   the real provider as a scoped effect (typically `ZIO.attemptBlocking(new Provider(...))`). The library owns the
     *   provider it returns; its `Scope` is for that provider's other resources, and closes after the provider's
-    *   `shutdown()`
+    *   `shutdown()` has returned, waiting up to 15 s for one that outlasts the OpenFeature SDK's own 3 s wait
     * @param fallback
-    *   a scoped effect producing a FRESH fallback instance each time it is run
+    *   a scoped effect producing a FRESH fallback instance each time it is run. Its `Scope` is for that instance's
+    *   resources: the layer's for the first fallback, and one of the fresh fallback's own, which closes after its
+    *   `shutdown()` (at layer release on an instance that does not own the API), for the one the composed stack holds
     * @param config
     *   what every instance takes: domain, version, initial hooks, timeouts (`initTimeout` bounds the composed stack's
     *   initialization), API ownership, context source, fallback logging and `maxAbandonedCalls`. `initMode` does not

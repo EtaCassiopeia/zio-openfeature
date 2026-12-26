@@ -25,7 +25,7 @@ import zio.openfeature.internal.ProviderStatusMachine.Signal
   * input sequences.
   *
   * The mutants not here are bugs in a sequence rather than in a step, and are pinned where that sequence is tested: the
-  * status following the event type rather than the SDK's state (`EventBridge.applySdkSignal`, `SdkEventOrderSpec`), a
+  * status following the event type rather than the SDK's state (`EventBridge.applyEventSignal`, `SdkEventOrderSpec`), a
   * failed swap reading the SDK's state once its gate drops (`reconcileRegistration`, `ProviderHotSwapSpec`), the orphan
   * watcher reading an error after `initialize()` returned (`OrphanedProviders`, `OrphanedProviderSpec`), shutdown or
   * the scope close waiting for a swap in flight (the swap lock, `ShutdownDuringSwapSpec`, `LifecycleTeardownSpec`), a

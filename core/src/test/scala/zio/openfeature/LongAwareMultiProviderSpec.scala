@@ -1,7 +1,7 @@
 package zio.openfeature
 
-import java.util.concurrent.ConcurrentLinkedQueue
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.{ConcurrentLinkedQueue, CountDownLatch, TimeUnit}
+import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger}
 
 import zio._
 import zio.test._
@@ -135,6 +135,14 @@ object LongAwareMultiProviderSpec extends ZIOSpecDefault {
     })(api => ZIO.attemptBlocking(api.shutdown()).orDie)
 
   private val ctx0: OFEvaluationContext = new ImmutableContext()
+
+  // Waits for `latch`, as a shutdown stuck in a call that ignores interrupts does.
+  private def awaitIgnoringInterrupts(latch: CountDownLatch): Unit = {
+    var done = false
+    while (!done)
+      try { latch.await(); done = true }
+      catch { case _: InterruptedException => () }
+  }
 
   private def sinkChain(children: SdkPackageChild*): LongAwareMultiProvider =
     new LongAwareMultiProvider(children.toList.map(c => c: FeatureProvider).asJava, MultiProviderStrategy.FirstMatch)
@@ -535,10 +543,113 @@ object LongAwareMultiProviderSpec extends ZIOSpecDefault {
         chain.initialize(ctx0)
         val tried = scala.util.Try(chain.shutdown())
         assertTrue(
-          reached.asScala.toList == List("a", "b", "c"),
+          reached.asScala.toSet == Set("a", "b", "c"),
           tried.failed.toOption.contains(boom),
           boom.getSuppressed.toList == List(later)
         )
+      },
+      test("shutdown reaches every child when one never returns, and returns once that one does") {
+        val release = new CountDownLatch(1)
+        val entered = new CountDownLatch(2)
+        val a       = new SdkPackageChild("a", onShutdown = () => awaitIgnoringInterrupts(release))
+        val b       = new SdkPackageChild("b", onShutdown = () => entered.countDown())
+        val c       = new SdkPackageChild("c", onShutdown = () => entered.countDown())
+        val chain   = sinkChain(a, b, c)
+        chain.initialize(ctx0)
+        val caller = new Thread(() => chain.shutdown())
+        caller.start()
+        val others = entered.await(10, TimeUnit.SECONDS)
+        caller.join(300)
+        val blocked = caller.isAlive
+        release.countDown()
+        caller.join(10000)
+        assertTrue(others, blocked, !caller.isAlive)
+      },
+      test("a failed initialize shuts every member down though one never returns") {
+        val release = new CountDownLatch(1)
+        val bDown   = new CountDownLatch(1)
+        val a       = new SdkPackageChild(
+          "a",
+          onInitialize = () => throw new RuntimeException("a init fails"),
+          onShutdown = () => awaitIgnoringInterrupts(release)
+        )
+        val b      = new SdkPackageChild("b", onShutdown = () => bDown.countDown())
+        val chain  = sinkChain(a, b)
+        val caller = new Thread(() => scala.util.Try(chain.initialize(ctx0)): Unit)
+        caller.start()
+        val reached = bDown.await(10, TimeUnit.SECONDS)
+        release.countDown()
+        caller.join(10000)
+        assertTrue(reached, !caller.isAlive)
+      },
+      test("an interrupted caller waits for a member that ignores the interrupt, then returns with its flag set") {
+        val release  = new CountDownLatch(1)
+        val aEntered = new CountDownLatch(1)
+        val a        = new SdkPackageChild(
+          "a",
+          onShutdown = () => { aEntered.countDown(); awaitIgnoringInterrupts(release) }
+        )
+        val b     = new SdkPackageChild("b")
+        val chain = sinkChain(a, b)
+        val flag  = new AtomicBoolean(false)
+        chain.initialize(ctx0)
+        val caller = new Thread(() => { chain.shutdown(); flag.set(Thread.currentThread().isInterrupted) })
+        caller.start()
+        aEntered.await(10, TimeUnit.SECONDS)
+        caller.interrupt()
+        caller.join(500)
+        val waited = caller.isAlive
+        release.countDown()
+        caller.join(10000)
+        assertTrue(waited, !caller.isAlive, flag.get())
+      },
+      test("an interrupt of the caller reaches members still shutting down, and the caller returns with its flag set") {
+        val aEntered   = new CountDownLatch(1)
+        val aSaw       = new AtomicBoolean(false)
+        val bSaw       = new AtomicBoolean(false)
+        val callerFlag = new AtomicBoolean(false)
+        val a          = new SdkPackageChild(
+          "a",
+          onShutdown = () =>
+            try { aEntered.countDown(); Thread.sleep(30000) }
+            catch { case _: InterruptedException => aSaw.set(true) }
+        )
+        val bDone = new CountDownLatch(1)
+        val b     = new SdkPackageChild(
+          "b",
+          onShutdown = () => { bSaw.set(Thread.currentThread().isInterrupted); bDone.countDown() }
+        )
+        val chain = sinkChain(a, b)
+        chain.initialize(ctx0)
+        val caller = new Thread(() => { chain.shutdown(); callerFlag.set(Thread.currentThread().isInterrupted) })
+        caller.start()
+        aEntered.await(10, TimeUnit.SECONDS)
+        bDone.await(10, TimeUnit.SECONDS)
+        caller.interrupt()
+        caller.join(10000)
+        val returned = !caller.isAlive
+        val start    = java.lang.System.nanoTime()
+        while (!aSaw.get() && java.lang.System.nanoTime() - start < 10000000000L) Thread.sleep(5)
+        assertTrue(returned, callerFlag.get(), aSaw.get(), !bSaw.get())
+      },
+      test("a member listed twice is shut down twice, never concurrently") {
+        val calls    = new AtomicInteger(0)
+        val inFlight = new AtomicInteger(0)
+        val overlap  = new AtomicBoolean(false)
+        val twice    = new SdkPackageChild(
+          "twice",
+          onShutdown = () => {
+            calls.incrementAndGet()
+            if (inFlight.incrementAndGet() > 1) overlap.set(true)
+            Thread.sleep(50)
+            inFlight.decrementAndGet(): Unit
+          }
+        )
+        val other = new SdkPackageChild("other")
+        val chain = sinkChain(twice, other, twice)
+        chain.initialize(ctx0)
+        chain.shutdown()
+        assertTrue(calls.get() == 2, !overlap.get())
       }
     ),
     suite("fromAcquireAsync with the default compose")(

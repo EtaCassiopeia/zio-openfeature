@@ -29,7 +29,9 @@ trait AcquireStatus {
 
 /** The `cause` of [[AcquireState.Failed]] (and the argument to `onConstructionError`) when the real provider was
   * acquired and verified but the swap itself failed (its initialization failed or exceeded `initTimeout`; the fallback
-  * kept serving) — carries the structured error rather than flattening it into a message.
+  * kept serving) — carries the structured error rather than flattening it into a message. Also the cause when the
+  * instance was shut down, or retired by its API's owner, before the switch: it then carries
+  * `ProviderNotReady(NotReady)`.
   */
 final case class ProviderSwapFailed(error: FeatureFlagError) extends RuntimeException(s"Provider swap failed: $error")
 

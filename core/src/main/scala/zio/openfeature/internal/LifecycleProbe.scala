@@ -193,8 +193,8 @@ private[openfeature] object LifecycleProbe {
     /** The attempt is accepted: `provider` is owned and the attempt's scope is the candidate. */
     final case class AcquireAccepted(attempt: Scope, provider: OFFeatureProvider) extends Point
 
-    /** `verify` failed or was interrupted before the attempt was abandoned; the attempt's fiber has shut `provider`
-      * down and closed the attempt's scope.
+    /** `verify` failed, or was interrupted by the attempt's abandonment; `provider` has been shut down and the
+      * attempt's scope closed. Recorded before the attempt's [[AcquireAbandoned]].
       */
     final case class AcquireRejected(attempt: Scope, provider: OFFeatureProvider) extends Point
 

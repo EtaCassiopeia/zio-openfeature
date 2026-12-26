@@ -49,8 +49,9 @@ object EventProviderAccess {
 
   /** Whether the SDK holds `provider` attached to a registration: the SDK attaches a provider when it binds one no slot
     * of the API holds, and detaches it when its replacement initializes, so a provider a slot holds is attached. Read
-    * by attaching and detaching at once, the only way the SDK offers: call it under the API's write lock, which the SDK
-    * takes to attach. A provider that does not extend `EventProvider` is never attached.
+    * by attaching and detaching at once, the only way the SDK offers. Only a snapshot: the SDK attaches and detaches
+    * under `ProviderRepository`'s own lock, not the API's, and detaches on its executor (`shutDownOld`), so the answer
+    * can change before the caller acts on it. A provider that does not extend `EventProvider` is never attached.
     */
   def attached(provider: FeatureProvider): Boolean = provider match {
     case ep: EventProvider =>

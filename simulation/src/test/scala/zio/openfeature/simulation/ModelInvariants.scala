@@ -18,6 +18,8 @@ import zio.openfeature.internal.{LifecycleProbe, LifecycleState, Lock, ManagedPr
   */
 object ModelInvariants {
 
+  private val BoundNotShutDownName = "BoundNotShutDown"
+
   /** Holds after every lifecycle step. */
   def always(s: LifecycleState): List[String] =
     List(
@@ -42,7 +44,7 @@ object ModelInvariants {
       Option.when(!s.shutDown && !s.closed && s.lock == Lock.Free && (s.installed match {
         case m: ManagedProvider => m.shutDownInCycle
         case _                  => false
-      }))(s"BoundNotShutDown: the installed provider was shut down in its cycle, status ${s.status}")
+      }))(s"$BoundNotShutDownName: the installed provider was shut down in its cycle, status ${s.status}")
     ).flatten
 
   /** Holds while the swap's own fiber stands at `point`. */
@@ -90,8 +92,14 @@ object ModelInvariants {
     def check(where: String, point: Option[LifecycleProbe.Point]): UIO[Unit] =
       ZIO.succeed {
         instance.get().foreach { ff =>
-          val s = ff.lifecycleSnapshot
-          (always(s) ++ point.toList.flatMap(atPoint(_, s)) ++ installedIsBound(ff, s)).foreach { v =>
+          val s    = ff.lifecycleSnapshot
+          val seen = always(s)
+          // BoundNotShutDown reads the wrapper's flag live, under its cycle lock, after the record was read: a check
+          // that waits on that lock while a teardown starts and shuts the wrapper down would pair a record from before
+          // the teardown with a flag from after it. Kept only while the record is the same object after that read.
+          val stable = ff.lifecycleSnapshot eq s
+          (seen.filter(v => stable || !v.startsWith(BoundNotShutDownName)) ++ point.toList.flatMap(atPoint(_, s)) ++
+            installedIsBound(ff, s)).foreach { v =>
             Stats.hit("invariant.violated")
             found.add(s"$v (at $where)")
           }

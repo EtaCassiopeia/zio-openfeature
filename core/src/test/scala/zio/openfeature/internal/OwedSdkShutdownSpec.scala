@@ -19,6 +19,48 @@ object OwedSdkShutdownSpec extends ZIOSpecDefault {
   }
 
   def spec = suite("OwedSdkShutdownSpec")(
+    test("a shared replacement is undecided while its call runs, then for the window after it returns, then not") {
+      val w    = wrapper()
+      val call = new CompletableFuture[Unit]()
+      w.noteSharedReplacement(call)
+      val running = w.sdkShutDownUndecided(1.second)
+      call.complete(())
+      val justReturned = w.sdkShutDownUndecided(1.second)
+      val past         = w.sdkShutDownUndecided(Duration.Zero)
+      assertTrue(running, justReturned, !past)
+    },
+    test("a shared replacement whose call fails, or whose binding is withdrawn, is not undecided") {
+      val w         = wrapper()
+      val failing   = new CompletableFuture[Unit]()
+      val withdrawn = new CompletableFuture[Unit]()
+      w.noteSharedReplacement(failing)
+      w.noteSharedReplacement(withdrawn)
+      failing.completeExceptionally(new RuntimeException("boom"))
+      w.withdrawSharedReplacement(withdrawn)
+      val already = new CompletableFuture[Unit]()
+      already.completeExceptionally(new RuntimeException("before"))
+      w.noteSharedReplacement(already)
+      assertTrue(!w.sdkShutDownUndecided(1.minute))
+    },
+    test("no shutdown() clears a shared replacement: another decision may still be pending; only the window ends it") {
+      val w    = wrapper()
+      val call = new CompletableFuture[Unit]()
+      w.noteSharedReplacement(call)
+      w.shutDownByLibrary()
+      val afterLibrary = w.sdkShutDownUndecided(1.minute)
+      w.shutdown()
+      val afterSdk = w.sdkShutDownUndecided(1.minute)
+      call.complete(())
+      assertTrue(afterLibrary, afterSdk, !w.sdkShutDownUndecided(Duration.Zero))
+    },
+    test("a shared replacement whose binding reused a registration is decided at once, so its window ends") {
+      val w    = wrapper()
+      val call = new CompletableFuture[Unit]()
+      w.noteSharedReplacement(call)
+      val pending = w.sdkShutDownUndecided(Duration.Zero)
+      w.sharedReplacementDecided(call)
+      assertTrue(pending, !w.sdkShutDownUndecided(Duration.Zero), w.sdkShutDownUndecided(1.minute))
+    },
     test("the next shutdown() clears it, including one that finds the wrapper already shut down") {
       val w = wrapper()
       w.shutdown()

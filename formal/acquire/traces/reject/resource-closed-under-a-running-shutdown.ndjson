@@ -1,0 +1,12 @@
+{"seq":0,"point":"Begin","arg":"","owning":"true","userShuts":"false"}
+{"seq":1,"point":"AcquireAttemptStart","arg":"","attempt":"a0000001"}
+{"seq":2,"point":"AcquireAccepted","arg":"","attempt":"a0000001","provider":"Counting","providerInstance":"70000001"}
+{"seq":3,"point":"AcquireComposed","arg":"","provider":"Counting","providerInstance":"5ac00001"}
+{"seq":4,"point":"AcquireStackInit","arg":"true"}
+{"seq":5,"point":"AcquireSwitched","arg":"true"}
+{"seq":6,"point":"AcquireReleaseInterrupted","arg":""}
+{"seq":7,"point":"ScopeClose","arg":""}
+{"seq":8,"point":"ProviderShutDown","arg":"9001","provider":"multiprovider","providerInstance":"5ac00001","caller":"openfeature-provider-thread-1"}
+{"seq":9,"point":"AcquireReleaseOwned","arg":""}
+{"seq":10,"point":"ShutdownReturned","arg":"9001 true"}
+{"seq":11,"point":"End","arg":"","shuts":"","stack":"","closed":"","shutAfterClose":""}

@@ -54,14 +54,15 @@ python3 validate.py tla2tools.jar CommunityModules-deps.jar /tmp/traces/acquire 
 | `NoLeak` | At the end of a release, a provider `acquire` returned has been shut down, unless it is still bound to a shared API; an abandoned attempt's, once no constructor still runs |
 | `NoStackLeak` | The same for the stack, and so for the fresh fallback in it |
 | `ShutDownOnce` | No provider is shut down twice, per attempt |
-| `ShutDownBeforeResources` | A provider's `shutdown()` runs before its resources close, per attempt |
-| `FinalizersRun` | `acquire`'s finalizers run for every attempt whose constructor has returned |
+| `ShutDownBeforeResources` | A provider's `shutdown()` runs before its resources close, per attempt, and the stack's before the fresh fallback's (`fbUsedClosed`) |
+| `FinalizersRun` | `acquire`'s finalizers run for every attempt whose constructor has returned, and the fresh fallback's scope closes once a stack holds it |
 | `NoCloseUnderConstructor` | No attempt's scope is closed while its constructor may still be using it: the rule `acquireAttempt`'s doc states |
 | `AbandonedNeverOwned` | A provider an abandoned attempt returns is never owned or handed on, and so never served |
 
 `mutants.py` checks that the code at 2.0.0 breaks the first four, with 2 shutdowns from the library alone and 3 with a
 user finalizer, and puts each bug the design excludes into the model, including a late arrival taken for the attempt in
-progress, a late arrival not shut down, and a timeout or a release that closes an abandoned attempt's scope. Each is
+progress, a late arrival not shut down, a timeout or a release that closes an abandoned attempt's scope, and the fresh
+fallback's scope closing with the layer's, first at release (#1124). Each is
 checked against the one invariant named for it, so none passes vacuously.
 
 ## What ties this to the code
@@ -113,7 +114,7 @@ are kept as the `acquire-traces` artifact for 14 days.
 | `NoLeak` | The tests under "a release while the provider is on its way", and "verify rejects, bare" |
 | `NoStackLeak` | "during compose: the stack, the real provider and the fresh fallback each once" |
 | `ShutDownOnce` | "initialize fails under the default compose, bare", "racing the end of initialize", "two shutdowns reach each member once" |
-| `ShutDownBeforeResources` | "an owning instance shuts the provider down before a resource acquire registered closes", "initialize fails: the provider shuts down before a resource acquire registered closes" |
+| `ShutDownBeforeResources` | "an owning instance shuts the provider down before a resource acquire registered closes", "initialize fails: the provider shuts down before a resource acquire registered closes", "a layer release closes acquire's scope after a provider shutdown longer than the SDK's wait" |
 | `FinalizersRun` | "a stack still bound to a shared API is left to that API's owner, and the resource closes" |
 | `NoCloseUnderConstructor` | "a blocking constructor keeps its resource until it returns, then shuts down before the resource closes" |
 | `AbandonedNeverOwned` | "the attempt times out and the constructor returns later: once", "verify does not run on a provider that arrived after its attempt was abandoned" |
@@ -124,9 +125,11 @@ The model has one release, and verify is part of the step that accepts an attemp
 at `pc = "attempt"` cover an attempt abandoned in `acquire` or in verify alike: in the code, too, the attempt's own
 fiber releases the provider once the constructor or verify returns ("a timeout during a blocking verify keeps the
 provider and its resource until verify returns"). An attempt after a rejected one is not modelled: the rejected provider
-is shut down and its scope closed by its attempt's fiber, the state `LateArrive` leaves, before the retry starts unless
-the attempt's timeout lands during that release. The next attempt starts as soon as one times out, where the code first
+is shut down and its scope closed by its attempt's caller, the state `LateArrive` leaves, before the retry starts,
+whatever timeout or release lands during that release. The next attempt starts as soon as one times out, where the code first
 waits for the retry's delay: the model has more behaviours there than the code, never fewer.
+The release's wait for a `shutdown()` of the stack still running (`StackReturns` before `FixRelease3`) is unbounded in
+the model; the code gives up after 15 s, as it does on a constructor that never returns, which the model leaves out too.
 `AcquireOwnershipSpec` alone covers how long the interrupt waits for a blocking call to return (`abandonable`'s bound),
 the retry's timing, a `compose` that throws, and the real `Scope` semantics: the trace check sees a scope's close only
 through the points and the test's own observations of a resource.

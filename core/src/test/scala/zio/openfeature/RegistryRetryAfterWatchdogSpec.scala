@@ -90,13 +90,20 @@ object RegistryRetryAfterWatchdogSpec extends ZIOSpecDefault {
         .map(_.get[FeatureFlagRegistry])
     )
 
-  // The first getClient, failed by the watchdog.
-  private def timedOut(reg: FeatureFlagRegistry) =
+  // A shutdown before initialize() is entered ends no cycle of it: the call then starts a fresh one, and a retry has
+  // nothing to initialize again.
+  private def entered(provider: SlowFirstStart) =
+    until("initialize() not entered")(provider.inits.get == 1)
+
+  // The first getClient, failed by the watchdog once the provider's initialize() has been entered.
+  private def timedOut(reg: FeatureFlagRegistry, provider: SlowFirstStart) =
     reg
       .getClient("payments")
       .either
       .fork
-      .flatMap(fiber => (TestClock.adjust(initTimeout) *> fiber.poll).repeatUntil(_.isDefined) *> fiber.join)
+      .flatMap(fiber =>
+        entered(provider) *> (TestClock.adjust(initTimeout) *> fiber.poll).repeatUntil(_.isDefined) *> fiber.join
+      )
 
   private def shutDownAsWatchdog(provider: Gated) =
     ZIO.attemptBlocking(ManagedProvider.existing(provider).foreach(_.shutDownByLibrary()))
@@ -117,7 +124,7 @@ object RegistryRetryAfterWatchdogSpec extends ZIOSpecDefault {
         for {
           reg    <- registry
           _      <- reg.setProvider("payments", provider)
-          first  <- timedOut(reg)
+          first  <- timedOut(reg, provider)
           _      <- shutDownAsWatchdog(provider)
           back   <- returned(provider)
           second <- reg.getClient("payments").either
@@ -135,7 +142,7 @@ object RegistryRetryAfterWatchdogSpec extends ZIOSpecDefault {
         for {
           reg    <- registry
           _      <- reg.setProvider("payments", provider)
-          first  <- timedOut(reg)
+          first  <- timedOut(reg, provider)
           _      <- shutDownAsWatchdog(provider)
           during <- reg.getClient("payments").either
           initsDuring = provider.inits.get
@@ -211,6 +218,7 @@ object RegistryRetryAfterWatchdogSpec extends ZIOSpecDefault {
         val api      = OpenFeatureAPI.createIsolated()
         for {
           wrapper  <- bound(api, provider, ProviderState.NOT_READY)
+          _        <- entered(provider)
           shutting <- ZIO.attemptBlocking(wrapper.shutDownByLibrary()).fork
           back     <- returned(provider)
           _        <- until("slot not READY")(stateOf(api) == ProviderState.READY)

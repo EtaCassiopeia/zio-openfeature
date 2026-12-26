@@ -170,7 +170,8 @@ def project(records):
                 out.append(r)
             continue
         # The owner's API teardown has ended at the first line of this instance, or of the test, after the owner's close.
-        if window and owner_done and point not in WRAPPER_POINTS and tag in (None, me):
+        # Not at a DeliverEvent: the SDK's event threads deliver one queued before the retirement at any time.
+        if window and owner_done and point not in WRAPPER_POINTS and point != "DeliverEvent" and tag in (None, me):
             window = False
         if point in WRAPPER_POINTS:
             if point == "InitOutcome":

@@ -54,7 +54,14 @@ LEMMA NextType == TypeInv /\ [Next]_vars => TypeInv'
 <1>4. CASE SwapRollbackUnbound
   BY <1>4 DEF SwapRollbackUnbound, Outcome, sdkVars
 <1>5. CASE \E p \in All : SdkInitOk(p) \/ SdkInitFail(p)
-  BY <1>5 DEF SdkInitOk, SdkInitFail
+  <2> SUFFICES ASSUME NEW p \in All, SdkInitOk(p) \/ SdkInitFail(p) PROVE TypeInv'
+    BY <1>5
+  <2>1. CASE SdkInitOk(p)
+    BY <2>1 DEF SdkInitOk
+  <2>2. CASE SdkInitFail(p)
+    BY <2>2 DEF SdkInitFail
+  <2> QED
+    BY <2>1, <2>2
 <1>6. CASE SwapDone
   BY <1>6 DEF SwapDone, Outcome, StatusOf, sdkVars
 <1>7. CASE SwapTimeout
@@ -62,11 +69,21 @@ LEMMA NextType == TypeInv /\ [Next]_vars => TypeInv'
 <1>8. CASE SwapFailNoRollback
   BY <1>8, FS_AddElement DEF SwapFailNoRollback, Outcome, Watch, sdkVars
 <1>9. CASE \E ok, early \in BOOLEAN, r \in {"READY", "STALE", "ERROR", "FATAL"} : SwapRollback(ok, r, early)
+  <2> SUFFICES ASSUME NEW ok \in BOOLEAN, NEW early \in BOOLEAN, NEW r \in {"READY", "STALE", "ERROR", "FATAL"},
+                      SwapRollback(ok, r, early)
+               PROVE TypeInv'
+    BY <1>9
   <2>1. Freeze(orphans, swap.prev) \subseteq OrphanRec /\ IsFiniteSet(Freeze(orphans, swap.prev))
-    BY <1>9, FreezeType DEF SwapRollback
+    BY FreezeType DEF SwapRollback
+  <2>2. shuts' \in [All -> Nat] /\ shutOutcome' \in [All -> ShutOutcomes]
+    BY DEF SwapRollback
+  <2>3. running' \in [All -> BOOLEAN]
+    BY <2>2 DEF SwapRollback
+  <2>4. events' \subseteq EventRec
+    BY DEF SwapRollback
   <2> QED
     \* Only Z3 proves this step, and on a slow CI runner it can miss a wall-clock limit: see the README.
-    BY <1>9, <2>1, SMTT("r100") DEF SwapRollback, Outcome, StatusOf
+    BY <2>1, <2>2, <2>3, <2>4, SMTT("r100") DEF SwapRollback, Outcome, StatusOf
 <1>10. CASE SwapReconcile
   BY <1>10 DEF SwapReconcile, Apply, sdkVars
 <1>11. CASE CallerInterrupt

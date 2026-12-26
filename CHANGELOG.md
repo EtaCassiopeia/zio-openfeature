@@ -32,6 +32,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A provider a build replaced is no longer installed elsewhere before the SDK has shut it down** (#1150). A build
+  that binds a slot already serving a provider makes the SDK shut that provider down once the new one has
+  initialized. Another domain's build of it, or a swap to it, in that window now waits for that shutdown, or is
+  refused, as it already was for a provider a swap replaced (#1096).
 - **A failed swap's rollback no longer serves a provider a sibling's swap had just moved off, only to see it closed**
   (#1108). When two instances shared a provider and one swapped off it, the SDK decided that provider's shutdown
   late, on its own thread. If the other instance's swap then failed and rolled back to the provider, the late

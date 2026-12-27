@@ -180,8 +180,9 @@ Flag 'dark-mode' fell back to its default false (FlagNotFound: Flag 'dark-mode' 
 | `Always` | every fallback |
 | `Off` | no line |
 
-A defect absorbed by the total tier is a bug, so it is logged with its cause even under `Off`. Hooks and metrics see
-every evaluation whatever the policy.
+A defect absorbed by the total tier is a bug, so it is logged with its cause even under `Off`. So is a defect of a
+hook's `error` or `finallyAfter`, which is absorbed on both tiers ([Failing hooks](hooks.md#failing-hooks)). Hooks and
+metrics see every evaluation whatever the policy.
 
 The spec says evaluation should not write logs; `FallbackLogging.Off` is the conformant setting. See
 [Spec compliance](spec-compliance.md).

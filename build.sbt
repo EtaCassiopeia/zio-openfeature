@@ -316,6 +316,10 @@ lazy val core = (project in file("core"))
       java.util.Arrays.asList(
         ProblemMatcher.make("zio.openfeature.internal.FeatureFlagsState.*"),
         ProblemMatcher.make("zio.openfeature.internal.FeatureFlagsFactories.build"),
+        ProblemMatcher.make("zio.openfeature.internal.HookPipeline.<init>"), // non-public: private[openfeature]
+        ProblemMatcher.make(
+          "zio.openfeature.internal.HookPipeline.<init>$default$5"
+        ), // non-public: private[openfeature]
         ProblemMatcher.make("zio.openfeature.internal.ProviderRegistration.registerAndAwait"),
         ProblemMatcher.make("zio.openfeature.internal.ProviderRegistration.registerThenAwait"),
         ProblemMatcher.make("zio.openfeature.internal.ProviderRegistration.Registration.settle"),

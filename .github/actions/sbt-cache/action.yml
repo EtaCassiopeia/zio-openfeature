@@ -1,0 +1,22 @@
+name: sbt dependency cache
+description: >-
+  Caches what one CI job downloads. Each job needs its own scope: jobs that share a key keep only what the first one
+  to finish downloaded, and fetch the rest from Maven Central on every run, which rate-limits some runners.
+inputs:
+  scope:
+    description: Name of the job, or of the group of jobs that download the same things
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@v6
+      with:
+        path: |
+          ~/.cache/coursier
+          ~/.ivy2/cache
+          ~/.sbt
+          !~/.sbt/*.lock
+          !~/**/ivydata-*.properties
+        key: sbt-v1-${{ runner.os }}-${{ inputs.scope }}-${{ hashFiles('**/*.sbt', 'project/build.properties', 'project/**/*.scala') }}
+        restore-keys: |
+          sbt-v1-${{ runner.os }}-${{ inputs.scope }}-

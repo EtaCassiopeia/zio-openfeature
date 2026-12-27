@@ -67,6 +67,12 @@ From lowest to highest; each level wins over the ones above it in the table:
 `globalContext` and `clientContext` read the current values back. A `withContext` inside another merges with the outer
 one.
 
+The global and client contexts can change while evaluations run. Each evaluation and each `track` call reads the two
+together, once, so it gets a pair the instance held at one moment; a later change applies from the next call.
+`setGlobalContext` and `setClientContext` are still two changes, and a call that falls between them gets the new value of
+one level with the old value of the other. If a targeting rule needs attributes to change together, put them in the same
+level and set it once.
+
 ### How levels merge
 
 A higher level wins on every attribute both set, and on the targeting key if it sets one; attributes only one level

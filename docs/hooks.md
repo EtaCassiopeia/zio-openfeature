@@ -40,6 +40,12 @@ does; the wire type the provider was asked for is `ctx.flagType`.
 | Java API | `addApiHook(javaHook)` | a `dev.openfeature.sdk.Hook`, run by the Java SDK |
 | Provider | the provider itself | run by the Java SDK |
 
+Hooks can change while evaluations run. An evaluation reads the ZIO API and client hooks together, once, before its
+first stage, and uses that list for every stage; a later change applies from the next evaluation. Two calls are two
+changes, and an evaluation can fall between them: after `clearZioApiHooks` and before `addHook(h)` it runs without `h`.
+To move a hook without missing an evaluation, add it at the new level first and then clear the old level; an evaluation
+in between runs it twice. Clearing a level removes every hook on it.
+
 `FeatureFlags.hooks` lists the client hooks and `FeatureFlagsAdmin.zioApiHooks` the ZIO API hooks;
 `FeatureFlags.clearHooks`, `FeatureFlagsAdmin.clearZioApiHooks` and `FeatureFlagsAdmin.clearApiHooks` remove them.
 

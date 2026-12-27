@@ -324,13 +324,14 @@ lazy val core = (project in file("core"))
         ProblemMatcher.make("zio.openfeature.internal.FeatureFlagsFactories.buildAsync"),
         ProblemMatcher.make("zio.openfeature.FeatureFlagRegistry.fromProvider"), // non-public: private[openfeature]
         ProblemMatcher.make("zio.openfeature.FeatureFlagRegistryLive.<init>"),   // non-public: private[openfeature]
+        ProblemMatcher.make("zio.openfeature.TransactionState.**"),              // non-public: private[openfeature]
         ProblemMatcher.make("zio.openfeature.internal.ProviderRegistration.bind"),
         ProblemMatcher.make("zio.openfeature.internal.ProviderRegistration.register"),
         ProblemMatcher.make(
           "zio.openfeature.internal.ProviderRegistration.retryFailedInitialization"
-        ),                                                                        // non-public: private[openfeature]
-        ProblemMatcher.make("zio.openfeature.internal.ManagedProvider.switchTo"), // non-public: private[openfeature]
-        ProblemMatcher.make("zio.openfeature.TransactionState.**")                // non-public: private[openfeature]
+        ),                                                                       // non-public: private[openfeature]
+        ProblemMatcher.make("zio.openfeature.FeatureFlagsLive.Call*"),           // non-public: private[openfeature]
+        ProblemMatcher.make("zio.openfeature.internal.ManagedProvider.switchTo") // non-public: private[openfeature]
       )
     ))
   )

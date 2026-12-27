@@ -75,7 +75,8 @@ private[openfeature] object SharedApiFixtures {
     provider: FeatureProvider,
     domain: String,
     initTimeout: Duration,
-    onReady: Option[CountDownLatch] = None
+    onReady: Option[CountDownLatch] = None,
+    owns: Boolean = false
   ): ZIO[Scope, Throwable, FeatureFlagsLive] =
     RegistryRecording.instanceProbe().flatMap { probe =>
       FeatureFlagsFactories.buildAsync(
@@ -84,7 +85,7 @@ private[openfeature] object SharedApiFixtures {
         version = None,
         initialHooks = Nil,
         statusRef = None,
-        addShutdownFinalizer = false,
+        addShutdownFinalizer = owns,
         apiOverride = Some(api),
         onReady = onReady,
         initTimeout = initTimeout,

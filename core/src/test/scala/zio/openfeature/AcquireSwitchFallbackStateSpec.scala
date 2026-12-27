@@ -1,10 +1,11 @@
 package zio.openfeature
 
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.{CountDownLatch, TimeUnit}
+import java.util.concurrent.atomic.{AtomicInteger, AtomicReference}
 
 import zio._
 import zio.test._
-import zio.openfeature.internal.ProviderEvaluations
+import zio.openfeature.internal.{FeatureFlagsFactories, LifecycleProbe, ProviderEvaluations, ProviderStatusMachine}
 import dev.openfeature.sdk.{
   ErrorCode => OFErrorCode,
   EvaluationContext => OFEvaluationContext,
@@ -24,8 +25,17 @@ object AcquireSwitchFallbackStateSpec extends ZIOSpecDefault {
 
   /** Answers every string flag with its own name, so an evaluation says who served it. Emits only when told to. */
   final private class Named(name: String) extends EventProvider {
+    // While set, the next read of the name waits: the SDK reads it to stamp an event, on the lane's behalf, so the
+    // events after that one stay queued.
+    val stampGate = new AtomicReference[Option[(CountDownLatch, CountDownLatch)]](None)
     @scala.annotation.nowarn("msg=deprecated")
-    override def getMetadata: Metadata = new Metadata { def getName: String = name }
+    override def getMetadata: Metadata = {
+      stampGate.getAndSet(None).foreach { case (entered, open) =>
+        entered.countDown()
+        val _ = open.await(10, TimeUnit.SECONDS)
+      }
+      new Metadata { def getName: String = name }
+    }
     @scala.annotation.nowarn("msg=deprecated")
     override def getState: ProviderState                                                       = ProviderState.READY
     override def initialize(ctx: OFEvaluationContext): Unit                                    = ()
@@ -57,19 +67,20 @@ object AcquireSwitchFallbackStateSpec extends ZIOSpecDefault {
 
   private val bound = 10.seconds
 
-  private def start(label: String): ZIO[Scope, Throwable, Run] = {
+  private def start(label: String, probe: LifecycleProbe = LifecycleProbe.none): ZIO[Scope, Throwable, Run] = {
     val domain   = s"acquire-switch-$label-${java.util.UUID.randomUUID()}"
     val first    = new Named("fallback")
     val runs     = new AtomicInteger(0)
     val fallback = ZIO.succeed(if (runs.getAndIncrement() == 0) first else new Named("fallback"): FeatureProvider)
     for {
       releaseAcquire <- Promise.make[Nothing, Unit]
-      env            <- FeatureFlags
+      env            <- FeatureFlagsFactories
         .fromAcquireAsync(
           releaseAcquire.await.as(new Named("real"): FeatureProvider),
           fallback,
           FeatureFlagsConfig.default.withDomain(domain),
-          AcquireConfig.default
+          AcquireConfig.default,
+          probe
         )
         .build
     } yield Run(domain, first, releaseAcquire, env)
@@ -207,6 +218,60 @@ object AcquireSwitchFallbackStateSpec extends ZIOSpecDefault {
           slot == ProviderState.READY
         )
       }
+    },
+    test("a fatal ERROR the fallback reported before the switch, handled after it, does not make the stack Fatal") {
+      val stamping = new CountDownLatch(1)
+      val stamp    = new CountDownLatch(1)
+      ZIO
+        .scoped {
+          for {
+            stackReady <- Promise.make[Nothing, Unit]
+            taken      <- Promise.make[Nothing, Unit]
+            handled    <- Promise.make[Nothing, Unit]
+            started    <- Promise.make[Nothing, Unit]
+            // The fatal event's handler runs last: held as the SDK delivers it until the switch has set the status.
+            probe = new LifecycleProbe {
+              def at(point: LifecycleProbe.Point): UIO[Unit] = point match {
+                case LifecycleProbe.Point.AcquireStackInit(true) => stackReady.succeed(()).unit
+                case LifecycleProbe.Point.ApplySignal(_: ProviderStatusMachine.Signal.SwapSucceeded) =>
+                  taken.succeed(()).unit
+                // The SDK stamped the fallback's own READY before it delivered it, so the gate below cannot stall that one.
+                case LifecycleProbe.Point.DeliverEvent("PROVIDER_READY", _) => started.succeed(()).unit
+                case LifecycleProbe.Point.DeliverEvent("PROVIDER_ERROR", _) =>
+                  handled.succeed(()) *> taken.await.timeout(bound).unit
+                case _ => ZIO.unit
+              }
+            }
+            run <- start("fatal-late", probe)
+            _   <- started.await.timeout(bound)
+            // A configuration change stalls on its stamp, so the fatal ERROR after it is still queued at the switch.
+            _     <- ZIO.succeed(run.fallback.stampGate.set(Some((stamping, stamp))))
+            _     <- ZIO.succeed(run.fallback.emitProviderConfigurationChanged(details("fallback: changed")))
+            held  <- ZIO.attemptBlocking(stamping.await(5, TimeUnit.SECONDS))
+            fatal <- ZIO.succeed(
+              run.fallback.emitProviderError(details("fallback: config corrupt", Some(OFErrorCode.PROVIDER_FATAL)))
+            )
+            _       <- ZIO.attemptBlocking(fatal.await())
+            _       <- run.releaseAcquire.succeed(())
+            _       <- stackReady.await.timeout(bound)
+            _       <- ZIO.sleep(500.millis) // the switch is waiting for the queued events, or has flipped past them
+            _       <- ZIO.succeed(stamp.countDown())
+            outcome <- awaitLive(run)
+            late    <- handled.await.timeout(bound)
+            _       <- ZIO.sleep(300.millis) // the released handler's step
+            served  <- run.served
+            status  <- run.ff.providerStatus
+            slot    <- run.slot
+          } yield assertTrue(
+            held,
+            late.isDefined,
+            outcome == AcquireState.Live,
+            served == Right("real"),
+            status == ProviderStatus.Ready,
+            slot == ProviderState.READY
+          )
+        }
+        .ensuring(ZIO.succeed(stamp.countDown()))
     }
   ) @@ TestAspect.withLiveClock @@ TestAspect.timeout(2.minutes)
 }

@@ -1136,20 +1136,24 @@ final private[openfeature] class FeatureFlagsLive(
     swapLock
       .withPermit {
         val name = ProviderNames.afterInit(next)
-        // The step renames before the flip: the SDK stamps the switch's (now `next`'s) name on every event, and the
-        // identity guard compares that against the name. Renaming first drops a straggler event from the old delegate
-        // rather than one from `next`.
-        lifecycle.runWith(st => (LifecycleInput.Switch(switch, name), st.name)).flatMap { case (oldName, outcome) =>
-          // The step's only effect is its refusal.
-          outcome.effects.collectFirst { case LifecycleEffect.Refuse(r) => r } match {
-            case Some(refusal) => ZIO.left(refusal)
-            case None          =>
-              ZIO
-                .attempt(switch.switchTo(next))
-                .tapError(_ => lifecycle.run(LifecycleInput.Reinstall(switch, oldName)))
-                .flatMap(switched => takeSwitchedState(switch, switched).as(Right(switched.replaced)))
+        // The replaced delegate stops reporting first, and what it reported reaches the slot (bounded): the SDK stamps an
+        // event with the switch's name of the moment, so an event emitted after the flip would pass the identity guard
+        // as `next`'s, and a fatal one would be final. Then the step renames, before the flip, so the guard drops a
+        // handler of the replaced delegate's that is still to run.
+        awaitLane(switch.mute(), "the replaced fallback's last events") *>
+          lifecycle.runWith(st => (LifecycleInput.Switch(switch, name), st.name)).flatMap { case (oldName, outcome) =>
+            // The step's only effect is its refusal.
+            outcome.effects.collectFirst { case LifecycleEffect.Refuse(r) => r } match {
+              case Some(refusal) => ZIO.succeed(switch.unmute()) *> ZIO.left(refusal)
+              case None          =>
+                ZIO
+                  .attempt(switch.switchTo(next))
+                  .tapError(_ =>
+                    lifecycle.run(LifecycleInput.Reinstall(switch, oldName)) *> ZIO.succeed(switch.unmute())
+                  )
+                  .flatMap(switched => takeSwitchedState(switch, switched).as(Right(switched.replaced)))
+            }
           }
-        }
       }
       .flatMap {
         case Right(old) =>
@@ -1160,24 +1164,25 @@ final private[openfeature] class FeatureFlagsLive(
       // flip, and the caller would then discard `next`, which now serves. The shutdown is bounded.
       .uninterruptible
 
-  /** After a switch, the stack's state replaces what the fallback reported: once the slot has applied the state the
-    * switch announced (bounded, like the lane's own close), the status takes the slot's state as a swap's would. Also
-    * when the switch announced none: the slot reads READY then, and a status the fallback left on `Fatal` still leaves
-    * it. Under `swapLock`, as a swap's status is.
+  /** After a switch, the stack's state replaces what the fallback reported: once the slot has applied the fallback's
+    * last reports and the state the switch announced (bounded, like the lane's own close), the status takes the slot's
+    * state as a swap's would. Also when the switch announced none: the slot reads READY then, and a status the fallback
+    * left on `Fatal` still leaves it. Under `swapLock`, as a swap's status is.
     */
-  private def takeSwitchedState(switch: ManagedProvider, switched: ManagedProvider.Switched): UIO[Unit] = {
-    val applied = ZIO
+  private def takeSwitchedState(switch: ManagedProvider, switched: ManagedProvider.Switched): UIO[Unit] =
+    awaitLane(
+      switched.delivered,
+      switched.announced.fold("the replaced fallback's last events")(s => s"the switched provider's $s")
+    ) *> eventBridge.applySwitched(switch.lastErrorMessage.getOrElse("")).unit
+
+  // Waits for the wrapper's event lane to reach a point, at most as long as the lane's own close waits.
+  private def awaitLane(reached: java.util.concurrent.CompletableFuture[Unit], what: => String): UIO[Unit] =
+    ZIO
       .fromCompletableFuture(
-        switched.delivered.thenApply[AnyRef](_ => null).orTimeout(3L, java.util.concurrent.TimeUnit.SECONDS)
+        reached.thenApply[AnyRef](_ => null).orTimeout(3L, java.util.concurrent.TimeUnit.SECONDS)
       )
       .unit
-      .catchAll(_ =>
-        ZIO.logWarning(
-          s"the SDK did not apply the switched provider's ${switched.announced.mkString} within 3s; the status takes the slot as it reads"
-        )
-      )
-    applied *> eventBridge.applySwitched(switch.lastErrorMessage.getOrElse("")).unit
-  }
+      .catchAll(_ => ZIO.logWarning(s"the SDK did not apply $what within 3s; the status takes the slot as it reads"))
 
   /** The API's evaluation context, which the SDK passes to `initialize()`; `fromAcquireAsync` initializes its composed
     * stack itself and passes the same.

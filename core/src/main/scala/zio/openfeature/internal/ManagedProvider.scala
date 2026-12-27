@@ -92,6 +92,8 @@ final private[openfeature] class ManagedProvider private (
   private val managersSeen = new java.util.WeakHashMap[AnyRef, java.lang.Boolean]()
   // Guarded by cycleLock. The SDK state manager the last binding of this wrapper was handed: its registration.
   private var registration: AnyRef = null
+  // Guarded by cycleLock. Whether the delegate's events are dropped, ahead of a switch away from it.
+  private var muted = false
   // Guarded by cycleLock. The state this cycle's forwarded events, or a switch's announcement, move the slot to; null
   // until one does.
   private var slotState: ProviderState = null
@@ -131,13 +133,26 @@ final private[openfeature] class ManagedProvider private (
   /** The provider answering now: the user's, or for a switchable wrapper the one it was last switched to. */
   def delegate: OFFeatureProvider = current.get()
 
+  /** Drops what the delegate reports from now on, ahead of a [[switchTo]] away from it. Completes once the SDK has
+    * applied, or dropped, everything it reported before: the SDK stamps an event with this wrapper's name as it emits
+    * it, so those events carry the delegate's name and not the next one's. [[unmute]] undoes it when no switch follows.
+    */
+  def mute(): CompletableFuture[Unit] = cycleLock.synchronized {
+    muted = true
+    val drained = new CompletableFuture[Unit]()
+    lane.get().afterEnqueued(() => drained.complete(()): Unit)
+    drained
+  }
+
+  def unmute(): Unit = cycleLock.synchronized { muted = false }
+
   /** Route everything to `next`, which must already be initialized, and return the replaced delegate, which the caller
     * owns and shuts down. `next`'s events are forwarded from now on and the replaced delegate's are dropped and
     * detached. The slot then takes `next`'s state: unless the slot already reads READY from this cycle's `initialize()`
     * and `next` is READY, the wrapper's lane emits `next`'s state after everything the replaced delegate reported, and
-    * [[ManagedProvider.Switched]] says which state and when the SDK has applied it. Throws `IllegalStateException`,
-    * changing nothing, when `next` is an `EventProvider` already attached elsewhere, when this cycle has been shut down
-    * (the shutdown reached the delegate it held), or when the wrapper is not switchable.
+    * [[ManagedProvider.Switched]] says which state, if any, and when the SDK has applied all of these. Throws
+    * `IllegalStateException`, changing nothing, when `next` is an `EventProvider` already attached elsewhere, when this
+    * cycle has been shut down (the shutdown reached the delegate it held), or when the wrapper is not switchable.
     */
   def switchTo(next: OFFeatureProvider): ManagedProvider.Switched =
     cycleLock.synchronized {
@@ -145,6 +160,7 @@ final private[openfeature] class ManagedProvider private (
       if (shutDown) throw new IllegalStateException("the provider was shut down; it no longer switches")
       attachEvents(next)
       val old = current.getAndSet(next)
+      muted = false
       EventProviderAccess.detach(old)
       // Read after the flip: an event of `next` that passed its callback's check is enqueued after this, so it is newer
       // than the state read here, or the state already reflects it. `next` has been verified initialized, so a throw
@@ -160,7 +176,8 @@ final private[openfeature] class ManagedProvider private (
           lane.get().enqueue(event, details, () => delivered.complete(()): Unit, registration)
           ManagedProvider.Switched(old, Some(state), delivered)
         case None =>
-          delivered.complete(()): Unit
+          // `slotState` is what was enqueued: the slot may still read the state before the replaced delegate's READY.
+          lane.get().afterEnqueued(() => delivered.complete(()): Unit)
           ManagedProvider.Switched(old, None, delivered)
       }
     }
@@ -616,6 +633,7 @@ final private[openfeature] class ManagedProvider private (
       generation += 1
       val cycle = generation
       slotState = null
+      muted = false
       lane.set(new OrderedEmitter((e, d, at) => emitWhenReleased(cycle, at, e, d)))
       if (attached.compareAndSet(true, false)) EventProviderAccess.detach(current.get())
     }
@@ -647,7 +665,7 @@ final private[openfeature] class ManagedProvider private (
             Some(Option(details).flatMap(d => Option(d.getMessage)).getOrElse(""))
           else None
         cycleLock.synchronized {
-          if (generation == boundGeneration && (current.get() eq provider)) {
+          if (generation == boundGeneration && !muted && (current.get() eq provider)) {
             // Recorded before the event reaches the slot, so a wait that reads the slot's ERROR finds its message.
             message.foreach(lastError.set)
             ManagedProvider.stateAfter(event).foreach(slotState = _)
@@ -781,8 +799,8 @@ private[openfeature] object ManagedProvider {
   }
 
   /** What [[ManagedProvider.switchTo]] did: the delegate it replaced, which the caller shuts down, and the state it had
-    * the wrapper's lane announce for the next delegate, if any; `delivered` completes once the SDK has applied that
-    * announcement, or dropped it (at once when there is none).
+    * the wrapper's lane announce for the next delegate, if any; `delivered` completes once the SDK has applied, or
+    * dropped, that announcement and everything the replaced delegate reported before it.
     */
   final case class Switched(
     replaced: OFFeatureProvider,

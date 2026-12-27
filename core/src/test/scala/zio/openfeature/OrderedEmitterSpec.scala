@@ -138,6 +138,30 @@ object OrderedEmitterSpec extends ZIOSpecDefault {
         owner.seen == List(Ready) // the queued STALE was discarded by the forced stop
       )).ensuring(ZIO.succeed(lane.close()))
     },
+    test("afterEnqueued runs behind the emissions already enqueued, and at once when there are none or once closed") {
+      val gate  = new CountDownLatch(1)
+      val owner = new Owner(gate = Some(gate))
+      val lane  = new OrderedEmitter(owner)
+      val ran   = new CopyOnWriteArrayList[String]()
+      for {
+        _ <- ZIO.succeed(lane.afterEnqueued { () => ran.add("idle"); () })
+        idle        = ran.asScala.toList
+        startedNone = !lane.isRunning
+        _           = lane.enqueue(Ready, details)
+        _           = lane.afterEnqueued { () => ran.add(s"behind ${owner.seen.size}"); () }
+        held        = ran.asScala.toList
+        _           = gate.countDown()
+        behind <- eventually(ran.size == 2)
+        _      <- ZIO.attemptBlocking(lane.close())
+        _ = lane.afterEnqueued { () => ran.add("closed"); () }
+      } yield assertTrue(
+        idle == List("idle"),
+        startedNone,
+        held == List("idle"),
+        behind,
+        ran.asScala.toList == List("idle", "behind 1", "closed")
+      )
+    },
     test("an emission the owner rejects is dropped and the ones after it still arrive, in order") {
       val owner = new Owner(reject = Set(Error))
       val lane  = new OrderedEmitter(owner)

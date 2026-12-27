@@ -49,10 +49,10 @@ lookup, status gate, call started, call forked, call returned, decoded, the swap
 | Context merge, hooks, transaction lookup, status gate | the calling fiber | one evaluation |
 | Provider call, SDK-level hooks, the provider's own hooks | ZIO's blocking pool, inside the SDK call | one evaluation |
 | Provider events | the SDK's threads, bridged into ZIO, then published on a sliding hub of 256 events (a slow subscriber loses the oldest) | the instance |
-| Global and client context | `Ref` | the `FeatureFlags` instance |
+| Global and client context | one `Ref`, read together | the `FeatureFlags` instance |
 | Scoped context (`withContext`) | `FiberRef` | the fiber and its children |
 | Transaction (overrides, cache, recorded flags) | `FiberRef` | the transaction block |
-| Hooks | `Ref`; a registry adds its API-level ZIO hooks to every client | the instance |
+| Hooks | one `Ref` for the ZIO API and client levels; a registry adds its API-level ZIO hooks to every client | the instance |
 | Provider status | the lifecycle state: one record and one pure transition | the instance |
 
 Scoped context and transactions are fiber-local, so concurrent requests never see each other's targeting or overrides.

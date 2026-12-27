@@ -11,7 +11,7 @@ name: Formal model
 # TLAPS proves the lifecycle model's structural invariants for all sizes (LifecycleProofs.tla).
 # The registry model (formal/registry) checks the ownership rules of one API shared by several instances, with its
 # mutants; on every run, the runs of several instances on one API that the registry and ownership suites record are
-# checked against it, and must take every action of the model but Lookup between them.
+# checked against it, and must take every action of the model between them but Lookup and the refusals.
 # The event lane model (formal/lane) checks OrderedEmitter against the SDK's API lock, with its witnesses and mutants.
 # The acquire model (formal/acquire) checks fromAcquireAsync's hand-off of a provider against a layer release, with its
 # mutants; on every run, the runs fromAcquireAsync's test suites record are checked against it, and must take every
@@ -67,6 +67,7 @@ on:
       - 'core/src/test/resources/registry-replay/**'
       - 'core/src/test/scala/zio/openfeature/ProviderOwnershipShutdownSpec.scala'
       - 'core/src/test/scala/zio/openfeature/FeatureFlagRegistrySpec.scala'
+      - 'core/src/test/scala/zio/openfeature/RegistryBranchesSpec.scala'
       - 'testkit/src/test/scala/zio/openfeature/testkit/RegistryFaultSpec.scala'
       - 'testkit/src/test/scala/zio/openfeature/testkit/BoundDomainSpec.scala'
       - 'simulation/src/test/scala/zio/openfeature/simulation/ConcurrentSimulationSpec.scala'
@@ -128,6 +129,7 @@ on:
       - 'core/src/test/resources/registry-replay/**'
       - 'core/src/test/scala/zio/openfeature/ProviderOwnershipShutdownSpec.scala'
       - 'core/src/test/scala/zio/openfeature/FeatureFlagRegistrySpec.scala'
+      - 'core/src/test/scala/zio/openfeature/RegistryBranchesSpec.scala'
       - 'testkit/src/test/scala/zio/openfeature/testkit/RegistryFaultSpec.scala'
       - 'testkit/src/test/scala/zio/openfeature/testkit/BoundDomainSpec.scala'
       - 'simulation/src/test/scala/zio/openfeature/simulation/ConcurrentSimulationSpec.scala'
@@ -200,8 +202,9 @@ jobs:
           TLC_CONFIG: ${{ github.event_name == 'pull_request' && 'LifecyclePR.cfg' || 'Lifecycle.cfg' }}
         run: java -XX:+UseParallelGC -cp ../../tla2tools.jar tlc2.TLC -workers auto -deadlock -config "$TLC_CONFIG" Lifecycle.tla
       # The registry and shared-API model (formal/registry): the ownership rules of one API with several instances,
-      # and the bugs they exclude as mutants. Seconds each (Concurrent.cfg, with a third provider, under a minute;
-      # Builds.cfg, with a third instance and one swap, under half a minute), so on every pull request.
+      # and the bugs they exclude as mutants. Registry.cfg, with every optional branch, takes seconds; Concurrent.cfg,
+      # with a third provider, under a minute; Builds.cfg, with a third instance and one swap, a minute or two. So on
+      # every pull request.
       - name: Check the registry model
         working-directory: formal/registry
         run: |
@@ -231,6 +234,33 @@ jobs:
       - name: Check the lifecycle model's recovery properties
         working-directory: formal/lifecycle
         run: java -XX:+UseParallelGC -cp ../../tla2tools.jar tlc2.TLC -workers auto -config Liveness.cfg Lifecycle.tla
+      # Evaluation: Evaluator.gated's re-check against swaps, with one evaluation on small bounds (Evaluation.cfg).
+      - name: Check the lifecycle model with an evaluation
+        working-directory: formal/lifecycle
+        run: java -XX:+UseParallelGC -cp ../../tla2tools.jar tlc2.TLC -workers auto -deadlock -config Evaluation.cfg Lifecycle.tla
+      # The silent-death witness: with AllowDeath every invariant still holds, and the instance can report Ready while its
+      # provider has silently died. A change that makes that unreachable fails here, and the README must change with it.
+      # Then each optional branch must be reachable on its cfg.
+      - name: Check that a silently dead provider can be reported Ready, and every branch reached
+        working-directory: formal/lifecycle
+        run: python3 witness.py ../../tla2tools.jar
+
+  # The lifecycle model with faults and its optional branches. Beside model-checks, not in it: together they outgrow
+  # one job's limit.
+  model-faults:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+      - name: Download the TLA+ tools
+        run: |
+          scripts/fetch-asset.sh "https://github.com/tlaplus/tlaplus/releases/download/${TLA_TOOLS_VERSION}/tla2tools.jar" "${TLA_TOOLS_SHA256}" tla2tools.jar
       # Providers whose shutdown() throws or hangs (Shutdowns.cfg): every invariant, on the liveness bounds; and the
       # teardown still ends against a hung shutdown (ShutdownsLiveness.cfg).
       - name: Check the lifecycle model with providers whose shutdown throws or hangs
@@ -245,16 +275,22 @@ jobs:
         run: |
           java -XX:+UseParallelGC -cp ../../tla2tools.jar tlc2.TLC -workers auto -deadlock -config Branches.cfg Lifecycle.tla
           java -XX:+UseParallelGC -cp ../../tla2tools.jar tlc2.TLC -workers auto -deadlock -config Siblings.cfg Lifecycle.tla
-      # Evaluation: Evaluator.gated's re-check against swaps, with one evaluation on small bounds (Evaluation.cfg).
-      - name: Check the lifecycle model with an evaluation
-        working-directory: formal/lifecycle
-        run: java -XX:+UseParallelGC -cp ../../tla2tools.jar tlc2.TLC -workers auto -deadlock -config Evaluation.cfg Lifecycle.tla
-      # The silent-death witness: with AllowDeath every invariant still holds, and the instance can report Ready while its
-      # provider has silently died. A change that makes that unreachable fails here, and the README must change with it.
-      # Then each optional branch must be reachable on its cfg.
-      - name: Check that a silently dead provider can be reported Ready, and every branch reached
-        working-directory: formal/lifecycle
-        run: python3 witness.py ../../tla2tools.jar
+
+  # The two small models.
+  lane-acquire-checks:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+      - name: Download the TLA+ tools
+        run: |
+          scripts/fetch-asset.sh "https://github.com/tlaplus/tlaplus/releases/download/${TLA_TOOLS_VERSION}/tla2tools.jar" "${TLA_TOOLS_SHA256}" tla2tools.jar
       # The event lane (formal/lane): the checked-in translation must match the PlusCal, then ordering, deadlock freedom
       # and no dropped emission (Lane.cfg), the documented limits (witness.py) and the bugs the lane's design excludes
       # (mutants.py). A few minutes in all, so on every pull request.
@@ -615,9 +651,10 @@ jobs:
           ZOF_TRACE: '1'
           ZOF_TRACE_DIR: ${{ github.workspace }}/traces
         run: >-
-          sbt "core/testOnly zio.openfeature.ProviderOwnershipShutdownSpec zio.openfeature.FeatureFlagRegistrySpec"
+          sbt "core/testOnly zio.openfeature.ProviderOwnershipShutdownSpec zio.openfeature.FeatureFlagRegistrySpec
+          zio.openfeature.RegistryBranchesSpec"
           "testkit/testOnly zio.openfeature.testkit.RegistryFaultSpec zio.openfeature.testkit.BoundDomainSpec"
-      - name: Check every recorded run is a behaviour of the model, and that the runs take every action but Lookup
+      - name: Check every recorded run is a behaviour of the model, and that the runs take every probed action
         working-directory: formal/registry
         # tee must not hide the validator's exit status.
         run: |

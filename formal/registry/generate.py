@@ -55,14 +55,27 @@ def _writers(registry_tla, change):
             if change in d and re.match(r"[A-Z][A-Za-z0-9]*", d)}
 
 
+BRANCHES = ("SdkShutOld", "RollbackRefused", "ApiReuse", "StaleClose")
+
+
+def _optional_branches(generate_tla, generate_cfg):
+    """The actions of the model's optional branches, which no topology takes while the configuration turns them off."""
+    off = re.search(r"^\s*Branches = \{\}\s*$", generate_cfg, re.M) is not None
+    return {action: ("the replay does not drive the model's optional branches",
+                     off and _guarded(generate_tla, "Branched", action))
+            for action in BRANCHES}
+
+
 def by_design(topology, generate_tla, generate_cfg, registry_tla):
     """The actions `topology` never takes on purpose, each with why and whether that still holds."""
+    branches = _optional_branches(generate_tla, generate_cfg)
     if topology == "registry":
         fail_mark_shared = _guarded(generate_tla, "Shared", "FailMark")
         no_build_timeouts = (_guarded(generate_tla, "BuildTimeouts", "BuildTimeout")
                              and re.search(r"^BuildTimeouts == FALSE$", generate_tla, re.M) is not None)
         return {
             "UserBind": ("only a shared API binds a user's provider", _guarded(generate_tla, "Shared", "UserBind")),
+            "OwnerRetire": ("a registry's API has no owning instance", _guarded(generate_tla, "Shared", "OwnerRetire")),
             "OwnerClose": ("a registry's API has no owning instance", _guarded(generate_tla, "Shared", "OwnerClose")),
             "FailMark": ("only a shared API's build has an init deadline the replay drives", fail_mark_shared),
             # FailDecide takes an instance out of `deciding`, which only FailMark puts it in.
@@ -70,6 +83,7 @@ def by_design(topology, generate_tla, generate_cfg, registry_tla):
                            fail_mark_shared and _writers(registry_tla, "deciding' = deciding \\cup") == {"FailMark"}),
             "BuildTimeout": ("the replay does not cut a registry build's wait for readiness short",
                              no_build_timeouts),
+            **branches,
         }
     if topology == "shared":
         no_map = "a shared API has no registry promise map"
@@ -81,6 +95,7 @@ def by_design(topology, generate_tla, generate_cfg, registry_tla):
             "RegistryClose": ("a shared API has no registry", _guarded(generate_tla, "Reg", "RegistryClose")),
             "BuildTimeout": (no_map, _guarded(generate_tla, "Reg", "BuildTimeout")),
             "CreateRefused": (no_map, _guarded(generate_tla, "Reg", "CreateRefused")),
+            **branches,
         }
     sys.exit(f"--topology: expected one of {sorted(TOPOLOGIES)}, got {topology!r}")
 
@@ -90,7 +105,7 @@ def check_shape(behaviour, topology, absent, default_provider="p1"):
 
     TLC checks Generate.tla's invariants as it walks; this checks what a replay relies on in what it wrote: the ghost
     `total` counts every shutdown, a failed build is evicted next, a release is followed by the retry's failed build,
-    a Check by its Create (or the build's refusal), no Lookup repeats, the registry's default slot is built from
+    an owner's retirement of the others by its API shutdown, a Check by its Create (or the build's refusal), no Lookup repeats, the registry's default slot is built from
     `default_provider`, no rollback (SwapFail) goes back to a provider whose initialize() is in flight, and no action
     `absent` from the topology occurs."""
     problems = []
@@ -103,10 +118,10 @@ def check_shape(behaviour, topology, absent, default_provider="p1"):
             if count != before["total"][p] + max(grew, 0):
                 problems.append(f"state {k}: total[{p}] is {count}, not {before['total'][p] + max(grew, 0)}")
         held = before["then"]
-        if isinstance(held, dict) and (_held_as(name), act.get("i")) != (held["name"], held["i"]):
+        if isinstance(held, dict) and (_held_as(name), act.get("i", "None")) != (held["name"], held["i"]):
             problems.append(f"state {k}: {name} where {held['name']} of {held['i']} is held to")
         follows = _follower(behaviour, k - 1)
-        if follows and (_held_as(name), act.get("i")) != follows:
+        if follows and (_held_as(name), act.get("i", "None")) != follows:
             problems.append(f"state {k}: {name} right after {before['act']['name']}, not {follows[0]} of {follows[1]}")
         if name in absent:
             problems.append(f"state {k}: {name}, which the {topology} topology leaves out")
@@ -148,6 +163,8 @@ def _follower(behaviour, k):
         return "Create", act["i"]
     if act["name"] in ("BuildFail", "BuildTimeout", "CreateRefused"):
         return "Evict", act["i"]
+    if act["name"] == "OwnerRetire":
+        return "OwnerClose", "None"
     if act["name"] == "ReleaseReplaced" and k >= 1:
         retry = _retry(behaviour[k - 1], act["i"])
         return ("BuildFail", retry) if retry else None

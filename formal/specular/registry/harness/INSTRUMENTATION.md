@@ -1,5 +1,8 @@
 # Instrumentation: registry and shared-API topologies (Phase 2.5, BYOM)
 
+The model is ported into `formal/registry` and the scenarios into `RegistryBranchesSpec` (core), so `spec/` and
+`harness/src/`, which this guide and the scripts use, are deleted. Run them from a checkout of `4e204652`.
+
 No main code was changed. The guidance says: "Reuse the existing probes (LifecycleProbe, TraceProbe, RegistryRecording);
 add no new instrumentation to main code." Everything below was already in the source at `cc27e9c`, except
 `harness/src/RegistryScenarioTraceSpec.scala`, a test that `harness/apply.sh` copies into

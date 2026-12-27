@@ -20,16 +20,21 @@ shared = load("model_generate", os.path.join(os.path.dirname(here), "generate.py
 registry = load("registry_generate", os.path.join(here, "generate.py"))
 
 REGISTRY_ACTIONS = {
-    "BuildFail", "BuildTimeout", "Check", "CloseInstance", "Complete", "Create", "CreateRefused", "Evict", "FailDecide",
+    "ApiReuse", "BuildFail", "BuildTimeout", "Check", "CloseInstance", "Complete", "Create", "CreateRefused", "Evict", "FailDecide",
     "FailMark", "InitSettle",
-    "Lookup", "OwnerClose", "RegistryClose", "ReleaseReplaced", "SwapDone", "SwapFail", "SwapFailMark", "SwapOldShut",
+    "Lookup", "OwnerClose", "OwnerRetire", "RegistryClose", "ReleaseReplaced", "RollbackRefused", "SdkShutOld",
+    "StaleClose", "SwapDone", "SwapFail", "SwapFailMark", "SwapOldShut",
     "SwapRefused", "SwapStart", "SwapTimeout", "UserBind",
 }
 
 
+BRANCHES = {action: ("the replay does not drive the model's optional branches", True)
+            for action in ("SdkShutOld", "RollbackRefused", "ApiReuse", "StaleClose")}
+
+
 class DiscoverNext(unittest.TestCase):
 
-    def test_the_registry_next_yields_its_twenty_three_actions_and_none_of_its_constants(self):
+    def test_the_registry_next_yields_its_twenty_eight_actions_and_none_of_its_constants(self):
         self.assertEqual(shared.discover_next(here, "Registry.tla", "Next"), REGISTRY_ACTIONS)
 
     def test_the_lifecycle_next_yields_its_thirty_actions_and_none_of_its_constants(self):
@@ -55,6 +60,16 @@ class DiscoverNext(unittest.TestCase):
         self.assertEqual(shared.constants_of(module), {"Workers", "Limit", "Spare"})
         self.assertEqual(shared.next_actions(module, "Next"), {"Start", "Stop"})
 
+    def test_a_defined_set_a_quantifier_ranges_over_is_not_an_action(self):
+        module = ("CONSTANT Workers\n"
+                  "\n"
+                  "Modes == {TRUE}\n"
+                  "\n"
+                  "Next ==\n"
+                  "    \\/ \\E w \\in Workers, m \\in Modes : Start(w, m)\n"
+                  "\n")
+        self.assertEqual(shared.next_actions(module, "Next"), {"Start"})
+
 
 class ByDesign(unittest.TestCase):
 
@@ -70,10 +85,12 @@ class ByDesign(unittest.TestCase):
     def test_the_registry_topology_leaves_out_the_shared_api_steps(self):
         self.assertEqual(self.table("registry"), {
             "UserBind": ("only a shared API binds a user's provider", True),
+            "OwnerRetire": ("a registry's API has no owning instance", True),
             "OwnerClose": ("a registry's API has no owning instance", True),
             "FailMark": ("only a shared API's build has an init deadline the replay drives", True),
             "FailDecide": ("it follows only FailMark", True),
             "BuildTimeout": ("the replay does not cut a registry build's wait for readiness short", True),
+            **BRANCHES,
         })
 
     def test_the_shared_topology_leaves_out_the_registry_steps(self):
@@ -85,12 +102,14 @@ class ByDesign(unittest.TestCase):
             "RegistryClose": ("a shared API has no registry", True),
             "BuildTimeout": ("a shared API has no registry promise map", True),
             "CreateRefused": ("a shared API has no registry promise map", True),
+            **BRANCHES,
         })
 
     # Each topology guard as Generate.tla writes it, and the actions it keeps out of the other topology.
     GUARDS = [
         ("registry", "/\\ Shared\n       /\\ \\E d \\in Domains, p \\in Providers :\n            /\\ UserBind", "UserBind"),
-        ("registry", "Shared /\\ OwnerClose", "OwnerClose"),
+        ("registry", "Shared /\\ swapping = {} /\\ deciding = {} /\\ OwnerRetire", "OwnerRetire"),
+        ("registry", "/\\ Shared\n       /\\ OwnerClose", "OwnerClose"),
         ("registry", "Shared /\\ \\E i \\in Instances : phase[i] = \"building\" /\\ Fresh(i) /\\ FailMark", "FailMark"),
         ("shared", "/\\ Reg\n       /\\ \\E i \\in Instances, d \\in Domains :\n            /\\ act # [name |-> \"Lookup\"",
          "Lookup"),
@@ -112,11 +131,12 @@ class ByDesign(unittest.TestCase):
                 self.assertFalse(self.table(topology, generate_tla=dropped)[action][1])
 
     def test_a_negated_guard_or_one_side_of_a_disjunction_is_no_guard(self):
-        text = "Shared /\\ OwnerClose"
-        for weakened in ("~Shared /\\ OwnerClose", "Shared \\/ OwnerClose"):
+        text = "Shared /\\ swapping = {}"
+        for weakened in ("~Shared /\\ swapping = {}", "Shared \\/ swapping = {}"):
             with self.subTest(weakened=weakened):
                 changed = self.generate_tla.replace(text, weakened)
-                self.assertFalse(self.table("registry", generate_tla=changed)["OwnerClose"][1])
+                self.assertNotEqual(changed, self.generate_tla)
+                self.assertFalse(self.table("registry", generate_tla=changed)["OwnerRetire"][1])
 
     def test_a_second_unguarded_disjunct_labelling_the_action_makes_it_required(self):
         extra = self.generate_tla.replace(
@@ -134,6 +154,17 @@ class ByDesign(unittest.TestCase):
         self.assertNotEqual(allowed, self.generate_tla)
         table = self.table("registry", generate_tla=allowed)
         self.assertFalse(table["BuildTimeout"][1])
+
+    def test_the_optional_branches_become_required_once_one_is_on_or_their_guard_is_dropped(self):
+        on = self.cfg.replace("Branches = {}", 'Branches = {"deferred"}')
+        unguarded = self.generate_tla.replace("/\\ Branched\n", "/\\ TRUE\n")
+        self.assertNotEqual(on, self.cfg)
+        self.assertNotEqual(unguarded, self.generate_tla)
+        for topology in ("registry", "shared"):
+            for table in (self.table(topology, cfg=on), self.table(topology, generate_tla=unguarded)):
+                for action in BRANCHES:
+                    with self.subTest(topology=topology, action=action):
+                        self.assertFalse(table[action][1])
 
     def test_timeouts_are_generated_in_both_topologies(self):
         self.assertIn("AllowTimeouts = TRUE", self.cfg)
@@ -206,6 +237,13 @@ class CheckShape(unittest.TestCase):
                                               "registry", set()),
                          ["state 3: Lookup where Evict of i1 is held to",
                           "state 3: Lookup right after CreateRefused, not Evict of i1"])
+
+    def test_an_owner_retiring_the_others_shuts_the_api_down_next(self):
+        retired = state({"name": "OwnerRetire"}, then={"name": "OwnerClose", "i": "None"})
+        self.assertEqual(registry.check_shape([INIT, retired, state({"name": "OwnerClose"})], "shared", set()), [])
+        self.assertEqual(registry.check_shape([INIT, retired, state({"name": "CloseInstance", "i": "i2"})], "shared", set()),
+                         ["state 2: CloseInstance where OwnerClose of None is held to",
+                          "state 2: CloseInstance right after OwnerRetire, not OwnerClose of None"])
 
     def test_a_release_not_followed_by_its_retry_failing_is_reported(self):
         retrying = dict(INIT, phase={"i1": "evicted", "i2": "building"}, domainOf={"i1": "d1", "i2": "d1"},

@@ -8,6 +8,11 @@ here = os.path.dirname(os.path.abspath(__file__))
 spec = open(os.path.join(here, 'Registry.tla')).read()
 cfg = open(os.path.join(here, 'Registry.cfg')).read()
 
+# Create's refusals up to the release of the semaphore: the text that tells its guards from SwapStart's.
+BUILD_CLAIMS = ("    /\\ ~SwappedOffUnheld(p) /\\ ~ReplacedUnheld(p)\n"
+                "    \\* One whose shutdown the SDK has decided and not yet run is refused too (ManagedProvider.oweSdkShutDown).\n"
+                "    /\\ p \\notin queued\n    /\\ lock' = None\n")
+
 # Each mutant names the properties it exists to exercise, and each is checked alone: a mutant usually breaks several,
 # and with several in one run TLC reports whichever its workers reach first.  A property not named may break as well.
 mutants = {
@@ -49,14 +54,14 @@ mutants = {
     'getClient without the semaphore': (
         ('OneInstancePerDomain',), [
         ("    /\\ lock = None\n"
-         "    /\\ ~\\E j \\in Instances : phase[j] \\notin {\"absent\", \"evicted\"} /\\ domainOf[j] = d\n"
+         "    /\\ ~\\E j \\in Instances : Holds(j, d)\n"
          "    /\\ lock' = i\n",
-         "    /\\ ~\\E j \\in Instances : phase[j] \\notin {\"absent\", \"evicted\", \"checking\"} /\\ domainOf[j] = d\n"
+         "    /\\ ~\\E j \\in Instances : Holds(j, d) /\\ phase[j] # \"checking\"\n"
          "    /\\ lock' = lock\n"),
         ("    /\\ phase[i] = \"checking\"\n    /\\ lock = i\n    /\\ own => owner = None\n",
          "    /\\ phase[i] = \"checking\"\n    /\\ own => owner = None\n"),
-        ("    /\\ ~SwappedOffUnheld(p) /\\ ~ReplacedUnheld(p)\n    /\\ lock' = None\n",
-         "    /\\ ~SwappedOffUnheld(p)\n    /\\ lock' = lock\n")]),
+        ("    /\\ p \\notin queued\n    /\\ lock' = None\n",
+         "    /\\ p \\notin queued\n    /\\ lock' = lock\n")]),
     # The rollback of a failed swap shuts the failed provider down although a live sibling is bound to it.
     'the library shuts a provider a sibling holds on rollback': (
         ('LiveSiblingKeepsProvider',), [
@@ -97,7 +102,8 @@ mutants = {
          "    /\\ registered' = {}\n"
          "    /\\ userOwned' = {}\n"
          "    /\\ shuts' = [p \\in Providers |-> shuts[p] + (IF p \\in everBound THEN 1 ELSE 0)]\n"
-         "    /\\ by' = [p \\in Providers |-> IF p \\in everBound THEN \"sdk\" ELSE by[p]]\n")]),
+         "    /\\ by' = [p \\in Providers |-> IF p \\in everBound THEN \"sdk\" ELSE by[p]]\n"
+         "    /\\ queued' = {}\n")]),
     # The registry's close does not wait for a swap in flight (a retirement that skips the swap lock): the swap settles
     # on a dead API, and its rollback binds a provider nothing will shut down.
     'the registry closes during a swap': (
@@ -146,17 +152,17 @@ mutants = {
     # dropped): the SDK registers it anew and calls initialize() again alongside the running call.
     'a build binds a provider still initializing that no slot holds': (
         ('OneInitializeAtATime',), [
-        ("    /\\ p \\notin pending /\\ ~Waiting(p)\n    /\\ ~SwappedOffUnheld(p) /\\ ~ReplacedUnheld(p)\n    /\\ lock' = None\n",
-         "    /\\ (p \\in pending => SlotsOf(p) = {}) /\\ ~Waiting(p)\n    /\\ ~SwappedOffUnheld(p) /\\ ~ReplacedUnheld(p)\n    /\\ lock' = None\n")],
+        (f"    /\\ p \\notin pending /\\ ~Waiting(p)\n{BUILD_CLAIMS}",
+         f"    /\\ (p \\in pending => SlotsOf(p) = {{}}) /\\ ~Waiting(p)\n{BUILD_CLAIMS}")],
         # A build that timed out, a retry replacing it, and a third build on its provider: three instances.
-        {'Instances': '{i1, i2, i3}', 'MaxSwaps': '0'}),
+        {'Instances': '{i1, i2, i3}', 'MaxSwaps': '0', 'Branches': '{"retryTimeout"}'}),
     # A retry with another provider binds over one a swap in flight is moving off (the build's claim dropped,
     # ProviderRegistration.claimReplaced): the SDK queues that provider's shutdown behind the retry, which the swap's
     # rollback then binds again under a new state manager.  A retry, a swap and the default slot: three instances.
     'a retry with another provider takes no claim on the provider it replaces': (
         ('SwapOffNotQueued',), [
         ("          /\\ ~MovingOff(bound[d])\n", "")],
-        {'Instances': '{i1, i2, i3}', 'MaxSwaps': '1'}),
+        {'Instances': '{i1, i2, i3}', 'MaxSwaps': '1', 'Branches': '{"retryTimeout"}'}),
     # A swap off a provider a retry with another provider replaced, still building (the swap's check of the build's
     # claim dropped): its rollback binds the provider again under a new state manager, which the retry's queued
     # shutdown closes.
@@ -164,7 +170,7 @@ mutants = {
         ('SwapOffNotQueued',), [
         ("    /\\ bound[d] \\notin pending\n    /\\ ~MovingOff(bound[d])\n    /\\ swapping' = swapping \\cup {i}\n",
          "    /\\ bound[d] \\notin pending\n    /\\ ~\\E j \\in swapping : prior[j] = bound[d]\n    /\\ swapping' = swapping \\cup {i}\n")],
-        {'Instances': '{i1, i2, i3}', 'MaxSwaps': '1'}),
+        {'Instances': '{i1, i2, i3}', 'MaxSwaps': '1', 'Branches': '{"retryTimeout"}'}),
     # The orphan list counts only a provider of the user's as held by a slot: an owner's timed-out swap off its wrapper
     # shuts it down under the sibling that still serves it, whether the new provider then fails or initializes.
     'an orphan a sibling\'s slot holds is shut down': (
@@ -177,7 +183,42 @@ mutants = {
     'a retry\'s failed replacement releases a provider another slot holds': (
         ('ReplacedReleaseSparesSlotted',), [
         ("ReleaseShuts(i, p) == LibraryShuts(i, p) /\\ SlotsOf(p) = {}\n", "ReleaseShuts(i, p) == LibraryShuts(i, p)\n")],
-        {'Instances': '{i1, i2, i3}', 'MaxSwaps': '0'}),
+        {'Instances': '{i1, i2, i3}', 'MaxSwaps': '0', 'Branches': '{"retryTimeout"}'}),
+    # A swap returns before the SDK's task has shut the provider it replaced down, and a swap binds that provider again:
+    # the late shutdown closes it while it serves (the owed mark ignored, ApiInstances.shutdownQueued).
+    'a swap binds a provider the SDK has still to shut down': (
+        ('SwapNeverBindsQueuedUnheld', 'QueuedNotServed'), [
+        ("    /\\ p \\notin queued\n    /\\ bound[d] \\notin pending\n", "    /\\ bound[d] \\notin pending\n")]),
+    # The same for a build (ProviderRegistration.refuseSwappedOff ignoring the mark).
+    'a build binds a provider the SDK has still to shut down': (
+        ('BuildNeverBindsQueuedUnheld', 'QueuedNotServed'), [
+        ("    /\\ p \\notin queued\n    /\\ lock' = None\n", "    /\\ lock' = None\n")]),
+    # The same for a rollback, whose old provider a sibling's failed swap has rolled back off.
+    'a rollback binds a provider the SDK has still to shut down': (
+        ('RollbackNeverBindsQueuedUnheld', 'QueuedNotServed'), [
+        ("    /\\ old \\notin queued\n    /\\ swapping' = swapping \\ {i}\n", "    /\\ swapping' = swapping \\ {i}\n")]),
+    # A layer is built between the owner's retirement of its siblings and its API shutdown (ApiInstances.whileTearingDown
+    # dropped): nothing retires it, and it stays live on an API that is gone.
+    'a build registers while the owner tears the API down': (
+        ('ClosedApiServesNone',), [
+        ("    /\\ ~tearingDown\n    \\* A provider whose initialize()", "    \\* A provider whose initialize()")]),
+    # An instance whose API was torn down tears it down again when its scope closes (ApiInstances.markTornDown dropped):
+    # it retires the layers built on the reused API, and shuts their providers down.
+    'a stale instance\'s close tears the reused API down again': (
+        ('StaleCloseSparesReusedApi',), [
+        ("    /\\ stale' = stale \\ {i}\n"
+         "    /\\ UNCHANGED << phase, domainOf, owner, apiOpen, lock, swapping, swaps, bound, registered, userOwned, shuts, by, everBound,\n"
+         "                    failedOn, deciding, prior, swappedOff, builtOn, replaced >>\n"
+         "    /\\ UNCHANGED timeoutVars\n"
+         "    /\\ UNCHANGED << queued, tearingDown >>\n",
+         "    /\\ stale' = stale \\ {i}\n"
+         "    /\\ swapping = {} /\\ deciding = {} /\\ lock = None\n"
+         "    /\\ RetireAll\n"
+         "    /\\ ShutApi({})\n"
+         "    /\\ owner' = None\n"
+         "    /\\ UNCHANGED << domainOf, lock, swapping, swaps, everBound, failedOn, deciding, prior, swappedOff, builtOn, replaced >>\n"
+         "    /\\ UNCHANGED timeoutVars\n"
+         "    /\\ UNCHANGED tearingDown\n")]),
 }
 
 

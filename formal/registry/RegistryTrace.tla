@@ -8,7 +8,8 @@
    label, and advances the cursor. A failure's decision is checked against the model's: whether the library shuts the
    provider down; a failed registry retry's release of the provider it replaced too; and whether a timed-out swap
    recorded the provider it replaced as an orphan. The last label, End, carries how many times each provider's shutdown() ran, which `total` counts in
-   the model across registrations. The trace is accepted when some behaviour reaches its end: TLC reports
+   the model across registrations. An outcome that left the SDK's shutdown of a provider for later says so (`defer`), and
+   that shutdown is a step of its own (SdkShutOld). The trace is accepted when some behaviour reaches its end: TLC reports
    `TraceNotDone` violated, which validate.py reads as acceptance. *)
 EXTENDS Registry, Json, Sequences
 
@@ -25,6 +26,9 @@ traceVars == << i, total, absorbed >>
 
 Next1 == IF i < Len(Trace) THEN Trace[i + 1].action ELSE "END"
 Step == Trace[i + 1]
+
+(* A flag a label may carry (`defer`), FALSE when absent. *)
+Flag(f) == IF f \in DOMAIN Step THEN Step[f] ELSE FALSE
 
 (* Each shutdown the step ran, of the registration then current. *)
 Counted == total' = [q \in Providers |-> total[q] + (IF shuts'[q] > shuts[q] THEN shuts'[q] - shuts[q] ELSE 0)]
@@ -68,16 +72,24 @@ SwapDecided(n) ==
    too: ReleaseReplaced's own. *)
 ReleaseDecided(n) == LET q == builtOn[n] IN Agrees(q, ReleaseShuts(n, q), Step.shut)
 
+(* The init deadline's decision for a registry build that timed out (`decided`): the library's own failure decision.
+   What came of it is BuildTimeout's `shut`: the failed build's release closes its scope, which interrupts the watchdog,
+   so a decided shutdown may not run. *)
+TimeoutDecided(n) ==
+    LET p == builtOn[n] IN Agrees(p, LibraryShuts(n, p), Step.decided) /\ (Step.shut = 1 => Step.decided = 1)
+
 (* Whether a timed-out swap recorded the provider it replaced in its orphan list (`recorded`, 1 when it did): only an
    instance that owns its API does, as the model's SwapTimeout. *)
 OrphanDecided(n) == (Step.recorded = 1) = (owner = n)
 
 (* What is checked is over, and each provider's shutdown() ran as often as the run counted. One the model ran may land
    after the API's own shutdown ended what is checked (the SDK runs a replaced provider's on its executor), where the
-   run counts it among `late`, with the API's own shutdowns. *)
+   run counts it among `late`, with the API's own shutdowns.  One the SDK had still to run (`queued`) must land by then
+   too: a run that never shut the provider down is not accepted for having called it deferred. *)
 Ended ==
     /\ \A q \in Providers :
-           Step.shuts[q] < 0 \/ (Step.shuts[q] <= total[q] /\ total[q] <= Step.shuts[q] + Step.late[q])
+           LET owed == IF q \in queued /\ q \in registered THEN 1 ELSE 0 IN
+           Step.shuts[q] < 0 \/ (Step.shuts[q] <= total[q] /\ total[q] + owed <= Step.shuts[q] + Step.late[q])
     /\ UNCHANGED << vars, total, absorbed >>
 
 TInit == Init /\ i = 0 /\ total = [q \in Providers |-> 0] /\ absorbed = {}
@@ -85,24 +97,30 @@ TInit == Init /\ i = 0 /\ total = [q \in Providers |-> 0] /\ absorbed = {}
 TraceStep ==
     \/ Lib("Check", Check(Step.instance, Step.domain))
     \/ Lib("Create", Create(Step.instance, Step.provider, Step.own))
-    \/ Lib("Complete", Complete(Step.instance))
+    \/ Lib("Complete", Complete(Step.instance, Flag("defer")))
     \/ Lib("BuildFail", BuildFail(Step.instance))
+    \/ Lib("BuildTimeout", TimeoutDecided(Step.instance) /\ BuildTimeout(Step.instance, Step.shut = 1))
     \/ Lib("Evict", Evict(Step.instance))
     \/ Lib("ReleaseReplaced", ReleaseDecided(Step.instance) /\ ReleaseReplaced(Step.instance))
     \/ Lib("SwapStart", SwapStart(Step.instance, Step.provider))
-    \/ Lib("SwapDone", SwapDone(Step.instance))
+    \/ Lib("SwapDone", SwapDone(Step.instance, Flag("defer")))
     \/ Lib("SwapOldShut", SwapOldShut(Step.instance))
     \/ Lib("SwapFailMark", SwapFailMark(Step.instance))
-    \/ Lib("SwapFail", SwapDecided(Step.instance) /\ SwapFail(Step.instance))
+    \/ Lib("SwapFail", SwapDecided(Step.instance) /\ SwapFail(Step.instance, Flag("defer")))
     \/ Lib("SwapTimeout", OrphanDecided(Step.instance) /\ SwapTimeout(Step.instance))
-    \/ Lib("InitSettle", InitSettle(Step.provider, Step.ok))
+    \/ Lib("InitSettle", InitSettle(Step.provider, Step.ok, Flag("defer")))
+    \/ Lib("SdkShutOld", SdkShutOld(Step.provider))
     \/ Lib("UserBind", UserBind(Step.domain, Step.provider))
     \/ LibA("FailMark", TFailMark(Step.instance))
     \/ LibA("FailDecide", TFailDecide(Step.instance))
     \/ Lib("CloseInstance", CloseInstance(Step.instance))
     \* The run's owner is the model's.
+    \/ Lib("OwnerRetire", owner = Step.instance /\ OwnerRetire)
     \/ Lib("OwnerClose", owner = Step.instance /\ OwnerClose)
     \/ Lib("RegistryClose", RegistryClose)
+    \/ Lib("ApiReuse", ApiReuse)
+    \* It retires nothing: an API is torn down once.
+    \/ Lib("StaleClose", ~Flag("retires") /\ StaleClose(Step.instance))
     \/ Next1 = "End" /\ Ended /\ i' = i + 1
 
 TraceSpec == TInit /\ [][TraceStep]_<< vars, traceVars >>

@@ -41,6 +41,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   check turns every branch on: a new recorded suite, `LifecycleBranchesSpec`, runs each branch through the code, its
   runs of two instances on one API are checked as the instance under test sees them, and a `setProvider` a run saw
   refused is checked against the guard that refuses it. New reject fixtures show each new guard's run.
+- **The registry model takes the branches the fixes from its last bug hunt live in** (#1113, test-only).
+  `formal/registry/Registry.tla` gains, behind a new constant `Branches`, the SDK running the shutdown of a replaced
+  provider later than the swap or build that replaced it, an API built on again after its owner tore it down, with the
+  late close of an instance of the earlier one, and a registry retry with another provider that times out. The owner's
+  close is two steps, so a build that lands between them is refused as the code refuses it. New properties say that no
+  slot holds a provider the SDK has still to shut down, that no build, swap or rollback binds one, and that a late
+  close leaves the reused API alone. `mutants.py` puts each fix's guard back out and requires a property to fail.
+  `Registry.cfg` checks all three branches on every pull request. A new recorded suite, `RegistryBranchesSpec`, runs
+  them through the code.
 
 ### Fixed
 

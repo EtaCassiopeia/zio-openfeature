@@ -26,7 +26,7 @@ guards = [
     ("Create: the slot holds no other provider, unless a failed registry build left it",
      "    /\\ \\/ bound[d] \\in {None, p}\n"
      "       \\/ /\\ \\E j \\in Instances : domainOf[j] = d /\\ phase[j] = \"evicted\"\n"
-     "          /\\ \\A j \\in Instances \\ {i} : domainOf[j] = d => phase[j] = \"evicted\"\n"
+     "          /\\ \\A j \\in Instances \\ {i} : domainOf[j] = d => phase[j] \\in {\"evicted\", \"gone\"}\n"
      "          /\\ bound[d] \\notin userOwned\n", "", "build-binds-over-a-user-provider"),
     ("BuildFail: the provider it replaced released first",
      "    /\\ ~\\E q \\in Providers : /\\ replaced[q] = builtOn[i]\n"
@@ -49,22 +49,33 @@ guards = [
     ("FailMark: once per provider",
      "    /\\ failedOn[i] # bound[domainOf[i]]\n    /\\ bound[domainOf[i]] \\in registered\n",
      "    /\\ bound[domainOf[i]] \\in registered\n", "failure-marked-twice"),
-    # Anchored on the owner's phase: RegistryClose has the same deciding and lock guards.
-    ("OwnerClose: no failure deciding",
-     '    /\\ phase[owner] = "open"\n    /\\ swapping = {}\n    /\\ deciding = {}\n',
-     '    /\\ phase[owner] = "open"\n    /\\ swapping = {}\n', "owner-closes-while-a-failure-decides"),
+    ("OwnerRetire: no sibling's failure deciding",
+     "    /\\ swapping \\subseteq {owner}\n    /\\ deciding \\subseteq {owner}\n",
+     "    /\\ swapping \\subseteq {owner}\n", "owner-closes-while-a-failure-decides"),
+    ("Create: refused while the owner tears the API down",
+     "    /\\ ~tearingDown\n    \\* A provider whose initialize()", "    \\* A provider whose initialize()",
+     "build-binds-while-the-owner-tears-the-api-down"),
+    ("Create: not a provider the SDK has still to shut down", "    /\\ p \\notin queued\n    /\\ lock' = None\n",
+     "    /\\ lock' = None\n", "build-binds-a-provider-the-sdk-has-still-to-shut-down"),
+    ("SwapStart: not to a provider the SDK has still to shut down",
+     "    /\\ p \\notin queued\n    /\\ bound[d] \\notin pending\n", "    /\\ bound[d] \\notin pending\n",
+     "swap-binds-a-provider-the-sdk-has-still-to-shut-down"),
+    ("StaleClose: an API is torn down once", '~Flag("retires") /\\ StaleClose(Step.instance)',
+     "StaleClose(Step.instance)", "stale-owner-close-retires-again", TRACE),
     ("FailDecide: the model's decision", "         /\\ Agrees(p, LibraryShuts(n, p), Step.shut)\n", "",
      "failure-defers-to-nobody", TRACE),
-    ("SwapFail: the model's decision", 'Lib("SwapFail", SwapDecided(Step.instance) /\\ SwapFail(Step.instance))',
-     'Lib("SwapFail", SwapFail(Step.instance))', "rollback-defers-to-a-failed-sibling-and-shuts-it-down", TRACE),
+    ("SwapFail: the model's decision", 'Lib("SwapFail", SwapDecided(Step.instance) /\\ SwapFail(Step.instance, Flag("defer")))',
+     'Lib("SwapFail", SwapFail(Step.instance, Flag("defer")))', "rollback-defers-to-a-failed-sibling-and-shuts-it-down", TRACE),
     ("FailMark: once per registration, one that has ended too",
      "         /\\ failedOn[n] # bound[domainOf[n]]\n         /\\ absorbed'", "         /\\ absorbed'",
      "second-deadline-on-one-registration", TRACE),
     ("SwapTimeout: the run's orphan record", "Lib(\"SwapTimeout\", OrphanDecided(Step.instance) /\\ ",
      "Lib(\"SwapTimeout\", ", "owner-timed-out-swap-records-no-orphan", TRACE),
     ("End: the shutdowns",
-     "           Step.shuts[q] < 0 \\/ (Step.shuts[q] <= total[q] /\\ total[q] <= Step.shuts[q] + Step.late[q])",
+     "           Step.shuts[q] < 0 \\/ (Step.shuts[q] <= total[q] /\\ total[q] + owed <= Step.shuts[q] + Step.late[q])",
      "           TRUE", "provider-shut-down-twice", TRACE),
+    ("End: a shutdown left to the SDK has landed", "total[q] + owed <=", "total[q] <=",
+     "replaced-provider-is-never-shut-down", TRACE),
 ]
 
 

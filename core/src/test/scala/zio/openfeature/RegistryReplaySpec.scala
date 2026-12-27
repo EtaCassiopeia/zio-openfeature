@@ -16,6 +16,7 @@ import zio.openfeature.internal.{
   FeatureFlagsFactories,
   LifecycleProbe,
   ManagedProvider,
+  OrphanedProviders,
   ProviderEvaluations
 }
 import zio.openfeature.testkit.ScriptedInitDeadline
@@ -35,10 +36,10 @@ import scala.util.chaining._
   *
   * Every environment step is a release the replay makes: a scripted provider's `initialize()` returns or throws when
   * the replay says, and a user binds a provider directly. Every split the model makes inside one code path is a hold at
-  * an existing probe point: `RegistryInsert` keeps the semaphore held as the model's `lock` does, and
-  * `FailedRegistration` separates a failure's mark from its decision. Shutdowns land on SDK threads, so a comparison is
-  * retried until it holds, and fails if it never does within [[WaitMillis]]. `formal/registry/replay-map.md` maps each
-  * action to the step that drives it.
+  * an existing probe point: `RegistryInsert` keeps the semaphore held as the model's `lock` does, `FailedRegistration`
+  * separates a failure's mark from its decision, and `ScopeClose` an owner's retirement of the other instances from its
+  * API shutdown. Shutdowns land on SDK threads, so a comparison is retried until it holds, and fails if it never does
+  * within [[WaitMillis]]. `formal/registry/replay-map.md` maps each action to the step that drives it.
   */
 object RegistryReplaySpec extends ZIOSpecDefault {
 
@@ -180,6 +181,8 @@ object RegistryReplaySpec extends ZIOSpecDefault {
     handle: Option[FeatureFlagsLive] = None,
     swap: Option[Running[Either[String, Unit]]] = None,
     hold: Option[Hold] = None,
+    // The owner's scope close, once started: held between its retirement of the others and its API shutdown.
+    closing: Option[Running[Unit]] = None,
     // The provider a build or swap of this instance bound, its initialize() count then, and how many calls the model
     // says that binding starts: checked when the outcome is taken.
     started: Option[(Scripted, Int, Int)] = None
@@ -389,6 +392,18 @@ object RegistryReplaySpec extends ZIOSpecDefault {
         ZIO.unless(drained)(ZIO.fail(s"$what: the SDK's executor did not drain (pending=$pending, held=$held)")).unit
       }
 
+  // Once a sibling's swap has moved off a provider this slot shared, the code refuses a rollback to it for
+  // SdkShutDownWait, since the SDK may still be deciding to shut it down. The model has no such window: the SDK's
+  // decision is part of the step that settles the sibling's call. So the rollback is let go once the window has passed. A wait
+  // that runs out does not fail the step: the comparison after it judges the rollback.
+  private def pastUndecided(p: Scripted): UIO[Unit] =
+    ZIO
+      .attemptBlocking(
+        within(!ManagedProvider.existing(p).exists(_.sdkShutDownUndecided(OrphanedProviders.SdkShutDownWait)))
+      )
+      .orDie
+      .unit
+
   private def joined[A](what: String, run: Running[A]): IO[String, A] =
     bounded(what)(run.fiber.join)
 
@@ -521,14 +536,17 @@ object RegistryReplaySpec extends ZIOSpecDefault {
           } yield put(i, _.copy(scope = Some(scope), build = Some(f), started = begun))
 
       // The build's binding is refused under the API's lock, before anything is bound: getClient fails with
-      // ShutdownQueued, and Evict, held next, finds the build failed.
+      // ShutdownQueued, and Evict, held next, finds the build failed. One of a provider whose own initialize() still
+      // runs, over a provider the build would replace, is refused for that call first (StillInitializing).
       case "CreateRefused" =>
-        val i = act.str("i"); val p = provider(act.str("p")); val in = inst(i); val inits = p.inits.get()
+        val i       = act.str("i"); val p = provider(act.str("p")); val in = inst(i); val inits = p.inits.get()
+        val running = strs(prev.field("pending")).contains(p.name) || strs(prev.field("inFlight")).contains(p.name)
         for {
           _ <- ZIO.succeed(in.hold.foreach(_.go()))
           r <- joined(s"CreateRefused($i)", in.build.getOrElse(sys.error(s"CreateRefused($i): no build")))
           _ <- r match {
-            case Left(e) if e.contains("ShutdownQueued") => ZIO.unit
+            case Left(e) if e.contains("ShutdownQueued")               => ZIO.unit
+            case Left(e) if running && e.contains("StillInitializing") => ZIO.unit
             case other => ZIO.fail(s"CreateRefused($i) with ${p.name}: not refused as queued, but $other")
           }
           _ <- check(p.inits.get() == inits, s"CreateRefused($i) starting no initialize() of ${p.name}")
@@ -729,6 +747,11 @@ object RegistryReplaySpec extends ZIOSpecDefault {
               "(the code skips the rollback; outside the model)"
           )
         ) *>
+          // Only for a provider another swap moved off, and that no slot holds: the code refuses no other rollback.
+          ZIO.when(
+            strs(prev.field("swappedOff")).contains(old.name) &&
+              !prev.fun("bound").values.exists(prev.asStr(_) == old.name)
+          )(pastUndecided(old)) *>
           ZIO.succeed(inst(i).hold.foreach(_.go())) *>
           drive(s"SwapFail($i)", inst(i).swap.get, old).flatMap {
             case Left(_)  => drainSdk(env, s"SwapFail($i)").as(put(i, _.copy(swap = None, hold = None)))
@@ -762,10 +785,24 @@ object RegistryReplaySpec extends ZIOSpecDefault {
           in.scope.fold(in.handle.fold(ZIO.unit)(_.shutdown))(_.close(Exit.unit))
         ).as(insts)
 
+      // The owner's scope close, held at the point it reaches once the other instances are retired and before it shuts
+      // the API down; OwnerClose, held next, lets it go on.
+      case "OwnerRetire" =>
+        val o = prev.str("owner"); val in = inst(o)
+        for {
+          _ <- drainSdk(env, "OwnerRetire")
+          hold = arm(env, in.probe)(_ == LifecycleProbe.Point.ScopeClose)
+          f <- track(env)(in.scope.fold(ZIO.unit)(_.close(Exit.unit)))
+          _ <- check(hold.reached.getCount == 0, s"OwnerRetire($o) reaching ScopeClose")
+        } yield put(o, _.copy(hold = Some(hold), closing = Some(f)))
+
       case "OwnerClose" =>
-        val o = prev.str("owner")
-        drainSdk(env, "OwnerClose") *>
-          bounded("OwnerClose")(inst(o).scope.fold(ZIO.unit)(_.close(Exit.unit))).as(insts)
+        val o = prev.str("owner"); val in = inst(o)
+        for {
+          closing <- ZIO.fromOption(in.closing).orElseFail(s"OwnerClose($o): no OwnerRetire before it")
+          _       <- ZIO.succeed(in.hold.foreach(_.go()))
+          _       <- joined("OwnerClose", closing)
+        } yield put(o, _.copy(hold = None, closing = None))
 
       case "RegistryClose" =>
         drainSdk(env, "RegistryClose") *>

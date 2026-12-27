@@ -25,14 +25,13 @@ final private[openfeature] class HookPipeline(
     initialHints: HookHints = HookHints.empty
   ): IO[EvaluationError, FlagResolution[A]] =
     for {
-      apiHooks     <- state.zioApiHooksRef.get
-      currentHooks <- state.hooksRef.get
-      pName        <- ZIO.succeed(providerNameRef.get().render)
+      tiers <- state.hookTiers.get
+      pName <- ZIO.succeed(providerNameRef.get().render)
       flagType = FlagValueType.fromFlagType[A]
       // Order per spec §4.4.1: API -> Client -> Invocation. Provider hooks run inside the Java SDK call.
       // Pre-filtering by flag type (spec 4.4.2.1) lets evaluations with no applicable hooks skip the
       // pipeline entirely; the composed hook's own per-stage filter then has nothing left to drop.
-      allHooks   = (apiHooks ++ currentHooks ++ extraHooks).filter(_.supportedFlagTypes.contains(flagType))
+      allHooks   = (tiers.api ++ tiers.client ++ extraHooks).filter(_.supportedFlagTypes.contains(flagType))
       metadata   = ProviderMetadata(pName)
       clientMeta = ClientMetadata(domain, version)
       hookCtx    = HookContext(

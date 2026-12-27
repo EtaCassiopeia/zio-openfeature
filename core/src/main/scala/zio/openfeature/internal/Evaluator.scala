@@ -63,15 +63,14 @@ final private[openfeature] class Evaluator(
   // Both evaluation and `track` route through here, so the source applies to both.
   private[openfeature] def effectiveContext(invocation: EvaluationContext): UIO[EvaluationContext] =
     for {
-      global      <- state.globalContextRef.get
-      clientCtx   <- state.clientContextRef.get
+      levels      <- state.contextLevels.get
       ambient     <- contextSource.current
       fiberLocal  <- state.fiberContextRef.get
       transaction <- state.transactionRef.get
       txContext = transaction.map(_.context).getOrElse(EvaluationContext.empty)
-    } yield global
+    } yield levels.global
       .merge(txContext)
-      .merge(clientCtx)
+      .merge(levels.client)
       .merge(ambient)
       .merge(fiberLocal)
       .merge(invocation)
@@ -255,39 +254,27 @@ final private[openfeature] class Evaluator(
             // leak, it is not an exact quota.
             if (abandoned >= maxAbandonedCalls) rejectAbandoned(abandoned)
             else {
-              // One state per call. Inside the finalizer-guarded region, the forked fiber's first step moves
-              // NotStarted -> Running before it calls the provider; an abandoning caller that finds the call NotStarted moves it to Skipped, so the provider is
-              // never called and nothing is counted. A fiber interrupted before its first instruction never runs that
-              // step nor registers its finalizer, which is why only a call already Running may be counted. From
-              // Running, exactly one of the finalizer (-> Done) and the abandoning side (-> Abandoned, counted) wins,
-              // and the finalizer decrements only after losing to Abandoned: one increment, one decrement, no drift.
-              val call    = new java.util.concurrent.atomic.AtomicInteger(FeatureFlagsLive.CallNotStarted)
-              val abandon = ZIO.succeed {
-                if (call.compareAndSet(FeatureFlagsLive.CallRunning, FeatureFlagsLive.CallAbandoned))
-                  abandonedCalls.incrementAndGet(): Unit
-                else call.compareAndSet(FeatureFlagsLive.CallNotStarted, FeatureFlagsLive.CallSkipped): Unit
-              }.unit
+              // Inside the finalizer-guarded region, the forked fiber's first step starts the call before it calls the
+              // provider. A caller that gives up first makes it skip: the provider is never called and nothing is
+              // counted. A fiber interrupted before its first instruction runs neither that step nor its finalizer,
+              // which is why only a started call may be counted.
+              val call    = new TimedCall(abandonedCalls)
+              val abandon = ZIO.succeed(call.abandon())
               Timeouts
                 .failAfter(
                   ZIO
                     .suspendSucceed(
                       probe.at(Point.CallStarting) *> ZIO.suspendSucceed(
-                        // Running means the provider is called: an interruption (the timeout's, or the caller's)
-                        // arriving after the move cannot skip the call, which the blocking call itself would not notice
-                        // anyway.
-                        if (call.compareAndSet(FeatureFlagsLive.CallNotStarted, FeatureFlagsLive.CallRunning))
-                          (probe.at(Point.CallForked) *> effect).uninterruptible
+                        // An interruption can still land between the start and the uninterruptible region, and then the
+                        // provider is not called; the finalizer runs either way, so the count stays right. Inside the
+                        // region it cannot skip the call, which the blocking call itself would not notice anyway.
+                        if (call.start()) (probe.at(Point.CallForked) *> effect).uninterruptible
                         else ZIO.interrupt
                       )
                     )
                     // Before `.disconnect`, so the finalizer runs on the disconnected fiber when the provider finally
                     // returns, however long after the caller moved on.
-                    .ensuring(ZIO.succeed {
-                      if (
-                        !call.compareAndSet(FeatureFlagsLive.CallRunning, FeatureFlagsLive.CallDone) &&
-                        call.get() == FeatureFlagsLive.CallAbandoned
-                      ) abandonedCalls.decrementAndGet(): Unit
-                    })
+                    .ensuring(ZIO.succeed(call.end()))
                     .disconnect,
                   d,
                   new java.util.concurrent.TimeoutException(s"Evaluation of '$key' timed out after $d")

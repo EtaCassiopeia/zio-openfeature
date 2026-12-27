@@ -203,6 +203,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   initialized it again alongside the running `shutdown()`, and reported `Ready` on a provider that call then closed.
   The rollback now waits up to three seconds for the call, as swaps and builds do, and if it still runs leaves the
   failed provider installed with status `Error` until a later `setProvider` succeeds.
+- **An evaluation that overlaps a change of both hook levels no longer runs a combination that was never registered**
+  (#1160). The ZIO API and client hooks were read one after the other, so a change of the API level and then of the
+  client level could give the old API hooks with the new client hooks: a hook registered throughout was skipped, or a
+  moved one ran twice. Both levels are now read together, once per evaluation (`docs/hooks.md`).
+- **An evaluation or a `track` call that overlaps a change of both context levels no longer merges a global and a client
+  context that were never set together** (#1161). The two were read one after the other, so `setGlobalContext` followed
+  by `setClientContext` could give the old global context with the new client context. Both are now read together
+  (`docs/context.md`).
 - **Vendored upstream's new `@spec-4.3.10` gherkin scenario** into both conformance runners, ahead of the spec tag that
   will carry it: context a `before` hook returns is visible to the `after`, `error` and `finally` hooks. The library
   already did this; the runners gain the scenario's two steps (#1056).
@@ -221,6 +229,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   down, a `setProvider` with it that landed in the last step of that settle was refused with "cannot be installed
   again until ... finishes initializing", though nothing was left to wait for. The settle now drops its record before
   it stops being waitable (#1057).
+- **A provider call that starts while its caller is being interrupted is counted against `maxAbandonedCalls`.** The
+  caller gave up in two steps, and a call that started between them ran uncounted, so one more hung call than the cap
+  allows could run. The caller now gives up in one step (#1165).
 - **A failed swap no longer leaves its provider running when a sibling's failed build on it was garbage-collected
   first.** When a swap and another client's build shared one `initialize()` that threw, the build left the shutdown to
   the swap, and the swap decided by the instances it could still see. Once the build's instance had been collected, the

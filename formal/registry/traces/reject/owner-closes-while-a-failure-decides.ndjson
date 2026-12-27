@@ -25,7 +25,6 @@
 {"seq":24,"point":"ApplySignal","arg":"ShutdownCompleted","instance":"b1"}
 {"seq":25,"point":"StatusWritten","arg":"NotReady","instance":"b1"}
 {"seq":26,"point":"ScopeClose","arg":"","instance":"b2"}
-{"seq":27,"point":"RetireSiblings","arg":"","instance":"b1"}
 {"seq":28,"point":"ShutdownStart","arg":"","instance":"b2"}
 {"seq":29,"point":"ApplySignal","arg":"ShutdownStarted","instance":"b2"}
 {"seq":30,"point":"StatusWritten","arg":"ShuttingDown","instance":"b2"}

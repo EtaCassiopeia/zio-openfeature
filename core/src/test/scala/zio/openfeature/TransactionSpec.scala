@@ -285,6 +285,31 @@ object TransactionSpec extends ZIOSpecDefault {
           held   <- state.record(second)
           evals  <- state.getEvaluations
         } yield assertTrue(held.isEmpty, evals.get("flag").map(e => e.value: Any) == Some("two"))
+      },
+      test("a closed state records and serves nothing, and keeps what it had") {
+        for {
+          state    <- TransactionState.make(Map("forced" -> "two"), EvaluationContext.empty)
+          first    <- FlagEvaluation.evaluated("flag", FlagResolution.default("flag", "one"))
+          second   <- FlagEvaluation.evaluated("flag", FlagResolution.default("flag", "two"))
+          other    <- FlagEvaluation.evaluated("other", FlagResolution.default("other", "three"))
+          forced   <- FlagEvaluation.overridden("forced", "two")
+          _        <- state.record(first)
+          _        <- state.close
+          held     <- state.record(second)
+          _        <- state.record(other)
+          _        <- state.record(forced)
+          cached   <- state.getCachedEvaluation("flag")
+          open     <- state.isOpen
+          answered <- state.openEvaluations
+          evals    <- state.getEvaluations
+        } yield assertTrue(
+          held.isEmpty,
+          cached.isEmpty,
+          !open,
+          answered.isEmpty,
+          evals.keySet == Set("flag"),
+          evals.get("flag").map(e => e.value: Any) == Some("one")
+        )
       }
     )
   )

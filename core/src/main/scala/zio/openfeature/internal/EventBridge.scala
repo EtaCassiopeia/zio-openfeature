@@ -367,9 +367,8 @@ final private[openfeature] class EventBridge(
   // Event Handlers - return cancellation effects per OpenFeature spec 5.2.7
 
   /** Runs `zio` with this library's FiberRefs reset. A handler outlives the call that registered it, so it must not
-    * carry that call's transaction (whose overrides it would keep applying, and whose finished state it would keep
-    * recording into) or its fiber-local context. Other FiberRefs — log annotations, ones a ContextSource reads — are
-    * still inherited.
+    * carry that call's transaction (whose overrides it would apply while the block is still open) or its fiber-local
+    * context. Other FiberRefs — log annotations, ones a ContextSource reads — are still inherited.
     */
   private def detached[R, E, A](zio: ZIO[R, E, A]): ZIO[R, E, A] =
     state.transactionRef.locally(None)(state.fiberContextRef.locally(EvaluationContext.empty)(zio))

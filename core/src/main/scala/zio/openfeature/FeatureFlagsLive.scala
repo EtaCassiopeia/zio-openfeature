@@ -5,12 +5,14 @@ import zio.stream._
 import zio.openfeature.FeatureFlagError.{EvaluationError, LifecycleError, TransactionError}
 import zio.openfeature.internal.{
   ApiInstances,
+  ContextLevels,
   EventBridge,
   Evaluator,
   EvaluationProbe,
   FallbackLogLimiter,
   FeatureFlagsState,
   HookPipeline,
+  HookTiers,
   InitDeadline,
   LifecycleEffect,
   LifecycleInput,
@@ -241,16 +243,16 @@ final private[openfeature] class FeatureFlagsLive(
     evaluator.evaluateResolution(key, default, ctx, options)
 
   override def setGlobalContext(ctx: EvaluationContext): UIO[Unit] =
-    state.globalContextRef.set(ctx)
+    state.contextLevels.update(_.copy(global = ctx))
 
   override def globalContext: UIO[EvaluationContext] =
-    state.globalContextRef.get
+    state.contextLevels.get.map(_.global)
 
   override def setClientContext(ctx: EvaluationContext): UIO[Unit] =
-    state.clientContextRef.set(ctx)
+    state.contextLevels.update(_.copy(client = ctx))
 
   override def clientContext: UIO[EvaluationContext] =
-    state.clientContextRef.get
+    state.contextLevels.get.map(_.client)
 
   override def withContext[R, E, A](ctx: EvaluationContext)(zio: ZIO[R, E, A]): ZIO[R, E, A] =
     state.fiberContextRef.get.flatMap { current =>
@@ -759,28 +761,28 @@ final private[openfeature] class FeatureFlagsLive(
     eventBridge.on(eventType, handler)
 
   override def addHook(hook: FeatureHook): UIO[Unit] =
-    state.hooksRef.update(_ :+ hook)
+    state.hookTiers.update(t => t.copy(client = t.client :+ hook))
 
   override def addHooks(hooks: List[FeatureHook]): UIO[Unit] =
-    state.hooksRef.update(_ ++ hooks)
+    state.hookTiers.update(t => t.copy(client = t.client ++ hooks))
 
   override def clearHooks: UIO[Unit] =
-    state.hooksRef.set(List.empty)
+    state.hookTiers.update(_.copy(client = Nil))
 
   override def hooks: UIO[List[FeatureHook]] =
-    state.hooksRef.get
+    state.hookTiers.get.map(_.client)
 
   override def addZioApiHook(hook: FeatureHook): UIO[Unit] =
-    state.zioApiHooksRef.update(_ :+ hook)
+    state.hookTiers.update(t => t.copy(api = t.api :+ hook))
 
   override def addZioApiHooks(hooks: List[FeatureHook]): UIO[Unit] =
-    state.zioApiHooksRef.update(_ ++ hooks)
+    state.hookTiers.update(t => t.copy(api = t.api ++ hooks))
 
   override def clearZioApiHooks: UIO[Unit] =
-    state.zioApiHooksRef.set(List.empty)
+    state.hookTiers.update(_.copy(api = Nil))
 
   override def zioApiHooks: UIO[List[FeatureHook]] =
-    state.zioApiHooksRef.get
+    state.hookTiers.get.map(_.api)
 
   override def addApiHook(hook: dev.openfeature.sdk.Hook[_]): UIO[Unit] =
     ZIO.succeed(api.addHooks(hook))
@@ -1271,10 +1273,8 @@ final private[openfeature] class FeatureFlagsLive(
         // Deregister the bridge handlers BEFORE tearing down the API so no emitter thread races the teardown (the scope
         // finalizer also calls this — the SDK's removeHandler is idempotent). It takes the SDK's lock, so off the core pool.
         ZIO.attemptBlocking(bridgeDeregister.get()()).ignore *>
-        state.hooksRef.set(List.empty) *>
-        state.zioApiHooksRef.set(List.empty) *>
-        state.globalContextRef.set(EvaluationContext.empty) *>
-        state.clientContextRef.set(EvaluationContext.empty) *>
+        state.hookTiers.set(HookTiers.empty) *>
+        state.contextLevels.set(ContextLevels.empty) *>
         state.eventHub.shutdown *>
         // Only tear down the provider/API when this instance solely owns the API (the sole-owner factories). A
         // non-owning instance — a registry/domain client that shares its API, and possibly its provider, with sibling
@@ -1338,13 +1338,6 @@ final private[openfeature] class FeatureFlagsLive(
 }
 
 private[openfeature] object FeatureFlagsLive {
-
-  // Per-call states for the abandoned-call cap, see `withTimeout`.
-  private[openfeature] val CallRunning    = 0
-  private[openfeature] val CallDone       = 1
-  private[openfeature] val CallAbandoned  = 2
-  private[openfeature] val CallNotStarted = 3
-  private[openfeature] val CallSkipped    = 4
 
   /** What the end-state check reads of a wrapper the instance registered. */
   /** What the end-state check reads of a wrapper. The name is the provider's own metadata, read only for a wrapper the

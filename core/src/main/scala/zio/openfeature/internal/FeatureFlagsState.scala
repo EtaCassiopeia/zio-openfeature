@@ -5,18 +5,30 @@ import zio.stream.SubscriptionRef
 import zio.openfeature._
 
 final case class FeatureFlagsState(
-  globalContextRef: Ref[EvaluationContext],
-  clientContextRef: Ref[EvaluationContext],
+  contextLevels: Ref[ContextLevels],
   fiberContextRef: FiberRef[EvaluationContext],
   transactionRef: FiberRef[Option[TransactionState]],
-  zioApiHooksRef: Ref[List[FeatureHook]],
-  hooksRef: Ref[List[FeatureHook]],
+  hookTiers: Ref[HookTiers],
   eventHub: Hub[ProviderEvent],
   // SubscriptionRef (not plain Ref) so status transitions are observable as a stream: every writer (event bridge,
   // setProvider, watchdog, shutdown) already goes through this ref, so `.changes` sees all of them with no extra
   // wiring. `awaitReady` consumes `.changes`; the ref still behaves as a Ref for all existing set/get/modify callers.
   statusRef: SubscriptionRef[ProviderStatus]
 )
+
+/** The global and the client context, as of one moment. */
+final private[openfeature] case class ContextLevels(global: EvaluationContext, client: EvaluationContext)
+
+private[openfeature] object ContextLevels {
+  val empty: ContextLevels = ContextLevels(EvaluationContext.empty, EvaluationContext.empty)
+}
+
+/** The ZIO hooks registered at the API and at the client level, as of one moment. */
+final private[openfeature] case class HookTiers(api: List[FeatureHook], client: List[FeatureHook])
+
+private[openfeature] object HookTiers {
+  val empty: HookTiers = HookTiers(Nil, Nil)
+}
 
 object FeatureFlagsState {
 
@@ -27,12 +39,10 @@ object FeatureFlagsState {
 
   def make: URIO[Scope, FeatureFlagsState] =
     for {
-      globalCtxRef   <- Ref.make(EvaluationContext.empty)
-      clientCtxRef   <- Ref.make(EvaluationContext.empty)
+      contextLevels  <- Ref.make(ContextLevels.empty)
       fiberCtxRef    <- FiberRef.make(EvaluationContext.empty)
       transactionRef <- FiberRef.make[Option[TransactionState]](None)
-      zioApiHooksRef <- Ref.make(List.empty[FeatureHook])
-      hooksRef       <- Ref.make(List.empty[FeatureHook])
+      hookTiers      <- Ref.make(HookTiers.empty)
       // Sliding (not dropping): on overflow the OLDEST event is discarded, so the newest is always delivered.
       // `ConfigurationChanged.changedFlags` isn't reconstructible from status, and a re-reading consumer only needs
       // the latest change; dropping the *newest* on a burst (as `Hub.dropping` does) could hide the final change.
@@ -41,12 +51,10 @@ object FeatureFlagsState {
       ) // ends `events` consumers on scope close
       statusRef <- SubscriptionRef.make[ProviderStatus](ProviderStatus.NotReady)
     } yield FeatureFlagsState(
-      globalCtxRef,
-      clientCtxRef,
+      contextLevels,
       fiberCtxRef,
       transactionRef,
-      zioApiHooksRef,
-      hooksRef,
+      hookTiers,
       eventHub,
       statusRef
     )

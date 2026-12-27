@@ -37,11 +37,16 @@ object FeatureFlagsState {
     */
   private[openfeature] val EventHubCapacity: Int = 256
 
+  /** A `FiberRef` join that keeps the joining fiber's value. ZIO's default takes the joined fiber's, which would put
+    * the joiner in that fiber's transaction or scoped context.
+    */
+  private def keepOwn[A]: (A, A) => A = (own, _) => own
+
   def make: URIO[Scope, FeatureFlagsState] =
     for {
       contextLevels  <- Ref.make(ContextLevels.empty)
-      fiberCtxRef    <- FiberRef.make(EvaluationContext.empty)
-      transactionRef <- FiberRef.make[Option[TransactionState]](None)
+      fiberCtxRef    <- FiberRef.make(EvaluationContext.empty, join = keepOwn[EvaluationContext])
+      transactionRef <- FiberRef.make(Option.empty[TransactionState], join = keepOwn[Option[TransactionState]])
       hookTiers      <- Ref.make(HookTiers.empty)
       // Sliding (not dropping): on overflow the OLDEST event is discarded, so the newest is always delivered.
       // `ConfigurationChanged.changedFlags` isn't reconstructible from status, and a re-reading consumer only needs

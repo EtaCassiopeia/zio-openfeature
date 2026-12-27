@@ -11,6 +11,10 @@ on:
 # 2026-06-02 and Node 20 is removed entirely on 2026-09-16 — see #164.
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+  # Since sbt 1.13.2, and in the launcher that setup-sbt installs, coursier waits out an HTTP 429 without logging it, for
+  # up to 5 minutes per file on CI. Give up sooner, so that a rate-limited job fails with an error that names the 429
+  # instead of running into its timeout.
+  COURSIER_MAX_THROTTLE_WAIT: 60s
 
 jobs:
   # Format check runs once; format errors are platform-independent so there's no value in re-running per matrix cell.
@@ -58,7 +62,10 @@ jobs:
         with:
           java-version: '21'
           distribution: 'temurin'
-          cache: sbt
+      - name: Restore the sbt dependency cache
+        uses: ./.github/actions/sbt-cache
+        with:
+          scope: format
       - name: Setup sbt
         uses: sbt/setup-sbt@v1
       # `scalafmtCheckAll` covers `src/**` only, so nothing here used to exercise how the formatter
@@ -95,7 +102,10 @@ jobs:
         with:
           java-version: ${{ matrix.java-version }}
           distribution: 'temurin'
-          cache: sbt
+      - name: Restore the sbt dependency cache
+        uses: ./.github/actions/sbt-cache
+        with:
+          scope: test-${{ matrix.scala-version }}
       - name: Setup sbt
         uses: sbt/setup-sbt@v1
       - name: Compile
@@ -114,6 +124,8 @@ jobs:
   mima:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      COURSIER_HTTP_DEBUG: "true"
     steps:
       - uses: actions/checkout@v7
       - name: Set up JDK 21
@@ -121,7 +133,10 @@ jobs:
         with:
           java-version: '21'
           distribution: 'temurin'
-          cache: sbt
+      - name: Restore the sbt dependency cache
+        uses: ./.github/actions/sbt-cache
+        with:
+          scope: mima
       - name: Setup sbt
         uses: sbt/setup-sbt@v1
       - name: Check binary compatibility
@@ -155,7 +170,10 @@ jobs:
         with:
           java-version: '21'
           distribution: 'temurin'
-          cache: sbt
+      - name: Restore the sbt dependency cache
+        uses: ./.github/actions/sbt-cache
+        with:
+          scope: published-pom
       - name: Setup sbt
         uses: sbt/setup-sbt@v1
       - name: Every override reaches the published POM
@@ -223,7 +241,10 @@ jobs:
         with:
           java-version: '21'
           distribution: 'temurin'
-          cache: sbt
+      - name: Restore the sbt dependency cache
+        uses: ./.github/actions/sbt-cache
+        with:
+          scope: examples
       - name: Setup sbt
         uses: sbt/setup-sbt@v1
       - name: Compile and test examples
@@ -260,7 +281,10 @@ jobs:
         with:
           java-version: '21'
           distribution: 'temurin'
-          cache: sbt
+      - name: Restore the sbt dependency cache
+        uses: ./.github/actions/sbt-cache
+        with:
+          scope: conformance
       - name: Setup sbt
         uses: sbt/setup-sbt@v1
       - name: Run conformance suite
@@ -279,7 +303,10 @@ jobs:
         with:
           java-version: '25'
           distribution: 'temurin'
-          cache: sbt
+      - name: Restore the sbt dependency cache
+        uses: ./.github/actions/sbt-cache
+        with:
+          scope: conformance-zio-bdd
       - name: Setup sbt
         uses: sbt/setup-sbt@v1
       - name: Run zio-bdd conformance suite

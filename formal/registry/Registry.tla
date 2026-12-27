@@ -24,6 +24,9 @@ CONSTANTS
     Default,     \* the default slot: the registry's defaultClient, and the fallback provider's slot
     Providers,   \* the providers an instance may be built with or swapped to
     MaxSwaps,    \* how many swaps may start in one behaviour
+    Branches,    \* which optional branches are on: "deferred" (the SDK runs a shutdown it decided later than the outcome
+                 \* that decided it), "reuse" (an API an owner tore down is built on again) and "retryTimeout" (a
+                 \* registry retry with another provider may time out)
     None
 
 ASSUME ConstantsOK ==
@@ -31,8 +34,10 @@ ASSUME ConstantsOK ==
     /\ None \notin Instances /\ None \notin Domains /\ None \notin Providers
     /\ IsFiniteSet(Instances) /\ IsFiniteSet(Domains) /\ IsFiniteSet(Providers)
     /\ MaxSwaps \in Nat
+    /\ Branches \subseteq {"deferred", "reuse", "retryTimeout"}
 
-Phases == {"absent", "checking", "building", "open", "closed", "failed", "evicted"}
+\* "gone": an instance of an API an owner tore down, once that API is built on again (ApiReuse).
+Phases == {"absent", "checking", "building", "open", "closed", "failed", "evicted", "gone"}
 
 VARIABLES
     \* The library
@@ -70,13 +75,21 @@ VARIABLES
     leftBehind,  \* the library's wrappers a timed-out swap of an instance not owning the API, or a registry retry
                  \* with another provider, replaced: the API's owner, an instance or the registry, releases each one
                  \* still running at its close, after the API's shutdown (ApiInstances.releaseLeftBehind)
-    abandoned    \* ghost: providers the user registered that the SDK let go when the provider replacing them failed to
+    abandoned,   \* ghost: providers the user registered that the SDK let go when the provider replacing them failed to
                  \* initialize, with no slot holding them: theirs to shut down, as for any provider the SDK replaces
+    queued,      \* providers whose shutdown the SDK decided when the provider replacing them initialized, and whose task
+                 \* (shutDownOld) has not yet run on its executor: it shuts the provider down whatever holds it by then
+    tearingDown, \* the owner has retired the other instances and has not yet shut the API down
+                 \* (ApiInstances.whileTearingDown)
+    stale        \* instances of an API that was torn down whose own shutdown or scope close may still come: its owner,
+                 \* and those the owner retired, which may own the API as well
 
 vars == << phase, domainOf, owner, apiOpen, lock, swapping, swaps, bound, registered, userOwned, shuts, by, everBound,
-           failedOn, deciding, prior, swappedOff, builtOn, replaced, pending, orphans, leftBehind, abandoned >>
+           failedOn, deciding, prior, swappedOff, builtOn, replaced, pending, orphans, leftBehind, abandoned,
+           queued, tearingDown, stale >>
 libVars == << phase, domainOf, owner, apiOpen, lock, swapping, swaps >>
 timeoutVars == << pending, orphans, leftBehind, abandoned >>
+branchVars == << queued, tearingDown, stale >>
 
 TypeInv ==
     /\ phase \in [Instances -> Phases]
@@ -102,6 +115,9 @@ TypeInv ==
     /\ orphans \subseteq Providers
     /\ leftBehind \subseteq Providers
     /\ abandoned \subseteq Providers
+    /\ queued \subseteq Providers
+    /\ tearingDown \in BOOLEAN
+    /\ stale \subseteq Instances
 
 Init ==
     /\ phase = [i \in Instances |-> "absent"]
@@ -127,6 +143,9 @@ Init ==
     /\ orphans = {}
     /\ leftBehind = {}
     /\ abandoned = {}
+    /\ queued = {}
+    /\ tearingDown = FALSE
+    /\ stale = {}
 
 \* The slots that hold p.
 SlotsOf(p) == {d \in Domains : bound[d] = p}
@@ -169,6 +188,14 @@ ReplacedUnheld(p) == replaced[p] # None /\ SlotsOf(p) = {}
 \* still initializing.  A swap, or a retry with another provider, off q is refused (runSwap, claimReplaced).
 MovingOff(q) == q \in Providers /\ ((\E j \in swapping : prior[j] = q) \/ replaced[q] # None)
 
+\* The SDK will shut p down, by a shutdown it queued behind the provider that replaced p or one it has decided and not
+\* yet run, and no slot holds p: a binding of p now would give it a new state manager, which that shutdown would then
+\* close while it serves.
+QueuedUnheld(p) == (replaced[p] # None \/ p \in queued) /\ SlotsOf(p) = {}
+
+\* Instance j is d's: it has a promise for d in the registry's map, or is a layer built on d of the API now in use.
+Holds(j, d) == phase[j] \notin {"absent", "evicted", "gone"} /\ domainOf[j] = d
+
 ---------------------------------------------------------------------------
 \* The registry: getClient(d) / defaultClient.  The semaphore guards the map of promises, never a build: the first
 \* caller finds no promise for the domain and inserts one under the semaphore, then builds outside it, and completes
@@ -180,7 +207,7 @@ MovingOff(q) == q \in Providers /\ ((\E j \in swapping : prior[j] = q) \/ replac
 Lookup(i, d) ==
     /\ apiOpen
     /\ phase[i] = "absent"
-    /\ \E j \in Instances : j # i /\ phase[j] \notin {"absent", "evicted"} /\ domainOf[j] = d
+    /\ \E j \in Instances : j # i /\ Holds(j, d)
     /\ UNCHANGED vars
 
 \* No promise for d (none yet, or a failed build's evicted: a retry): the caller takes the semaphore to look the domain
@@ -189,13 +216,14 @@ Check(i, d) ==
     /\ apiOpen
     /\ phase[i] = "absent"
     /\ lock = None
-    /\ ~\E j \in Instances : phase[j] \notin {"absent", "evicted"} /\ domainOf[j] = d
+    /\ ~\E j \in Instances : Holds(j, d)
     /\ lock' = i
     /\ phase' = [phase EXCEPT ![i] = "checking"]
     /\ domainOf' = [domainOf EXCEPT ![i] = d]
     /\ UNCHANGED << owner, apiOpen, swapping, swaps, bound, registered, userOwned, shuts, by, everBound, failedOn, deciding, prior,
                     swappedOff, builtOn, replaced >>
     /\ UNCHANGED timeoutVars
+    /\ UNCHANGED branchVars
 
 \* ... inserts its promise, releases the semaphore and runs the build.  The build registers the domain's provider in
 \* the slot: the SDK reuses the state manager of a provider that is registered already (the instance holds the same
@@ -212,14 +240,18 @@ Create(i, p, own) ==
     /\ phase[i] = "checking"
     /\ lock = i
     /\ own => owner = None
+    \* An owner tearing the API down refuses the build (CreateRefused).
+    /\ ~tearingDown
     \* A provider whose initialize() a timed-out swap or build left running: refused when no slot holds it
     \* (CreateRefused), and a binding that shares that call is outside the model (README), as is one waiting on it.
     /\ p \notin pending /\ ~Waiting(p)
     /\ ~SwappedOffUnheld(p) /\ ~ReplacedUnheld(p)
+    \* One whose shutdown the SDK has decided and not yet run is refused too (ManagedProvider.oweSdkShutDown).
+    /\ p \notin queued
     /\ lock' = None
     /\ \/ bound[d] \in {None, p}
        \/ /\ \E j \in Instances : domainOf[j] = d /\ phase[j] = "evicted"
-          /\ \A j \in Instances \ {i} : domainOf[j] = d => phase[j] = "evicted"
+          /\ \A j \in Instances \ {i} : domainOf[j] = d => phase[j] \in {"evicted", "gone"}
           /\ bound[d] \notin userOwned
           /\ ~MovingOff(bound[d])
     \* A provider the user bound under a domain no instance is on is wrapped and initialized again: outside the model
@@ -239,23 +271,26 @@ Create(i, p, own) ==
     /\ leftBehind' = IF bound[d] \notin {None, p} THEN leftBehind \cup {bound[d]} ELSE leftBehind
     /\ UNCHANGED << domainOf, apiOpen, swapping, swaps, userOwned, failedOn, deciding, prior >>
     /\ UNCHANGED << pending, orphans, abandoned >>
+    /\ UNCHANGED branchVars
 
 \* A build on a provider whose initialize() a timed-out swap or build left running, held by no slot: the SDK would give
 \* it a new registration and call initialize() again alongside the running one, so the binding is refused, under the
 \* API's lock, before anything is bound (ProviderRegistration.refuseUnheld: StillInitializing).  The build fails with
 \* nothing bound; a registry evicts its promise (Evict), and the next getClient retries.  So is a build on a provider a
 \* swap in flight is moving off, or a retry still building replaced, held by no slot (SwappedOffUnheld, ReplacedUnheld:
-\* ShutdownQueued); and a retry with another provider off one a swap in flight, or another retry, is moving off
-\* (MovingOff: ShutdownQueued).
+\* ShutdownQueued), and one whose shutdown the SDK has decided and not yet run (`queued`: ShutdownQueued); and a retry
+\* with another provider off one a swap in flight, or another retry, is moving off (MovingOff: ShutdownQueued).  While
+\* an owner tears the API down, every build is refused (ApiInstances.refusedWhileTornDown).
 CreateRefused(i, p) ==
     LET d == domainOf[i] IN
     /\ phase[i] = "checking"
     /\ lock = i
-    /\ \/ /\ p \in pending \/ \E j \in swapping : prior[j] = p \/ replaced[p] # None
+    /\ \/ tearingDown
+       \/ /\ p \in pending \/ (\E j \in swapping : prior[j] = p) \/ replaced[p] # None \/ p \in queued
           /\ SlotsOf(p) = {}
        \/ /\ bound[d] \notin {None, p}
           /\ \E j \in Instances : domainOf[j] = d /\ phase[j] = "evicted"
-          /\ \A j \in Instances \ {i} : domainOf[j] = d => phase[j] = "evicted"
+          /\ \A j \in Instances \ {i} : domainOf[j] = d => phase[j] \in {"evicted", "gone"}
           /\ bound[d] \notin userOwned
           /\ MovingOff(bound[d])
     /\ lock' = None
@@ -263,14 +298,17 @@ CreateRefused(i, p) ==
     /\ UNCHANGED << domainOf, owner, apiOpen, swapping, swaps, bound, registered, userOwned, shuts, by, everBound, failedOn,
                     deciding, prior, swappedOff, builtOn, replaced >>
     /\ UNCHANGED timeoutVars
+    /\ UNCHANGED branchVars
 
 \* The build ends and the promise is completed under the semaphore (taken and released in this step); the instance is
 \* open.  Its provider initialized, so the SDK shuts down each provider it replaced in the slot that no slot holds any
-\* more (shutDownOld).
-Complete(i) ==
+\* more (shutDownOld).  With `defer` that task has not run yet when the build sees its provider ready: each such
+\* provider is `queued`, and SdkShutOld shuts it down.
+Complete(i, defer) ==
     LET p == bound[domainOf[i]]
         old == {q \in Providers : replaced[q] = p /\ p # None}
-        shut == {q \in old : SlotsOf(q) = {} /\ q \in registered}
+        ends == {q \in old : SlotsOf(q) = {} /\ q \in registered}
+        shut == IF defer THEN {} ELSE ends
     IN
     /\ phase[i] = "building"
     /\ lock = None
@@ -281,9 +319,11 @@ Complete(i) ==
     /\ shuts' = [q \in Providers |-> IF q \in shut THEN shuts[q] + 1 ELSE shuts[q]]
     /\ by' = [q \in Providers |-> IF q \in shut THEN "sdk" ELSE by[q]]
     /\ replaced' = [q \in Providers |-> IF q \in old THEN None ELSE replaced[q]]
+    /\ queued' = IF defer THEN queued \cup ends ELSE queued
     /\ UNCHANGED << domainOf, owner, apiOpen, lock, swapping, swaps, bound, everBound, failedOn, deciding, prior, swappedOff,
                     builtOn >>
     /\ UNCHANGED timeoutVars
+    /\ UNCHANGED << tearingDown, stale >>
 
 \* A registry build fails (its wait for readiness): the promise is settled with the error, and evicted in a step of
 \* its own (Evict), so callers retry.  Its provider is left running and in its slot, unmarked, for a retry to
@@ -304,6 +344,7 @@ BuildFail(i) ==
     /\ UNCHANGED << domainOf, owner, apiOpen, lock, swapping, swaps, bound, registered, userOwned, shuts, by, everBound,
                     failedOn, deciding, prior, swappedOff, builtOn >>
     /\ UNCHANGED timeoutVars
+    /\ UNCHANGED branchVars
 
 \* The failed build's promise is removed under the semaphore (runBuild's lock.withPermit(remove *> promise.fail)): the
 \* domain has no instance, and the next getClient builds another.
@@ -314,6 +355,7 @@ Evict(i) ==
     /\ UNCHANGED << domainOf, owner, apiOpen, lock, swapping, swaps, bound, registered, userOwned, shuts, by, everBound,
                     failedOn, deciding, prior, swappedOff, builtOn, replaced >>
     /\ UNCHANGED timeoutVars
+    /\ UNCHANGED branchVars
 
 ---------------------------------------------------------------------------
 \* What a failure under instance i does to its provider p (FeatureFlagsLive.shutDownFailedRegistration): the library
@@ -346,28 +388,35 @@ ReleaseFailed(i, p) ==
 \* bound, which the retry replaced (FeatureFlagRegistry.releaseReplacedFailure, the previous client's
 \* shutDownFailedBuild), deciding as a failed build does, and only once no slot holds q (ReleaseShuts).  Before the
 \* retry's BuildFail; or after a deadline or failure under the retry closed it (FailDecide), which its failed wait for
-\* readiness then follows.
+\* readiness then follows; or after the retry timed out (BuildTimeout), whose call still runs, so the SDK's shutdown of q
+\* stays queued behind it whatever the library does (`replaced` kept).  Once: the registry forgets the domain's previous
+\* failure (lastFailed).  The model drops q from `leftBehind` to say so.  The code keeps the wrapper on that list, and
+\* the close skips one no longer running (releaseLeftBehind), which ShutApi's `registered` says here.
 ReleaseReplaced(i) ==
     LET q == builtOn[i] IN
     /\ apiOpen
     /\ phase[i] = "evicted"
     /\ q # None
     /\ replaced[q] # None
+    /\ q \in leftBehind
     /\ \E j \in Instances : /\ domainOf[j] = domainOf[i]
-                            /\ phase[j] \in {"building", "closed"}
+                            /\ phase[j] \in {"building", "closed", "failed"}
                             /\ builtOn[j] = replaced[q]
     /\ ReleaseFailed(i, q)
-    /\ replaced' = [replaced EXCEPT ![q] = None]
+    /\ replaced' = IF replaced[q] \in pending THEN replaced ELSE [replaced EXCEPT ![q] = None]
+    /\ leftBehind' = leftBehind \ {q}
     /\ UNCHANGED << phase, domainOf, owner, apiOpen, lock, swapping, swaps, bound, userOwned, everBound, failedOn, deciding,
                     prior, swappedOff, builtOn >>
-    /\ UNCHANGED timeoutVars
+    /\ UNCHANGED << pending, orphans, abandoned >>
+    /\ UNCHANGED branchVars
 
 \* A registry build's provider is still initializing at the init timeout: the async build's watchdog marks the client
 \* Fatal and shuts the provider down as a failure does (`shut`, LibraryShuts), or the wait for readiness runs out
 \* first and shuts nothing; either way the build fails, its provider left in its slot, and the call keeps running
 \* (`pending`) until InitSettle.  A retry with another provider then replaces it in the slot, and no slot holds it while
-\* its call still runs.  Only the library's wrapper, held by this build's slot alone, and one no provider it replaced
-\* waits on: the SDK's queued shutdown of such a provider is outside the model, as for SwapTimeout.
+\* its call still runs.  Only the library's wrapper, held by this build's slot alone.  The build may itself be a retry
+\* with another provider: the one it replaced then waits on this call (`replaced`), claimed until the call returns
+\* (ProviderRegistration.claimReplaced), and the SDK shuts it down if the call succeeds (InitSettle).
 BuildTimeout(i, shut) ==
     LET p == builtOn[i] IN
     /\ phase[i] = "building"
@@ -377,7 +426,7 @@ BuildTimeout(i, shut) ==
     /\ p \notin pending
     /\ p \notin userOwned
     /\ SlotsOf(p) = {domainOf[i]}
-    /\ ~\E q \in Providers : replaced[q] = p
+    /\ "retryTimeout" \in Branches \/ ~\E q \in Providers : replaced[q] = p
     \* The call is this build's: no other instance was built on p, swapped to it or failed on it, which the model would
     \* need readiness to tell apart from a call still running.
     /\ \A j \in Instances \ {i} : builtOn[j] # p /\ prior[j] # p /\ failedOn[j] # p
@@ -388,6 +437,7 @@ BuildTimeout(i, shut) ==
     /\ UNCHANGED << domainOf, owner, apiOpen, lock, swapping, swaps, bound, userOwned, everBound, failedOn, deciding,
                     prior, swappedOff, builtOn, replaced >>
     /\ UNCHANGED << orphans, leftBehind, abandoned >>
+    /\ UNCHANGED branchVars
 
 \* A swap at the registry grain.  The SDK binds the new provider before its initialize() runs, so a sibling may reuse its
 \* registration from then on.  A swap is refused when a sibling's initialize() of p has started by the time it binds; one
@@ -398,7 +448,8 @@ BuildTimeout(i, shut) ==
 \* that provider (ApiInstances.claimSwapOff), and a swap off one another swap in flight is moving off, or one a
 \* timed-out swap's pending initialize() replaced, is refused before anything changes (runSwap: ShutdownQueued): it would
 \* queue a second shutdown under that same manager, or leave a rollback binding it again under a new one to be shut
-\* down while it serves.  A swap to a provider another swap is moving off, held by no slot, is refused the same way.
+\* down while it serves.  A swap to a provider another swap is moving off, held by no slot, is refused the same way, and
+\* so is one to a provider whose shutdown the SDK has decided and not yet run (`queued`), until that shutdown has run.
 SwapStart(i, p) ==
     LET d == domainOf[i] IN
     /\ apiOpen
@@ -412,6 +463,7 @@ SwapStart(i, p) ==
     \* that call settles (refuseSwap); a swap off one is outside the model (README).
     /\ p \notin pending /\ ~Waiting(p)
     /\ ~SwappedOffUnheld(p) /\ ~ReplacedUnheld(p)
+    /\ p \notin queued
     /\ bound[d] \notin pending
     /\ ~MovingOff(bound[d])
     /\ swapping' = swapping \cup {i}
@@ -425,6 +477,7 @@ SwapStart(i, p) ==
     /\ swappedOff' = swappedOff \ {p}
     /\ UNCHANGED << phase, domainOf, owner, apiOpen, lock, userOwned, deciding, builtOn, replaced >>
     /\ UNCHANGED timeoutVars
+    /\ UNCHANGED branchVars
 
 \* A swap the claim refuses (SwapStart's comment): nothing changes, and the caller gets ShutdownQueued.  The guards
 \* SwapStart shares with it hold, and one of its claim guards does not.
@@ -441,28 +494,34 @@ SwapRefused(i, p) ==
     /\ bound[d] \notin pending
     /\ \/ SwappedOffUnheld(p)
        \/ ReplacedUnheld(p)
+       \/ p \in queued
        \/ MovingOff(bound[d])
     /\ UNCHANGED vars
 
 \* It initialized: the SDK shuts the old provider down only when no slot holds it any more (shutDownOld's guard); one
-\* another slot still holds keeps its state manager.
-SwapDone(i) ==
+\* another slot still holds keeps its state manager.  With `defer` the swap saw its provider ready and returned before
+\* the SDK's task ran that shutdown: the old provider keeps its registration, `queued`, until SdkShutOld.
+SwapDone(i, defer) ==
     LET d == domainOf[i]
         old == prior[i]
+        \* A wrapper the library already shut down (a failed build's, a deadline's) absorbs this call: not `registered`.
+        ends == SlotsOf(old) = {} /\ old \in registered
+        shut == IF ends /\ ~defer THEN {old} ELSE {}
     IN
     /\ i \in swapping
     /\ failedOn[i] # bound[d]
     /\ swapping' = swapping \ {i}
     /\ prior' = [prior EXCEPT ![i] = None]
-    /\ registered' = registered \ (IF SlotsOf(old) = {} THEN {old} ELSE {})
-    /\ userOwned' = userOwned \ (IF SlotsOf(old) = {} THEN {old} ELSE {})
-    \* A wrapper the library already shut down (a failed build's, a deadline's) absorbs this call: not in `registered`.
-    /\ shuts' = [q \in Providers |-> IF q = old /\ SlotsOf(old) = {} /\ old \in registered THEN shuts[q] + 1 ELSE shuts[q]]
-    /\ by' = [q \in Providers |-> IF q = old /\ SlotsOf(old) = {} /\ old \in registered THEN "sdk" ELSE by[q]]
+    /\ registered' = registered \ shut
+    /\ userOwned' = userOwned \ shut
+    /\ shuts' = [q \in Providers |-> IF q \in shut THEN shuts[q] + 1 ELSE shuts[q]]
+    /\ by' = [q \in Providers |-> IF q \in shut THEN "sdk" ELSE by[q]]
+    /\ queued' = IF ends /\ defer THEN queued \cup {old} ELSE queued
     /\ failedOn' = [failedOn EXCEPT ![i] = None]
     /\ swappedOff' = swappedOff \cup {old}
     /\ UNCHANGED << phase, domainOf, owner, apiOpen, lock, swaps, bound, everBound, deciding, builtOn, replaced >>
     /\ UNCHANGED timeoutVars
+    /\ UNCHANGED << tearingDown, stale >>
 
 \* A sibling's binding of the swap's provider shares its registration, and its initialize() started first: the swap's
 \* SDK task finds the call under way, returns at once and shuts the provider the swap replaced down when no slot holds
@@ -483,6 +542,7 @@ SwapOldShut(i) ==
     /\ UNCHANGED << phase, domainOf, owner, apiOpen, lock, swapping, swaps, bound, everBound, failedOn, deciding, prior,
                     swappedOff, builtOn, replaced >>
     /\ UNCHANGED timeoutVars
+    /\ UNCHANGED branchVars
 
 \* The new provider failed to initialize: the instance counts as failed on it for its siblings from here on.
 SwapFailMark(i) ==
@@ -492,24 +552,30 @@ SwapFailMark(i) ==
     /\ UNCHANGED << phase, domainOf, owner, apiOpen, lock, swapping, swaps, bound, registered, userOwned, shuts, by, everBound,
                     deciding, prior, swappedOff, builtOn, replaced >>
     /\ UNCHANGED timeoutVars
+    /\ UNCHANGED branchVars
 
 \* The rollback registers the old provider again, which its slot held until the swap.  The SDK shuts the failed provider
 \* down when no slot holds it any more.  When another slot does the SDK leaves it, and the library decides.
-SwapFail(i) ==
+\* The SDK's is the rollback binding's shutDownOld, run once the old provider is ready again: with `defer` it has not run
+\* yet when the rollback returns, and the failed provider is `queued`.
+SwapFail(i, defer) ==
     LET d == domainOf[i]
         p == bound[d]
         old == prior[i]
         others == SlotsOf(p) \ {d}
-        shut == IF others = {} THEN p \in registered
+        later == defer /\ others = {} /\ p \in registered
+        shut == IF others = {} THEN p \in registered /\ ~defer
                 ELSE p \in registered /\ LibraryShuts(i, p)
     IN
     /\ i \in swapping
     /\ failedOn[i] = p
+    \* One the SDK is about to shut down is not bound again (RollbackRefused).
+    /\ old \notin queued
     /\ swapping' = swapping \ {i}
     /\ prior' = [prior EXCEPT ![i] = None]
     /\ bound' = [bound EXCEPT ![d] = old]
     /\ registered' = (registered \ (IF shut THEN {p} ELSE {})) \cup {old}
-    /\ userOwned' = userOwned \ (IF others = {} THEN {p} ELSE {})
+    /\ userOwned' = userOwned \ (IF others = {} /\ ~later THEN {p} ELSE {})
     \* The old provider's registration is new when the library shut it down earlier, as Register has it.
     /\ shuts' = [q \in Providers |-> IF q = p /\ shut THEN shuts[q] + 1
                                      ELSE IF q = old /\ old \notin registered THEN 0 ELSE shuts[q]]
@@ -517,6 +583,30 @@ SwapFail(i) ==
                                   ELSE IF q = old /\ old \notin registered THEN "none" ELSE by[q]]
     /\ UNCHANGED << phase, domainOf, owner, apiOpen, lock, swaps, everBound, failedOn, deciding, swappedOff, builtOn, replaced >>
     /\ UNCHANGED timeoutVars
+    /\ queued' = IF later THEN queued \cup {p} ELSE queued
+    /\ UNCHANGED << tearingDown, stale >>
+
+\* The rollback is refused before it binds: a sibling whose swap to the old provider failed as well rolled back off it,
+\* and the SDK has decided its shutdown and not yet run it, with no slot holding it
+\* (ProviderRegistration.refuseSwappedOff, FeatureFlagsLive.rollBack: ShutdownQueued).  The slot keeps the failed
+\* provider, installed again and no longer marked as failed, and the old one is left to the SDK's shutdown; an instance
+\* that does not own the API leaves it to the owner's close too (releasePrevious).  The library marks its own wrapper
+\* only: a provider the user registered would be bound again (README).
+RollbackRefused(i) ==
+    LET old == prior[i] IN
+    /\ i \in swapping
+    /\ failedOn[i] = bound[domainOf[i]]
+    /\ old \in queued
+    /\ old \notin userOwned
+    /\ swapping' = swapping \ {i}
+    /\ prior' = [prior EXCEPT ![i] = None]
+    /\ failedOn' = [failedOn EXCEPT ![i] = None]
+    /\ swappedOff' = swappedOff \cup {old}
+    /\ leftBehind' = IF owner # i THEN leftBehind \cup {old} ELSE leftBehind
+    /\ UNCHANGED << phase, domainOf, owner, apiOpen, lock, swaps, bound, registered, userOwned, shuts, by, everBound,
+                    deciding, builtOn, replaced >>
+    /\ UNCHANGED << pending, orphans, abandoned >>
+    /\ UNCHANGED branchVars
 
 \* The new provider did not initialize within initTimeout: the swap ends with it bound and its initialize() still running
 \* (runSwap's timeout branch), status Error, and no rollback. The previous provider q is held only by that call, and
@@ -545,6 +635,7 @@ SwapTimeout(i) ==
     /\ swappedOff' = swappedOff \cup {q}
     /\ UNCHANGED << phase, domainOf, owner, apiOpen, lock, swaps, bound, registered, userOwned, shuts, by, everBound,
                     failedOn, deciding, builtOn, abandoned >>
+    /\ UNCHANGED branchVars
 
 \* The initialize() of p, a timed-out swap's provider, settles (ok: it returned). On success the SDK shuts down each
 \* provider waiting on it that no slot holds (shutDownOld); the orphan list leaves one the SDK skipped because a slot
@@ -552,10 +643,13 @@ SwapTimeout(i) ==
 \* down, unless a slot the library can see holds one by now.
 \* A provider the user registered that nothing holds any more is the user's (`abandoned`); a non-owner's wrapper waits
 \* for the close of the API's owner (`leftBehind`).
-InitSettle(p, ok) ==
+\* With `defer` (a success only) the call returned before the SDK's task ran those shutdowns: the providers are `queued`
+\* instead, and SdkShutOld shuts each down.
+InitSettle(p, ok, defer) ==
     LET waiting == {q \in Providers : replaced[q] = p}
-        sdk == IF ok THEN {q \in waiting : SlotsOf(q) = {} /\ q \in registered} ELSE {}
-        lib == IF ok THEN {q \in waiting \cap orphans : q \notin userOwned /\ q \notin sdk /\ q \in registered /\
+        ends == IF ok THEN {q \in waiting : SlotsOf(q) = {} /\ q \in registered} ELSE {}
+        sdk == IF defer THEN {} ELSE ends
+        lib == IF ok THEN {q \in waiting \cap orphans : q \notin userOwned /\ q \notin ends /\ q \in registered /\
                                                         ~HeldVisibly(q)}
                ELSE {q \in waiting \cap orphans : q \in registered /\ ~HeldVisibly(q)}
         ab == IF ok THEN {} ELSE {q \in waiting \ lib : q \in userOwned /\ SlotsOf(q) = {}}
@@ -564,6 +658,7 @@ InitSettle(p, ok) ==
     IN
     /\ apiOpen
     /\ p \in pending
+    /\ defer => ok
     /\ pending' = pending \ {p}
     /\ registered' = registered \ ended
     /\ userOwned' = userOwned \ ended
@@ -574,6 +669,28 @@ InitSettle(p, ok) ==
     /\ abandoned' = abandoned \cup ab
     /\ UNCHANGED << phase, domainOf, owner, apiOpen, lock, swapping, swaps, bound, everBound, failedOn, deciding, prior,
                     swappedOff, builtOn, leftBehind >>
+    /\ queued' = IF defer THEN queued \cup ends ELSE queued
+    /\ UNCHANGED << tearingDown, stale >>
+
+\* The SDK's task runs a shutDownOld it decided earlier: the provider's old state manager is registered in no slot, so
+\* the SDK shuts the provider down whatever slot holds it by now.  A slot that did would have bound it after the
+\* decision, under a new state manager, and would keep serving a provider that is shut down; the library refuses that
+\* binding of its own wrapper (SwapStart, Create), so none does (QueuedNotServed).  One the user registered carries no
+\* mark to refuse it by: binding it then is outside the model (README).  A wrapper the library shut down meanwhile absorbs the
+\* call.  The API's shutdown runs what is still queued (ShutApi).
+SdkShutOld(q) ==
+    /\ q \in queued
+    /\ queued' = queued \ {q}
+    /\ IF q \in registered
+       THEN /\ shuts' = [shuts EXCEPT ![q] = @ + 1]
+            /\ by' = [by EXCEPT ![q] = "sdk"]
+            /\ registered' = registered \ {q}
+            /\ userOwned' = userOwned \ {q}
+       ELSE UNCHANGED << shuts, by, registered, userOwned >>
+    /\ UNCHANGED << phase, domainOf, owner, apiOpen, lock, swapping, swaps, bound, everBound, failedOn, deciding, prior,
+                    swappedOff, builtOn, replaced >>
+    /\ UNCHANGED timeoutVars
+    /\ UNCHANGED << tearingDown, stale >>
 
 ---------------------------------------------------------------------------
 \* The user binds a provider of their own directly with the API, and the SDK holds it: an instance built on it later
@@ -581,13 +698,15 @@ InitSettle(p, ok) ==
 \* a slot the library can see: an orphan list then leaves it to that slot.  That binding gets a new state manager, so
 \* if that call then returns the SDK's queued shutdown closes the provider under it, which InitSettle does not follow:
 \* unsupported (docs/providers.md), and Generate.tla keeps it out.  An environment assumption: the user does not bind
-\* one a swap in flight is moving off, held by no slot, which the same queued shutdown would close.
+\* one a swap in flight is moving off, held by no slot, which the same queued shutdown would close, nor one whose shutdown
+\* the SDK has decided and not yet run.
 UserBind(d, p) ==
     /\ apiOpen
     /\ bound[d] = None
     /\ \/ p \notin everBound
        \/ p \in userOwned /\ SlotsOf(p) = {} /\ (d = Default \/ \E j \in Instances : domainOf[j] = d)
     /\ ~SwappedOffUnheld(p)
+    /\ p \notin queued
     /\ bound' = [bound EXCEPT ![d] = p]
     /\ registered' = registered \cup {p}
     /\ userOwned' = userOwned \cup {p}
@@ -595,6 +714,7 @@ UserBind(d, p) ==
     /\ Register(p)
     /\ UNCHANGED << libVars, failedOn, deciding, prior, swappedOff, builtOn, replaced >>
     /\ UNCHANGED timeoutVars
+    /\ UNCHANGED branchVars
 
 \* A failure marks itself before it looks at its siblings, in its own step, so two failures may interleave here: a
 \* build's wait that timed out or a provider that failed, where the slot keeps p; or an async build's init deadline, once
@@ -615,6 +735,7 @@ FailMark(i) ==
     /\ UNCHANGED << phase, domainOf, owner, apiOpen, lock, swapping, swaps, bound, registered, userOwned, shuts, by,
                     everBound, prior, swappedOff, builtOn, replaced >>
     /\ UNCHANGED timeoutVars
+    /\ UNCHANGED branchVars
 
 \* The decision: a build's failure then closes its scope.
 FailDecide(i) ==
@@ -624,6 +745,7 @@ FailDecide(i) ==
     /\ ShutFailed(i, bound[domainOf[i]])
     /\ UNCHANGED << domainOf, owner, apiOpen, lock, swapping, swaps, bound, userOwned, everBound, failedOn, prior, swappedOff, builtOn, replaced >>
     /\ UNCHANGED timeoutVars
+    /\ UNCHANGED branchVars
 
 ---------------------------------------------------------------------------
 \* Closing.
@@ -639,6 +761,7 @@ CloseInstance(i) ==
     /\ UNCHANGED << domainOf, owner, apiOpen, lock, swapping, swaps, bound, registered, userOwned, shuts, by, everBound,
                     failedOn, deciding, prior, swappedOff, builtOn, replaced >>
     /\ UNCHANGED timeoutVars
+    /\ UNCHANGED branchVars
 
 \* What tearing the API down does, by its owner, an instance or the registry: every instance on the API retires
 \* (ApiInstances.retireSiblings, retireAll), a build in flight included, then the API shuts every registered provider
@@ -650,8 +773,8 @@ CloseInstance(i) ==
 RetireAll == phase' = [i \in Instances |-> IF Live(i) THEN "closed" ELSE phase[i]]
 
 \* The providers the API's shutdown ends.  One waiting on a timed-out swap's initialize() counts too: the model takes
-\* that call's success.
-ApiShuts == {p \in registered : SlotsOf(p) # {} \/ Waiting(p)}
+\* that call's success.  So does one whose shutdown the SDK has decided and not yet run: its executor still runs it.
+ApiShuts == {p \in registered : SlotsOf(p) # {} \/ Waiting(p) \/ p \in queued}
 
 \* The API's shutdown, and `rel`, the providers the library shuts down with it: the owner's orphans, the registry's
 \* left-behind wrappers.  A wrapper the SDK's shutdown reaches too absorbs the second call, so each counts once.
@@ -666,21 +789,48 @@ ShutApi(rel) ==
     /\ userOwned' = {}
     /\ shuts' = [p \in Providers |-> shuts[p] + (IF p \in ApiShuts \cup rel THEN 1 ELSE 0)]
     /\ by' = [p \in Providers |-> IF p \in rel THEN "library" ELSE IF p \in ApiShuts THEN "sdk" ELSE by[p]]
+    /\ queued' = {}
 
-\* The owner's shutdown or scope close: the others retire first, then its own teardown takes the API down, and then
-\* settles its orphan list (OrphanedProviders.resolveAll): each orphan still running is shut down, as no slot holds it
-\* any more. Last it releases each wrapper a non-owner's timed-out swap left behind that is still running
-\* (ApiInstances.releaseLeftBehind): one whose replacement failed, which nothing else reaches.
-OwnerClose ==
+\* The owner's shutdown or scope close, first half: every other instance on the API retires (ApiInstances
+\* .retireSiblings), a build in flight included, and builds are refused until the API is down
+\* (ApiInstances.whileTearingDown).  Each retirement takes that instance's swap lock, so its swap settles first; the
+\* owner's own swap may still run, and a new one start, before the second half.
+OwnerRetire ==
     /\ apiOpen
     /\ owner # None
     /\ phase[owner] = "open"
-    /\ swapping = {}
-    /\ deciding = {}
+    /\ ~tearingDown
+    /\ swapping \subseteq {owner}
+    /\ deciding \subseteq {owner}
     /\ lock = None
-    /\ RetireAll
+    /\ phase' = [i \in Instances |-> IF Live(i) /\ i # owner THEN "closed" ELSE phase[i]]
+    /\ tearingDown' = TRUE
+    \* The instances it retires may own the API too: `owner` is the one that tears it down.
+    /\ stale' = stale \cup {i \in Instances : Live(i) /\ i # owner}
+    /\ UNCHANGED << domainOf, owner, apiOpen, lock, swapping, swaps, bound, registered, userOwned, shuts, by, everBound,
+                    failedOn, deciding, prior, swappedOff, builtOn, replaced >>
+    /\ UNCHANGED timeoutVars
+    /\ UNCHANGED queued
+
+\* The second half: the owner's own teardown takes the API down, and then settles its orphan list
+\* (OrphanedProviders.resolveAll): each orphan still running is shut down, as no slot holds it any more.  Last it
+\* releases each wrapper a non-owner's timed-out swap left behind that is still running
+\* (ApiInstances.releaseLeftBehind): one whose replacement failed, which nothing else reaches.  It retires itself only:
+\* the code works from the instances the first half found.  The owner is `stale`: after a shutdown its scope close is
+\* still to come, and after a scope close a shutdown may.
+OwnerClose ==
+    /\ apiOpen
+    /\ owner # None
+    /\ tearingDown
+    /\ phase[owner] = "open"
+    /\ owner \notin swapping
+    /\ owner \notin deciding
+    /\ lock = None
+    /\ phase' = [phase EXCEPT ![owner] = "closed"]
     /\ ShutApi({q \in orphans : q \in registered} \cup {q \in leftBehind : q \in registered /\ q \notin ApiShuts})
     /\ owner' = None
+    /\ tearingDown' = FALSE
+    /\ stale' = stale \cup {owner}
     /\ UNCHANGED << domainOf, lock, swapping, swaps, everBound, failedOn, deciding, prior, swappedOff, builtOn, replaced >>
     /\ UNCHANGED timeoutVars
 
@@ -700,31 +850,72 @@ RegistryClose ==
     /\ ShutApi({q \in leftBehind : q \in registered /\ q \notin ApiShuts})
     /\ UNCHANGED << domainOf, owner, lock, swapping, swaps, everBound, failedOn, deciding, prior, swappedOff, builtOn, replaced >>
     /\ UNCHANGED timeoutVars
+    /\ UNCHANGED << tearingDown, stale >>
+
+\* The API an owner tore down is built on again: OpenFeatureAPI.shutdown() resets it with a new ProviderRepository, so a
+\* layer built on it later binds afresh.  The instances of the earlier API are `gone`: they hold no domain.
+\* ApiInstances never forgets an instance, so their slots stay visible (Visible).  The SDK work of the earlier API is
+\* detached from the new repository: what it replaced or left behind is forgotten, while a call it left running still
+\* runs, so the library still refuses to bind that provider unheld (`pending`).  Only while a stale instance's close is
+\* still to come: a reuse after every one of them changes nothing the model checks.
+ApiReuse ==
+    /\ "reuse" \in Branches
+    /\ ~apiOpen
+    /\ stale # {}
+    /\ apiOpen' = TRUE
+    /\ phase' = [i \in Instances |-> IF phase[i] = "absent" THEN "absent" ELSE "gone"]
+    /\ builtOn' = [i \in Instances |-> None]
+    /\ failedOn' = [i \in Instances |-> None]
+    /\ replaced' = [p \in Providers |-> None]
+    /\ orphans' = {}
+    /\ leftBehind' = {}
+    /\ swappedOff' = {}
+    /\ UNCHANGED << domainOf, owner, lock, swapping, swaps, bound, registered, userOwned, shuts, by, everBound, deciding,
+                    prior, pending, abandoned, queued, tearingDown, stale >>
+
+\* The scope close, or a later shutdown, of an instance whose API was torn down, by itself or by another owner: it
+\* touches nothing on the API, which may be in use again.  An API is torn down once for every instance on it
+\* (ApiInstances.markTornDown, read as FeatureFlagsLive.apiTornDown).
+StaleClose(i) ==
+    /\ i \in stale
+    /\ stale' = stale \ {i}
+    /\ UNCHANGED << phase, domainOf, owner, apiOpen, lock, swapping, swaps, bound, registered, userOwned, shuts, by, everBound,
+                    failedOn, deciding, prior, swappedOff, builtOn, replaced >>
+    /\ UNCHANGED timeoutVars
+    /\ UNCHANGED << queued, tearingDown >>
+
+\* The values an outcome's `defer` takes.
+Defers == IF "deferred" \in Branches THEN BOOLEAN ELSE {FALSE}
 
 Next ==
     \/ \E i \in Instances, d \in Domains : Lookup(i, d)
     \/ \E i \in Instances, d \in Domains : Check(i, d)
     \/ \E i \in Instances, p \in Providers, own \in BOOLEAN : Create(i, p, own)
     \/ \E i \in Instances, p \in Providers : CreateRefused(i, p)
-    \/ \E i \in Instances : Complete(i)
+    \/ \E i \in Instances, defer \in Defers : Complete(i, defer)
     \/ \E i \in Instances : BuildFail(i)
     \/ \E i \in Instances, shut \in BOOLEAN : BuildTimeout(i, shut)
     \/ \E i \in Instances : Evict(i)
     \/ \E i \in Instances : ReleaseReplaced(i)
     \/ \E i \in Instances, p \in Providers : SwapStart(i, p)
     \/ \E i \in Instances, p \in Providers : SwapRefused(i, p)
-    \/ \E i \in Instances : SwapDone(i)
+    \/ \E i \in Instances, defer \in Defers : SwapDone(i, defer)
     \/ \E i \in Instances : SwapOldShut(i)
     \/ \E i \in Instances : SwapFailMark(i)
-    \/ \E i \in Instances : SwapFail(i)
+    \/ \E i \in Instances, defer \in Defers : SwapFail(i, defer)
+    \/ \E i \in Instances : RollbackRefused(i)
     \/ \E i \in Instances : SwapTimeout(i)
-    \/ \E p \in Providers, ok \in BOOLEAN : InitSettle(p, ok)
+    \/ \E p \in Providers, ok \in BOOLEAN, defer \in Defers : InitSettle(p, ok, defer)
+    \/ \E p \in Providers : SdkShutOld(p)
     \/ \E d \in Domains, p \in Providers : UserBind(d, p)
     \/ \E i \in Instances : FailMark(i)
     \/ \E i \in Instances : FailDecide(i)
     \/ \E i \in Instances : CloseInstance(i)
+    \/ OwnerRetire
     \/ OwnerClose
     \/ RegistryClose
+    \/ ApiReuse
+    \/ \E i \in Instances : StaleClose(i)
 
 Spec == Init /\ [][Next]_vars
 
@@ -775,7 +966,7 @@ FailedWrapperNotAbandoned ==
 
 \* Concurrent getClient calls on one domain yield one instance: at most one promise per domain, ever.
 OneInstancePerDomain ==
-    \A d \in Domains : Cardinality({i \in Instances : phase[i] \notin {"absent", "evicted"} /\ domainOf[i] = d}) <= 1
+    \A d \in Domains : Cardinality({i \in Instances : Holds(i, d)}) <= 1
 
 \* Only a failed build's promise is evicted: a client a caller got keeps its promise, and a build still running too.
 OnlyFailedBuildsEvicted ==
@@ -800,6 +991,31 @@ SwapOffNotQueued ==
 ReplacedReleaseSparesSlotted ==
     [][\A p \in Providers :
         (replaced[p] # None /\ replaced'[p] = None /\ SlotsOf(p) # {} /\ p \in registered) => p \in registered']_vars
+
+\* A provider the SDK will still shut down is held by no slot: a slot that held it would serve one about to be closed.
+QueuedNotServed ==
+    \A q \in queued : SlotsOf(q) = {}
+
+\* Each path that binds a provider refuses one the SDK will still shut down that no slot holds: a build,
+BuildNeverBindsQueuedUnheld ==
+    [][\A i \in Instances, p \in Providers, own \in BOOLEAN : Create(i, p, own) => ~QueuedUnheld(p)]_vars
+
+\* ... a swap,
+SwapNeverBindsQueuedUnheld ==
+    [][\A i \in Instances, p \in Providers : SwapStart(i, p) => ~QueuedUnheld(p)]_vars
+
+\* ... and a failed swap's rollback, whose provider the swap claimed when it moved off it.
+RollbackNeverBindsQueuedUnheld ==
+    [][\A i \in Instances : (\E defer \in Defers : SwapFail(i, defer)) => ~QueuedUnheld(prior[i])]_vars
+
+\* An API is torn down once for all the instances on it: a later close of one of them changes nothing on the API, which
+\* a layer built since may be using.
+StaleCloseSparesReusedApi ==
+    [][\A i \in Instances :
+        StaleClose(i) => /\ phase' = phase
+                         /\ apiOpen' = apiOpen
+                         /\ bound' = bound
+                         /\ shuts' = shuts]_vars
 
 \* A non-owner's close changes no sibling and no slot.
 SiblingsUnaffected ==

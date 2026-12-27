@@ -17,7 +17,8 @@ that bug on its own (MC-1), and its reproduction showed the fix refuses all five
 | CR-6 | code review | A failed retry's release shuts down a provider another domain's failed build still holds for its own retry | #1111 |
 | CR-5 control | code review | Side observation in CR-5's control test: a replacement provider the init watchdog shut down is later served as `Ready` | #1110 |
 
-Porting the branches and invariants behind these into `formal/registry` is a porting issue under #1078.
+The branches and invariants behind these are ported into `formal/registry` (#1113). The generated `spec/` and the
+scenario spec they came from were deleted with the port; `4e204652` is the last commit that has them.
 
 ## Files
 
@@ -28,8 +29,8 @@ Porting the branches and invariants behind these into `formal/registry` is a por
 - `confirmation/<id>.md`: each finding's confirmation report: trigger scenario, reproduction result, recommendation.
 - `tlc/`: TLC output of the regression runs of `MC.cfg` (`MC_r1_run<n>.out`: each run disables the properties the
   previous ones broke; run 6 is `cont/MC_r1_cont.cfg`, with no error) and of each hunt (`hunt_<name>_bfs1.out` with
-  `../spec/MC_hunt_<name>.cfg`, then `_bfs<n>.out` for each rerun with the broken property disabled, the last of which is
-  `../spec/cont/MC_hunt_<name>_cont.cfg`).
+  `spec/MC_hunt_<name>.cfg`, then `_bfs<n>.out` for each rerun with the broken property disabled, the last of which is
+  `spec/cont/MC_hunt_<name>_cont.cfg`).
 
 The reports cite paths in the run's own output directory (`repro/`, `confirmation/<id>/`, `spec/output/`, `traces/`);
 those directories are not kept. The reproduction tests become regression tests in the fixes for the issues above.

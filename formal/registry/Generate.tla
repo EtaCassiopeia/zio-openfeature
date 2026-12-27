@@ -60,6 +60,14 @@
 (*    build fails only with the semaphore free, for its eviction to take   *)
 (*    it next, and a release is taken only when the retry's failure can    *)
 (*    follow it.  ThenEnabled checks the step held to is always enabled.   *)
+(*  - An owner's teardown stays in one piece: its API shutdown            *)
+(*    (OwnerClose) follows its retirement of the others (OwnerRetire) at  *)
+(*    once, and it starts with no swap or decision in flight, the owner's *)
+(*    own included, which that shutdown would wait for.                    *)
+(*  - The steps of the optional branches (Branched) are left out: a late   *)
+(*    shutdown by the SDK (SdkShutOld, RollbackRefused), which the replay  *)
+(*    would have to park the SDK's thread for, and an API built on again   *)
+(*    (ApiReuse, StaleClose).  RegistryBranchesSpec records them.          *)
 (*  - A Check takes the semaphore only when a Create can follow it, and   *)
 (*    its Create follows at once, so nothing between them can take away   *)
 (*    the provider it builds on (the registry's default slot builds on    *)
@@ -106,6 +114,9 @@ GVars == << vars, act, ready, inFlight, total, then >>
 
 \* A registry build's wait for readiness never times out here (see the header).
 BuildTimeouts == FALSE
+
+\* Whether any of the model's optional branches is on: Generate.cfg.in turns them all off.
+Branched == Branches # {}
 
 Reg == Topology = "registry"
 Shared == Topology = "shared"
@@ -222,7 +233,7 @@ Work ==
             /\ Free("Create", i)
             /\ p \in pending \/ RetryRefused(domainOf[i], p)
             /\ CreateRefused(i, p) /\ act' = [name |-> "CreateRefused", i |-> i, p |-> p]
-    \/ \E i \in Instances : Free("Complete", i) /\ Complete(i) /\ act' = [name |-> "Complete", i |-> i]
+    \/ \E i \in Instances : Free("Complete", i) /\ Complete(i, FALSE) /\ act' = [name |-> "Complete", i |-> i]
     \/ /\ Reg
        /\ \E i \in Instances :
             /\ Free("BuildFail", i)
@@ -262,7 +273,7 @@ Work ==
                \* A retry with another provider replaced it, and its call runs: the retry's claim.
                \/ replaced[Prov(i)] \in inFlight
             /\ act' = [name |-> "SwapRefused", i |-> i, p |-> p]
-    \/ then = None /\ \E i \in Instances : SwapDone(i) /\ act' = [name |-> "SwapDone", i |-> i]
+    \/ then = None /\ \E i \in Instances : SwapDone(i, FALSE) /\ act' = [name |-> "SwapDone", i |-> i]
     \* Only in the binding that shares the registration: the SDK's early shutdown runs there or not at all, since no
     \* binding joins a call in flight here.
     \/ \E i \in Instances :
@@ -274,12 +285,12 @@ Work ==
     \/ /\ then = None
        /\ \E i \in Instances :
             /\ prior[i] \notin inFlight
-            /\ SwapFail(i) /\ act' = [name |-> "SwapFail", i |-> i]
+            /\ SwapFail(i, FALSE) /\ act' = [name |-> "SwapFail", i |-> i]
     \/ /\ then = None
        /\ AllowTimeouts
        /\ \E i \in Instances : Fresh(i) /\ SwapTimeout(i) /\ act' = [name |-> "SwapTimeout", i |-> i]
     \/ /\ then = None
-       /\ \E p \in Providers, ok \in BOOLEAN : InitSettle(p, ok) /\ act' = [name |-> "InitSettle", p |-> p, ok |-> ok]
+       /\ \E p \in Providers, ok \in BOOLEAN : InitSettle(p, ok, FALSE) /\ act' = [name |-> "InitSettle", p |-> p, ok |-> ok]
     \/ /\ then = None
        /\ Shared
        /\ \E d \in Domains, p \in Providers :
@@ -295,13 +306,28 @@ Work ==
        /\ \E i \in Instances :
             /\ ~\E j \in swapping : domainOf[i] # None /\ prior[j] = bound[domainOf[i]]
             /\ FailDecide(i) /\ act' = [name |-> "FailDecide", i |-> i]
+    \/ /\ then = [name |-> "OwnerClose", i |-> None]
+       /\ Shared
+       /\ OwnerClose /\ act' = [name |-> "OwnerClose"]
+    \/ /\ then = None
+       /\ Branched
+       /\ \E p \in Providers : SdkShutOld(p) /\ act' = [name |-> "SdkShutOld", p |-> p]
+    \/ /\ then = None
+       /\ Branched
+       /\ \E i \in Instances : RollbackRefused(i) /\ act' = [name |-> "RollbackRefused", i |-> i]
+    \/ /\ then = None
+       /\ Branched
+       /\ ApiReuse /\ act' = [name |-> "ApiReuse"]
+    \/ /\ then = None
+       /\ Branched
+       /\ \E i \in Instances : StaleClose(i) /\ act' = [name |-> "StaleClose", i |-> i]
 
 Late == TLCGet("level") >= CloseFrom \/ ~ENABLED Work
 
 Closing ==
     /\ then = None
     /\ \/ \E i \in Instances : CloseInstance(i) /\ act' = [name |-> "CloseInstance", i |-> i]
-       \/ Shared /\ OwnerClose /\ act' = [name |-> "OwnerClose"]
+       \/ Shared /\ swapping = {} /\ deciding = {} /\ OwnerRetire /\ act' = [name |-> "OwnerRetire"]
        \/ Reg /\ RegistryClose /\ act' = [name |-> "RegistryClose"]
 
 \* The swap of i that just started shares a registration already initialized in another slot, and no slot holds the
@@ -337,6 +363,7 @@ Ghosts ==
     /\ total' = [p \in Providers |-> total[p] + (IF shuts'[p] > shuts[p] THEN shuts'[p] - shuts[p] ELSE 0)]
     /\ then' = CASE act'.name = "Check" -> [name |-> "Create", i |-> act'.i]
                  [] act'.name \in {"BuildFail", "BuildTimeout", "CreateRefused"} -> [name |-> "Evict", i |-> act'.i]
+                 [] act'.name = "OwnerRetire" -> [name |-> "OwnerClose", i |-> None]
                  [] act'.name = "SwapStart" /\ EarlyShut(act'.i) -> [name |-> "SwapOldShut", i |-> act'.i]
                  [] act'.name = "Create" /\ act'.p \in ready /\ bound[domainOf[act'.i]] \notin {None, act'.p} ->
                         [name |-> "Complete", i |-> act'.i]

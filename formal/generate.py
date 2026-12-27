@@ -44,10 +44,10 @@ def constants_of(module):
 
 
 def next_actions(module, operator):
-    """The action names that `operator` disjoins in `module`: its capitalised names, but for the module's constants
-    (a quantifier's bound set, `\\E i \\in Instances`) and TLA+'s own `BOOLEAN`."""
+    """The action names that `operator` disjoins in `module`: its capitalised names, but for the sets its quantifiers
+    range over (`\\E i \\in Instances`), the module's constants and TLA+'s own `BOOLEAN`."""
     block = re.search(rf"^{re.escape(operator)} ==\n(.*?)\n\n", module, re.S | re.M).group(1)
-    names = set(re.findall(r"\b([A-Z][A-Za-z0-9]+)\b", re.sub(r'"[^"]*"', "", block)))
+    names = set(re.findall(r"\b([A-Z][A-Za-z0-9]+)\b", re.sub(r'"[^"]*"|\\in\s+\w+', "", block)))
     return names - constants_of(module) - {"BOOLEAN", "All"}
 
 

@@ -19,7 +19,7 @@ Topologies:
 | `BuildFail(i)` | settles `p`'s `initialize()` failing, unless the `ReleaseReplaced` before it did | the failed client's `ScopeClose`, or the build ending |
 | `Evict(i)` | nothing | `getClient` failing |
 | `BuildTimeout(i, shut)` | not generated (`BuildTimeouts` is false): the replay cannot cut a registry build's wait for readiness short; `Builds.cfg` and the registry simulation cover it | |
-| `CreateRefused(i, p)` | generated only for a retry with another provider off a provider a swap in flight is moving off (`MovingOff`): lets the build held at `RegistryInsert` go and waits for it; a refusal of a provider still initializing needs `BuildTimeout`, so `Builds.cfg` and the registry simulation cover that one | `getClient` failing at once with `ShutdownQueued`, nothing bound and no `initialize()` started |
+| `CreateRefused(i, p)` | generated only for a retry with another provider off a provider a swap in flight is moving off (`MovingOff`): lets the build held at `RegistryInsert` go and waits for it; a refusal of a provider still initializing needs `BuildTimeout`, so `Builds.cfg` and the registry simulation cover that one | `getClient` failing at once with `ShutdownQueued`, or with `StillInitializing` when the provider it would bind has a call still running (the library checks that first), nothing bound and no `initialize()` started |
 | `ReleaseReplaced(i)` | settles the retry's `initialize()` failing | `FailDecided` from the previous failed client's `shutDownFailedBuild` |
 | `SwapStart(i, p)` | forks `registry.setProvider(d, p)` for a domain's client, `FeatureFlagsLive.setProvider(p)` otherwise | `SdkBind`, or `p`'s `initialize()` starting, or the swap ending |
 | `SwapRefused(i, p)` | calls the swap as `SwapStart` does, and waits for it; generated off a provider another swap, or a retry with another provider, is moving off | the swap failing at once with `ShutdownQueued`, nothing changed |
@@ -28,12 +28,14 @@ Topologies:
 | `InitSettle(p, ok)` | settles the timed-out swap's still-running `initialize()` of `p` with `ok` | nothing more: the comparison after it waits for the shutdowns that follow |
 | `SwapOldShut(i)` | nothing: the SDK runs it in the binding | the replaced provider's `shutdown()` count reaching the model's |
 | `SwapFailMark(i)` | arms a hold at `FailedRegistration`, settles `p`'s `initialize()` failing | the hold reached |
-| `SwapFail(i)` | releases the hold, and lets the rollback's re-`initialize()` of the previous provider return (the model takes its success), then `drainSdk`. Only the rollback's own call: a step whose previous provider has a call in flight already fails, since that call belongs to another binding | the swap failing |
+| `SwapFail(i)` | when another swap moved off the previous provider, no slot holds it and the library still counts the SDK's shutdown of it as undecided (`ShutdownUndecided`), waits until that window has passed, since the model has none; then releases the hold, and lets the rollback's re-`initialize()` of the previous provider return (the model takes its success), then `drainSdk`. Only the rollback's own call: a step whose previous provider has a call in flight already fails, since that call belongs to another binding | the swap failing |
 | `FailMark(i)` | as `SwapFailMark`, under a shared build | the hold reached |
 | `FailDecide(i)` | releases the hold | a building instance's build failing |
 | `UserBind(d, p)` | `api.setProviderAndWait(d, p)`, settling `p`'s `initialize()` ok if one runs | the call returning |
 | `CloseInstance(i)` | closes the instance's scope (shared), or `shutdown` (a registry client) | the close returning |
-| `OwnerClose` | waits for the SDK's executor to finish its queued work (`drainSdk`), then closes the owner's scope | the close returning |
+| `OwnerRetire` | waits for the SDK's executor to finish its queued work (`drainSdk`), arms a hold at the owner's `ScopeClose` and forks the close of its scope | the hold reached: the other instances are retired and the API is still up |
+| `OwnerClose` | releases the hold | the close returning |
+| `SdkShutOld(q)`, `RollbackRefused(i)`, `ApiReuse`, `StaleClose(i)` | not generated (`Branches` is empty): the replay would have to park the SDK's thread between a provider's READY and its shutdown of the replaced one, and to split an owner's `shutdown` from its scope close. `Registry.cfg` checks them and `RegistryBranchesSpec` records all but `RollbackRefused` | |
 | `RegistryClose` | `drainSdk`, then closes the registry's scope | the close returning |
 | `Init`, `Done` | nothing | nothing |
 

@@ -19,14 +19,15 @@ guidance/<model>.md          the guidance file a run used
 
 Permanent: `guidance/`, `<model>/findings/`, the harness scripts, and the instructions below.
 
-Temporary, until the run is ported into `formal/<model>` (`registry`, `acquire` and `lane`: a porting issue under
-#1078). `lifecycle` is ported (#1103), so its `spec/` and `harness/src/` are gone and its scenarios are
-`LifecycleBranchesSpec` in testkit. Its harness scripts need both, so rerun them from a checkout of `eefde76b`:
+Temporary, until the run is ported into `formal/<model>` (`acquire` and `lane`: a porting issue under #1078).
+`lifecycle` (#1103) and `registry` (#1113) are ported, so their `spec/` and `harness/src/` are gone and their scenarios
+are `LifecycleBranchesSpec` in testkit and `RegistryBranchesSpec` in core. Their harness scripts need both, so rerun
+them from a checkout of `eefde76b` (`lifecycle`) or `4e204652` (`registry`):
 
 - `<model>/spec/` is the extension Specular generated on top of `formal/<model>`. It is held only as the input for the
   port, and the port's PR deletes it. After that, a rerun uses `--byom formal/<model>`. It holds generated files only;
   the supplied modules it extends are read from `formal/<model>/`, except the supplied modules a run widened in its own
-  copies, which are kept (`registry/spec/README.md`).
+  copies, which are kept.
 - `<model>/harness/src/` holds the scenario specs the harness records. Their long-term home is `testkit`, as recorded
   suites of `formal/<model>`; the copies here are not compiled by the build, and `apply.sh` copies them in for a run.
 
@@ -84,27 +85,25 @@ From the repository root, with JDK 21, sbt and python3, and `TLA_JARS` naming th
 
 ```sh
 export TLA_JARS=/path/to/Specular/lib
-bash formal/specular/registry/harness/apply.sh   # copy harness/src/*.scala into the test sources
-SUITES=zio.openfeature.RegistryScenarioTraceSpec bash formal/specular/registry/harness/run.sh
-bash formal/specular/registry/harness/clean.sh   # remove the copies; the worktree is clean again
+bash formal/specular/lane/harness/apply.sh   # copy harness/src/ into the test sources
+bash formal/specular/lane/harness/run.sh
+bash formal/specular/lane/harness/clean.sh   # remove the copies; the worktree is clean again
 ```
 
 `run.sh` calls `apply.sh` itself, records the suites with `ZOF_TRACE=1`, converts each run to labels, validates every
-labels file with `spec/Trace.tla`, and writes everything to `registry/out/` (`traces/raw/`, `traces/`, `validation/`,
-`trace-coverage.md`). Without `SUITES` it records every suite that records traces, as the run did. `ZOF_SOURCE`
-points the scripts at another source tree. The script exits with the test run's status; `validation/summary.tsv` has
-one verdict per trace.
+labels file with `spec/Trace.tla`, and writes everything to `lane/out/` (`traces/raw/`, `traces/`, `validation/`,
+`trace-coverage.md`). `validation/` has one verdict per trace. `ZOF_SOURCE` points the scripts at another source tree.
+Each `run.sh` lists its modes and environment at the top.
 
 ## Model-checking a kept model
 
 TLC needs the supplied modules from `formal/<model>`; pass that directory as `TLA-Library`. From
-`formal/specular/registry/spec`:
+`formal/specular/acquire/spec`:
 
 ```sh
-java -XX:+UseParallelGC -DTLA-Library=../../../registry \
+java -XX:+UseParallelGC -DTLA-Library=../../../acquire \
   -cp "$TLA_JARS/tla2tools.jar:$TLA_JARS/CommunityModules-deps.jar" \
-  tlc2.TLC -workers auto -deadlock -metadir "$(mktemp -d)" -noGenerateSpecTE -config cont/MC_r1_cont.cfg MC.tla
+  tlc2.TLC -workers auto -metadir "$(mktemp -d)" -noGenerateSpecTE -config MC.cfg MC.tla
 ```
 
-`cont/MC_r1_cont.cfg` reproduces the run's result: no error, 673,682 distinct states. `registry/spec/README.md` lists
-the hunt configs.
+`MC.cfg` reproduces the run's result: no error, 608 distinct states. `acquire/spec/README.md` lists the hunt configs.

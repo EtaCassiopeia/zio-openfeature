@@ -14,10 +14,19 @@ python3 mutants.py tla2tools.jar
 ```
 
 `Registry.cfg` has two instances, three domains (the default slot and two more, so a build can reuse a provider from a
-slot that is neither its own nor the default), two providers and two swaps: 181356
+slot that is neither its own nor the default), two providers and two swaps, with every optional branch on: 412102
 distinct states, a few seconds. CI runs it, and the mutants, in the `tlc` job of `formal.yml` on every pull request
 that touches the model or the code it maps. `-deadlock` turns off TLC's deadlock check, as for the lifecycle model: a
 registry whose clients have all closed, or an API torn down, has no action enabled and is not an error.
+
+The constant `Branches` turns three branches on, each off when it is left out:
+
+- `deferred`: the SDK runs a shutdown it decided later than the outcome that decided it (`defer`, `SdkShutOld`);
+- `reuse`: an API an owner tore down is built on again (`ApiReuse`);
+- `retryTimeout`: a registry retry with another provider may time out (`BuildTimeout`).
+
+`Registry.cfg` turns all three on, `Builds.cfg` `retryTimeout`, whose rebinding needs a third instance, and
+`Concurrent.cfg` and the generator (`Generate.cfg.in`) none. The trace check turns all three on.
 
 ## Composition with the lifecycle model
 
@@ -37,27 +46,32 @@ second instance.
 |:--|:--|
 | `Lookup(i, d)` | `FeatureFlagRegistryLive.memoizedClient`: the promise for `d` is in `clients` (or `defaultRef`), so the caller awaits it. The registry keeps a client's promise until the registry closes, so a client shut down on its own is what later callers get; a failed build's until `Evict` |
 | `Check(i, d)` | `memoizedClient`: `lock.withPermit`, no promise for `d` (none yet, or a failed build's evicted: a retry, which is another instance): insert one. The semaphore is held from the lookup to the insert, which is what makes two callers of one domain one build. The insert and the fork of the build are one uninterruptible section, so no step ends between `Check` and `Create`: an interrupt of the caller lands while it waits for the semaphore, before `Check`, or on the promise, after `Create`, and is a stutter in both places |
-| `Create(i, p, own)` | the build, outside the semaphore: `buildClient` picks the domain's provider (`providers(d)`, or the default provider), `ProviderRegistration.register` binds it to the slot. The SDK reuses the state manager of a provider it has registered (`ProviderRepository.isStateManagerRegistered`), so a second domain holds the same wrapper, still `Bound.Managed` and guarded by `ApiInstances.heldByAnother`; only a provider the user registered, in the target or default slot, is `Bound.Foreign` (`Bound.of`, `ProviderStateAccess.boundIn`). `own`: `FeatureFlagsLive.ownsApi`, true for the sole-owner factories, false for a registry client (`addShutdownFinalizer = false`) and for a layer on a shared API. A retry finds the slot holding the failed build's provider, left running for it: the same provider is initialized again first (`ProviderRegistration.retryFailedInitialization`) and bound as before; another one replaces it in the slot (`replaced`), and the replaced one keeps its registration until the SDK or the library ends it |
-| `CreateRefused(i, p)` | the build's binding refused before it binds (`ProviderRegistration.bind`'s `refuseUnheld`, under the API's lock): `p`'s `initialize()` from a timed-out build or swap still runs (`pending`) and no slot holds it, so the SDK would start a second call. The build fails with `ProviderInitializationFailed(StillInitializing)` and nothing bound, and a registry evicts its promise; a binding into a slot that shares the running call is outside the model. Or `ShutdownQueued` (`refuseSwappedOff`, `claimReplaced`): `p` has a shutdown queued and no slot holds it (`SwappedOffUnheld`, `ReplacedUnheld`), or a retry with another provider would move its slot off one a swap or a retry in flight is moving off (`MovingOff`). See *The SDK's queued shutdown* below |
-| `Complete(i)` | `runBuild`: `lock.withPermit(... promise.succeed(client))`. Its provider initialized, so the SDK's `shutDownOld` shuts down a provider it replaced in the slot that no slot holds any more |
+| `Create(i, p, own)` | the build, outside the semaphore: `buildClient` picks the domain's provider (`providers(d)`, or the default provider), `ProviderRegistration.register` binds it to the slot. The SDK reuses the state manager of a provider it has registered (`ProviderRepository.isStateManagerRegistered`), so a second domain holds the same wrapper, still `Bound.Managed` and guarded by `ApiInstances.heldByAnother`; only a provider the user registered, in the target or default slot, is `Bound.Foreign` (`Bound.of`, `ProviderStateAccess.boundIn`). `own`: `FeatureFlagsLive.ownsApi`, true for the sole-owner factories, false for a registry client (`addShutdownFinalizer = false`) and for a layer on a shared API. A retry finds the slot holding the failed build's provider, left running for it: the same provider is initialized again first (`ProviderRegistration.retryFailedInitialization`) and bound as before; another one replaces it in the slot (`replaced`), and the replaced one keeps its registration until the SDK or the library ends it. Refused, as the next row has it, of a provider the SDK has still to shut down (`queued`), and while the owner tears the API down (`tearingDown`, `ApiInstances.registerUnlessTornDown`) |
+| `CreateRefused(i, p)` | the build's binding refused before it binds (`ProviderRegistration.bind`'s `refuseUnheld`, under the API's lock): `p`'s `initialize()` from a timed-out build or swap still runs (`pending`) and no slot holds it, so the SDK would start a second call. The build fails with `ProviderInitializationFailed(StillInitializing)` and nothing bound, and a registry evicts its promise; a binding into a slot that shares the running call is outside the model. Or `ShutdownQueued` (`refuseSwappedOff`, `claimReplaced`): `p` has a shutdown queued and no slot holds it (`SwappedOffUnheld`, `ReplacedUnheld`), or a retry with another provider would move its slot off one a swap or a retry in flight is moving off (`MovingOff`). Or `p` is one the SDK has decided to shut down and not yet has (`queued`, `ManagedProvider.sdkShutDownOwed`). Or the API's owner is tearing it down (`tearingDown`): the build fails with an `IllegalStateException` before it registers. See *The SDK's queued shutdown* below |
+| `Complete(i, defer)` | `runBuild`: `lock.withPermit(... promise.succeed(client))`. Its provider initialized, so the SDK's `shutDownOld` shuts down a provider it replaced in the slot that no slot holds any more, now or, with `defer`, later (`SdkShutOld`) |
 | `BuildFail(i)` | `buildClient`: `awaitReady` failed; `releaseReplacedFailure` ran first (`ReleaseReplaced`, its guard here), then the failed client is kept in `lastFailed` and its child scope closes. Its provider is left running and in its slot, unmarked, so a retry can initialize it again |
-| `BuildTimeout(i, shut)` | a registry build whose provider is still initializing at `initTimeout`: the async build's watchdog marks the client Fatal and shuts the provider down (`shut`, `escalateInitTimeout`), or `awaitReady` runs out first and shuts nothing. The build fails, its provider left in its slot, and its `initialize()` keeps running (`pending`). The code's next retry of that domain (`retryFailedInitialization`) resets a registration whose provider was shut down this way and initializes it again, failing while that `initialize()` or `shutdown()` still runs; the model does not take that retry (#1113). |
+| `BuildTimeout(i, shut)` | a registry build whose provider is still initializing at `initTimeout`: the async build's watchdog marks the client Fatal and shuts the provider down (`shut`, `escalateInitTimeout`), or `awaitReady` runs out first and shuts nothing. The build fails, its provider left in its slot, and its `initialize()` keeps running (`pending`). With `retryTimeout` the build may be a retry with another provider: the provider it replaced then waits on the call that still runs, and binding it is refused until that call settles (`Waiting`). The code's next retry of that domain with the same provider is outside the model (*What is outside the model*) |
 | `Evict(i)` | `runBuild`'s typed-failure branch: `lock.withPermit(remove *> promise.fail(err))` |
 | `ReleaseReplaced(i)` | `releaseReplacedFailure`: a retry with another provider failed too, so the domain's previous failed client (`lastFailed`) runs `shutDownFailedBuild` on its own provider, which the retry replaced, deciding as a failed build does, and only once no slot holds it (`ReleaseShuts`): another domain or the default client may keep it for its own retry, as the SDK's `shutDownOld` does. The SDK would shut it down only on the replacing provider's success. The registry's close releases it too (`leftBehind`), so this step only makes the release prompt |
-| `SwapStart(i, p)` | `FeatureFlagsLive.setProvider`, or `FeatureFlagRegistry.setProvider(d, p)` on the domain's client; one swap per instance, as each instance holds its own swap lock: swaps of different instances, and so of different domains of a registry, overlap. The SDK binds `p` before its `initialize()` runs, so a sibling built on `p` from here shares the attempt. A swap that reaches its binding after a sibling's `initialize()` of `p` has started is refused (`ProviderRegistration.StillInitializing`), and one whose SDK task the sibling's task overtakes still shares it |
+| `SwapStart(i, p)` | `FeatureFlagsLive.setProvider`, or `FeatureFlagRegistry.setProvider(d, p)` on the domain's client; one swap per instance, as each instance holds its own swap lock: swaps of different instances, and so of different domains of a registry, overlap. The SDK binds `p` before its `initialize()` runs, so a sibling built on `p` from here shares the attempt. A swap that reaches its binding after a sibling's `initialize()` of `p` has started is refused (`ProviderRegistration.StillInitializing`), and one whose SDK task the sibling's task overtakes still shares it. Refused of a provider the SDK has still to shut down (`queued`) |
 | `SwapRefused(i, p)` | `FeatureFlagsLive.runSwap`'s claim check, before anything changes: the swap fails with `ShutdownQueued` and nothing moves. A retry with another provider still building holds a claim on the provider it replaced as a swap does. See *The SDK's queued shutdown* below |
-| `SwapDone(i)` | the swap succeeded. The SDK's `shutDownOld` shuts the replaced provider down only when no slot holds its state manager any more; one another slot still holds keeps it |
+| `SwapDone(i, defer)` | the swap succeeded. The SDK's `shutDownOld` shuts the replaced provider down only when no slot holds its state manager any more; one another slot still holds keeps it. With `defer` the swap returns first and that shutdown is still to come (`SdkShutOld`) |
 | `SwapOldShut(i)` | a sibling's binding of the swap's provider shares its registration and its `initialize()` started first: the swap's SDK task finds the call under way, returns at once, and shuts the replaced provider down (`shutDownOld`) when no slot holds it, before the swap's outcome. A rollback then registers it again, as a new registration. Only before the outcome: one after a rollback would shut down a provider the rollback had just registered again |
 | `SwapFailMark(i)` | `runSwap`, the failure branch, setting `failedRegistration`: the instance no longer counts as using `p` (a timed-out swap is not marked: `SwapTimeout`) |
-| `SwapFail(i)` | the swap's rollback: the slot gets its provider back. With no other slot on `p` the SDK shuts it down (`formal/lifecycle` has which of the two does); with one, the SDK skips it and `rollBack`, through `ApiInstances.boundElsewhere`, decides as a failed build does. A rollback that fails too (`cleanupUnboundFailedProvider`) makes the same decision and is not a separate action |
+| `SwapFail(i, defer)` | the swap's rollback: the slot gets its provider back. With no other slot on `p` the SDK shuts it down (`formal/lifecycle` has which of the two does); with one, the SDK skips it and `rollBack`, through `ApiInstances.boundElsewhere`, decides as a failed build does. A rollback that fails too (`cleanupUnboundFailedProvider`) makes the same decision and is not a separate action. With `defer` the SDK's shutdown of `p` comes later (`SdkShutOld`). Not to a provider the SDK has still to shut down: `RollbackRefused` |
+| `RollbackRefused(i)` | `rollBack`, refused as it binds (`refuseSwappedOff`, probe point `RollbackRefused`): a sibling's failed swap to the old provider rolled back off it, and the SDK has decided its shutdown and not yet run it, with no slot holding it. The slot keeps the failed provider, installed again (`LifecycleInput.Reinstall`), and the old one is left to the SDK; an instance not owning the API leaves it to the owner's close too (`releasePrevious`) |
 | `SwapTimeout(i)` | `runSwap`'s timeout branch: no rollback, the new provider stays bound with its `initialize()` running (`pending`), status `Error`. The previous provider `q` is held only by that call, whose success makes the SDK shut it down (`shutDownOld`, `replaced`). An instance that owns its API records `q` (`recordOrphan`, `OrphanedProviders.record`); the orphan list will shut it down (`orphans`) unless a slot the library can see held it when it was recorded (`heldWhenRecorded`): one the user registered, or the library's wrapper a sibling serves. An instance that does not own its API, a registry client or not, records nothing and leaves `q`, the library's wrapper, to the API's owner (`ApiInstances.leaveBehind`, `leftBehind`), whose close releases it if it is still running then. A later build or swap of either provider is refused until the call settles (`refuseSwap`; `Waiting` here) |
-| `InitSettle(p, ok)` | the timed-out swap's provider's `initialize()` settles, and `OrphanedProviders.settle` with it. Returned: the SDK shuts down each provider waiting on it that no slot holds; an orphan of the library's wrapper the SDK skipped, the orphan list shuts down after its wait, unless a slot the library can see holds it (`heldByVisibleSlot`), which is the only reason the SDK skips one here. Threw: the orphan list shuts each orphan down unless a slot the library can see holds one by now (`heldByVisibleSlot`); a user's provider nothing holds is theirs (`abandoned`, `docs/providers.md`); a non-owner's wrapper waits for the close of the API's owner, an instance or the registry (`leftBehind`) |
+| `InitSettle(p, ok, defer)` | the timed-out swap's provider's `initialize()` settles, and `OrphanedProviders.settle` with it. Returned: the SDK shuts down each provider waiting on it that no slot holds; an orphan of the library's wrapper the SDK skipped, the orphan list shuts down after its wait, unless a slot the library can see holds it (`heldByVisibleSlot`), which is the only reason the SDK skips one here. Threw: the orphan list shuts each orphan down unless a slot the library can see holds one by now (`heldByVisibleSlot`); a user's provider nothing holds is theirs (`abandoned`, `docs/providers.md`); a non-owner's wrapper waits for the close of the API's owner, an instance or the registry (`leftBehind`). With `defer` the SDK's shutdowns come later (`SdkShutOld`) |
+| `SdkShutOld(q)` | the SDK's `shutDownOld` task of `q`, decided at an earlier outcome, runs on its executor: `q`'s old state manager is in no slot, so it shuts `q` down whatever holds it by now. A wrapper the library shut down meanwhile absorbs it |
 | `UserBind(d, p)` | the user's own `api.setProvider`, outside the library: an instance built on that provider later holds it as `Bound.Foreign`. Also of one of theirs that only a timed-out swap's pending `initialize()` holds, in a slot the library can see: the orphan list then leaves it. If that call then returns, the SDK's queued shutdown closes it under the new binding, which the model does not follow (unsupported, *The SDK's queued shutdown*) |
 | `FailMark(i)` | the start of `FeatureFlagsLive.shutDownFailedRegistration`, setting `failedRegistration`: from a build's `failedBuild` (`FeatureFlagsFactories`), after a wait that timed out or a provider that failed, or an async build's init deadline (`escalateInitTimeout`), where the instance stays open, `Fatal`. That the provider never became ready is the lifecycle model's `everReady`, so a deadline may fire on any open instance. An owner's failed build goes through `OwnerClose`, on its scope close |
 | `FailDecide(i)` | the rest of it: `LibraryShuts` is `Bound.Managed` and not `ApiInstances.heldByAnother`, whose `serves` skips an instance that failed on the provider. A build's failure then closes its scope; a retry is another instance here |
 | `CloseInstance(i)` | a non-owner's `shutdown` or scope close: `FeatureFlagsLive.teardown(ownsTeardown = false)`, its own state only (the long comment there) |
-| `OwnerClose` | the owner's `shutdown` or scope close: `ApiInstances.retireSiblings` (every other instance on the API retires, `FeatureFlagsLive.retire`), then `ProviderRegistration.boundedApiShutdown`, the SDK's `shutdown`, which shuts every registered provider down once, then `OrphanedProviders.resolveAll`, which shuts down each orphan whose replacement has not settled, then `ApiInstances.releaseLeftBehind`, which shuts down each wrapper a non-owner's timed-out swap replaced that is still running: one whose replacement failed |
+| `OwnerRetire` | the first half of the owner's `shutdown` or scope close: `ApiInstances.whileTearingDown` marks the API, so a build that registers from here is refused, and `ApiInstances.retireSiblings` retires every other instance on it (`FeatureFlagsLive.retire`) |
+| `OwnerClose` | the second half: `ProviderRegistration.boundedApiShutdown`, the SDK's `shutdown`, which shuts every registered provider down once and runs what it had still queued, then `OrphanedProviders.resolveAll`, which shuts down each orphan whose replacement has not settled, then `ApiInstances.releaseLeftBehind`, which shuts down each wrapper a non-owner's timed-out swap replaced that is still running: one whose replacement failed. It works from the instances the first half found, and marks every one of them as torn down (`ApiInstances.markTornDown`) |
 | `RegistryClose` | the registry's layer finalizer, which owns the API with no instance in the owner's role: `ApiInstances.retireAll(api) *> boundedApiShutdown(api)`; every live client, a building one included, is retired, then the API's shutdown shuts every provider its slots hold down once. A provider a retry replaced is no longer in a slot: the SDK's shutdown skips it, so one nobody released leaks (`SharedShutDownOnce`). A timed-out swap's provider's `initialize()` task outlives the API's shutdown and shuts the provider waiting on it down on success (`ApiShuts`). Then `ApiInstances.releaseLeftBehind` shuts down each wrapper a client's timed-out swap, or a retry with another provider, replaced that is still running: one whose replacement failed, or whose build the close interrupted (`buildClient` leaves the domain's last failed wrapper there when a retry with another provider starts) |
+| `ApiReuse` | a layer is built, or the user binds a provider, on an API an owner tore down: `OpenFeatureAPI.shutdown()` resets it with a new `ProviderRepository`. The instances of the earlier API are `gone`. Only while one of them has a close still to come: after that, a reuse changes nothing the model checks |
+| `StaleClose(i)` | the scope close, or a later `shutdown`, of an instance whose API was torn down, by itself or by another owner: `FeatureFlagsLive.apiTornDown` is set, so it retires nobody and leaves the API alone |
 
 ## The variables and the code
 
@@ -84,6 +98,9 @@ second instance.
 | `orphans` | the owner's `OrphanedProviders` entries that the list will shut down: those not `heldWhenRecorded` |
 | `leftBehind` | `ApiInstances.leftBehind` for the API: only the library's wrappers are left there (`leaveBehind`) |
 | `abandoned` | ghost: providers the user registered that the SDK let go when their replacement failed to initialize, with no slot holding them: the user's to shut down, as `docs/providers.md` says |
+| `queued` | the providers whose shutdown the SDK decided and has not yet run: `shutDownOld` tasks on its executor, which `ManagedProvider.oweSdkShutDown` records for the library's own wrappers |
+| `tearingDown` | the mark of `ApiInstances.whileTearingDown`, from the retirement of the siblings to the API's shutdown |
+| `stale` | the instances an API's teardown left with a `shutdown` or scope close still to come: `FeatureFlagsLive.apiTornDown` |
 
 ## What it checks
 
@@ -104,8 +121,16 @@ second instance.
 | `ReplacedReleaseSparesSlotted` (an action property) | a provider released because a registry retry replaced it in its slot is never one another slot still holds (#1111) |
 | `OneInitializeAtATime` (an action property) | no provider whose `initialize()` still runs is registered anew: the SDK starts a call for a new registration only, so no binding starts a second call alongside the running one |
 | `SwapOffNotQueued` | no swap in flight moves off a provider whose shutdown is queued behind another registration's `initialize()`. `Complete` and `InitSettle` shut a replaced provider down by whether a slot holds it, which matches the SDK's test of its state manager only while nothing binds it again under a new one; a failed swap's rollback would |
+| `QueuedNotServed` | a provider the SDK has still to shut down is held by no slot: the late shutdown never closes one that serves. Of the library's wrappers; a user's own provider, see *The SDK's queued shutdown* |
+| `BuildNeverBindsQueuedUnheld`, `SwapNeverBindsQueuedUnheld`, `RollbackNeverBindsQueuedUnheld` (action properties) | the library's rule at each binding: none binds one of its wrappers with a shutdown queued that no slot holds |
+| `StaleCloseSparesReusedApi` (an action property) | the late close of an instance whose API was torn down changes no slot, no instance's phase and no provider on the API |
 
-`Registry.cfg` (two instances, two providers, two swaps) and `Concurrent.cfg` (the same with a third provider, about 900k states) check them all on every run of the `tlc` job. `Builds.cfg` adds a third instance and allows one swap (about 3M states, under half a minute): a build that timed out, the retry that replaced it and a third build on its provider, the shape `OneInitializeAtATime` is for; and a retry with another provider overlapping a swap off the provider it replaces, the shape `SwapOffNotQueued` is for. Two instances reach neither. It checks every invariant too, `FailedWrapperNotAbandoned` included: a registry retry with another provider moves off the provider it replaces, as a swap does, so a failed provider the registry keeps in another slot for a retry is not counted as abandoned. Swaps of different instances overlap in both: the model once allowed one swap per API, and recorded runs of instances swapping at once were rejected until it allowed one per instance.
+Four of these restate a guard of the action they are about, so they hold by construction and only catch an edit that
+drops the guard, as the mutants do: `BuildNeverBindsQueuedUnheld`, `SwapNeverBindsQueuedUnheld`, the `queued` part of
+`RollbackNeverBindsQueuedUnheld`, and `StaleCloseSparesReusedApi`. `QueuedNotServed` states the outcome those guards are
+for.
+
+`Registry.cfg` (two instances, two providers, two swaps, every optional branch) and `Concurrent.cfg` (a third provider, no optional branch, about 1.3M states) check them all on every run of the `tlc` job. `Builds.cfg` adds a third instance and allows one swap (about 4.3M states, a minute): a build that timed out, the retry that replaced it and a third build on its provider, the shape `OneInitializeAtATime` is for; and a retry with another provider overlapping a swap off the provider it replaces, the shape `SwapOffNotQueued` is for. Two instances reach neither. It checks every invariant too, `FailedWrapperNotAbandoned` included: a registry retry with another provider moves off the provider it replaces, as a swap does, so a failed provider the registry keeps in another slot for a retry is not counted as abandoned. Swaps of different instances overlap in both: the model once allowed one swap per API, and recorded runs of instances swapping at once were rejected until it allowed one per instance.
 
 ## Mutants
 
@@ -136,6 +161,11 @@ them one at a time: a mutant usually breaks several, and in one run TLC reports 
 | A build binds a provider still initializing that no slot holds (`refuseUnheld` dropped), at `Builds.cfg`'s three instances | `OneInitializeAtATime` |
 | A retry with another provider takes no claim on the provider it replaces (`claimReplaced` dropped), at three instances and one swap | `SwapOffNotQueued` |
 | A swap off a provider a retry with another provider replaced is let through, at three instances and one swap | `SwapOffNotQueued` |
+| A swap binds a provider the SDK has still to shut down (#1096, #1099) | `SwapNeverBindsQueuedUnheld`, `QueuedNotServed` |
+| A build binds a provider the SDK has still to shut down (#1099, #1107) | `BuildNeverBindsQueuedUnheld`, `QueuedNotServed` |
+| A rollback binds a provider the SDK has still to shut down | `RollbackNeverBindsQueuedUnheld`, `QueuedNotServed` |
+| A build registers between the owner's retirement of its siblings and its API shutdown (#1101) | `ClosedApiServesNone` |
+| The close of an instance whose API was torn down tears the reused API down again (#1106, #1147) | `StaleCloseSparesReusedApi` |
 
 ## The SDK's queued shutdown
 
@@ -165,10 +195,25 @@ provider its own swap claimed binds. A build's binding that replaces a provider 
 for its attempt's `initialize()` (`ProviderRegistration.claimReplaced`), and is refused while another slot's swap or
 build is moving off it, or a timed-out swap's pending call replaced it (`MovingOff`). A named slot the library bound to
 the default slot's provider shares its manager, and a binding there claims it too: the SDK leaves that manager while
-the default slot holds it, but not once the default slot moves off it. So the rollback is never refused for this
-reason, and `SwapOffNotQueued` states it. The user's own binding is outside the library: `UserBind` assumes it never binds
+the default slot holds it, but not once the default slot moves off it. So a claim never refuses the rollback, and
+`SwapOffNotQueued` states it. The user's own binding is outside the library: `UserBind` assumes it never binds
 one a swap in flight is moving off, and `docs/providers.md` calls binding again one a timed-out swap left waiting
 unsupported, as the SDK closes it if that call returns.
+
+The shutdown itself runs later still. The SDK writes the new provider's READY, which is what a swap or a build waits
+for, before it runs `shutDownOld`, so the call that replaced a provider can return, and its claim end, with that
+shutdown still to come (`defer`, `queued`, `SdkShutOld`). Whatever left the shutdown behind, a swap, a rollback of the
+provider it failed on, or a retry with another provider, the library marks its wrapper as owed one
+(`ManagedProvider.oweSdkShutDown`) until it has run, and refuses to bind it meanwhile when no slot holds it: a swap and
+a build in `SwapStart` and `Create`, and a rollback in `RollbackRefused`, which leaves the slot on the failed provider.
+That rollback takes two swaps that cross: `a` moves off `x`, a sibling's swap to `x` fails and rolls back, and `a`'s own
+swap fails before the SDK has shut `x` down. `QueuedNotServed` states the outcome.
+
+The mark is on the library's wrapper. For a provider the user registered there is none (`ApiInstances.shutdownQueued`),
+so nothing refuses it in that window: a swap or a build that binds it, or that same rollback, is closed by the SDK's
+late shutdown while it serves. The model leaves each out and says nothing about those runs: `RollbackRefused` by
+`old \notin userOwned`, `SwapStart` and `Create` because no slot holds the provider any more. The trace check does not
+see them either: it takes a user's provider as shut down at the outcome.
 
 ## What is outside the model
 
@@ -199,7 +244,25 @@ unsupported, as the SDK closes it if that call returns.
   down a second time. The library's wrapper absorbs it, a provider the user bound does not. The model counts the
   SDK's intended single shutdown (`ShutApi`), and the replay waits for the SDK's executor before `OwnerClose` and
   `RegistryClose` (`drainSdk`, `replay-map.md`). `SdkLateShutdownCanarySpec` pins the SDK's behaviour, so an SDK that
-  fixes it turns that spec red, and the drain and the caveat in `docs/providers.md` can go.
+  fixes it turns that spec red, and the drain and the caveat in `docs/providers.md` can go. Likewise while the API is
+  open: the SDK decides by the slots of the moment its task runs, and the model by those of the outcome (`ends`), so a
+  provider another slot still held at the outcome and has left by then is not in `queued`, and whatever binds it in
+  between is closed by that task. The library refuses a rollback to it for `OrphanedProviders.SdkShutDownWait`
+  (`ShutdownUndecided`, #1108; `SharedRollbackLateShutdownSpec`), but not a swap or a build, from a third slot too, nor
+  a rollback after that wait. Worth another look only if the SDK decides by the provider rather than its state manager.
+- **Two owners of one API.** `Create` allows one (`own => owner = None`). The library lets two layers each own an API,
+  and tears it down once for both: the first one's teardown marks the other (`ApiInstances.markTornDown`).
+  `RetiredOwnerCloseSpec` covers it.
+- **A build retired between its registration and its binding.** `Create` is both in one step. The library refuses the
+  binding under the API's lock once the instance is retired; `RetiredOwnerCloseSpec` covers it, and the labeler rejects
+  a run that binds after its instance's teardown.
+- **A registry retry with the same provider after a timed-out build.** The code's retry
+  (`retryFailedInitialization`) resets a registration whose provider the watchdog shut down and initializes it again,
+  and fails while that `initialize()` or `shutdown()` still runs. In the model a retry only gets a new registration
+  (`Register`); whether the wrapper itself starts a new cycle is below it. `RegistryRetryAfterWatchdogSpec` pins it.
+- **A call a registry's close abandoned.** A retry waiting on the state manager must not initialize a provider the
+  close has shut down (#1109). That order is inside `ManagedProvider`'s cycle, and the model has one step for each
+  provider's call. `RegistryRetryAfterCloseSpec` pins it.
 - **A provider the user bound under a domain no instance is on.** The library cannot see that slot, so it wraps the
   provider and initializes it again (`Bound.of`, `docs/providers.md`), and a failure shuts it down. `Create` and
   `SwapStart` exclude it. Upstream `OpenFeatureAPI` has no accessor for a provider's domains.
@@ -226,8 +289,8 @@ unsupported, as the SDK closes it if that call returns.
 
 ## Trace validation
 
-The runs of `ProviderOwnershipShutdownSpec` and `FeatureFlagRegistrySpec` (core), `RegistryFaultSpec` and
-`BoundDomainSpec` (testkit) are checked against the model: every instance on the API records its probe points into one
+The runs of `ProviderOwnershipShutdownSpec`, `FeatureFlagRegistrySpec` and `RegistryBranchesSpec` (core, the last one
+written for the optional branches), `RegistryFaultSpec` and `BoundDomainSpec` (testkit) are checked against the model: every instance on the API records its probe points into one
 sequence, tagged with the instance (`RegistryRecording`, `TraceProbe.forInstance`), and the test records its own steps
 on the API. `trace_labels.py` turns a run into the model's actions (`trace-map.md` maps each to the code and its probe
 point), and TLC searches `RegistryTrace.tla` for a behaviour of the model that takes them, deciding each failure as the
@@ -236,7 +299,7 @@ its instances, domains, providers and swaps.
 
 ```sh
 ZOF_TRACE=1 ZOF_TRACE_DIR=$PWD/traces sbt "core/testOnly zio.openfeature.ProviderOwnershipShutdownSpec \
-  zio.openfeature.FeatureFlagRegistrySpec" "testkit/testOnly zio.openfeature.testkit.RegistryFaultSpec \
+  zio.openfeature.FeatureFlagRegistrySpec zio.openfeature.RegistryBranchesSpec" "testkit/testOnly zio.openfeature.testkit.RegistryFaultSpec \
   zio.openfeature.testkit.BoundDomainSpec"
 python3 validate.py tla2tools.jar CommunityModules-deps.jar traces/registry --reached
 python3 validate.py tla2tools.jar CommunityModules-deps.jar --selftest traces
@@ -244,7 +307,8 @@ python3 preconditions.py tla2tools.jar CommunityModules-deps.jar
 ```
 
 It needs TLC 1.8 and the community modules' `Json`, as `formal/lifecycle`'s check does. `--reached` fails when an action
-other than `Lookup` (unprobed: the memoized `getClient`) is taken by no accepted run. The selftest requires each fixture
+is taken by no accepted run, but for `Lookup` (unprobed: the memoized `getClient`) and the refusals (`CreateRefused`,
+`SwapRefused`, `RollbackRefused`), which the labeler does not read. The selftest requires each fixture
 under `traces/accept` accepted and each under `traces/reject` rejected, and `preconditions.py` that deleting each guard
 the check rests on lets its reject fixture through. A run the model does not cover is skipped, and `validate.py` counts
 the skips per spec and reason (`trace-map.md` lists them). CI runs all of it in the `registry-traces` job of
@@ -262,7 +326,7 @@ The job records both at the base budget on pull requests and main and at ten tim
 watchdog failed that build and a retry follows ("a registry retry after a failure under its build"), about a third of
 the registry simulation's runs.
 
-Its only exception is `Lookup`, which has no probe point. The check fails on any other action no accepted run takes,
+`Lookup` and the refusals are its only exceptions. The check fails on any other action no accepted run takes,
 and reports nothing more than that. The report is the `registry-traces` job's summary in the `Formal model` workflow,
 under "Registry model: actions the recorded runs take", on a pull request that runs the workflow, on `main` and
 nightly. When the job fails, the traces are kept as the `registry-traces` artifact for 14 days.

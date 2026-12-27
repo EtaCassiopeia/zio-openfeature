@@ -33,5 +33,4 @@
 {"seq":33,"point":"ShutdownDone","arg":"","instance":"b1"}
 {"seq":34,"point":"ApplySignal","arg":"ShutdownCompleted","instance":"b1"}
 {"seq":35,"point":"StatusWritten","arg":"NotReady","instance":"b1"}
-{"seq":36,"point":"RetireSiblings","arg":"","instance":"b1"}
 {"seq":37,"point":"ScopeClose","arg":"","instance":"b1"}

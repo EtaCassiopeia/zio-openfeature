@@ -4,6 +4,7 @@ CONSTANTS
     Default = default
     Providers = {p1, p2, p3}
     MaxSwaps = 2
+    Branches = {}
     None = None
     OutDir = "{out}"
     Depth = {depth}

@@ -329,6 +329,7 @@ lazy val core = (project in file("core"))
         ProblemMatcher.make(
           "zio.openfeature.internal.ProviderRegistration.retryFailedInitialization"
         ),                                                                       // non-public: private[openfeature]
+        ProblemMatcher.make("zio.openfeature.FeatureFlagsLive.Call*"),           // non-public: private[openfeature]
         ProblemMatcher.make("zio.openfeature.internal.ManagedProvider.switchTo") // non-public: private[openfeature]
       )
     ))

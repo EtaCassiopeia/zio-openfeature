@@ -2,6 +2,7 @@ package zio.openfeature.testkit
 
 import dev.openfeature.sdk.{FeatureProvider => OFFeatureProvider}
 import zio._
+import zio.openfeature.ProviderStatus
 import zio.openfeature.internal.{LifecycleProbe, ManagedProvider, ProviderNames}
 import zio.openfeature.internal.LifecycleProbe.Point
 
@@ -78,6 +79,24 @@ final class TraceProbe private () extends LifecycleProbe {
         List("provider" -> who.name, "providerInstance" -> who.instance, "pins" -> "inits")
       )
     }
+
+  /** The run starts before its instance is built: a synchronous build is about to register `initial` and wait on its
+    * `initialize()`, and its points follow, as the model's build that has registered and waits. [[buildReturned]] marks
+    * the build's return.
+    */
+  def beginBuilding(initial: OFFeatureProvider): UIO[Unit] =
+    ZIO.succeed {
+      val who = TraceProbe.Who.of(initial)
+      record(
+        "Begin",
+        "building",
+        List("provider" -> who.name, "providerInstance" -> who.instance, "pins" -> "inits")
+      )
+    }
+
+  /** The synchronous build a [[beginBuilding]] run started returned the instance, whose status is then `status`. */
+  def buildReturned(status: ProviderStatus): UIO[Unit] =
+    ZIO.succeed(record("BuildReturned", status.toString, Nil))
 
   /** A `fromAcquireAsync` run starts, on an instance that shuts its API down on release (`owning`), with an `acquire`
     * whose own finalizer shuts the provider down too (`userShuts`).

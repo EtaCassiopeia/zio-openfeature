@@ -1,0 +1,28 @@
+{"seq":0,"point":"BuildBind","arg":"","provider":"a0","providerInstance":"6d5517cf","domain":"lifecycle-branches-A-a91ffb04-e4da-47c4-973e-e6299e5ef970","owns":"true","async":"false","instance":"A"}
+{"seq":1,"point":"InitEntering","arg":"","instance":"A"}
+{"seq":2,"point":"InitEntered","arg":"","instance":"A"}
+{"seq":3,"point":"InitOutcome","arg":"true","provider":"a0","providerInstance":"6d5517cf","instance":"A"}
+{"seq":4,"point":"InitReturned","arg":"","instance":"A"}
+{"seq":5,"point":"DeliverEvent","arg":"PROVIDER_READY","provider":"a0","instance":"A"}
+{"seq":6,"point":"ApplySignal","arg":"EventReady","instance":"A"}
+{"seq":7,"point":"Begin","arg":"building","provider":"b0","providerInstance":"48545a84","pins":"inits"}
+{"seq":8,"point":"InitEntering","arg":"","instance":"B"}
+{"seq":9,"point":"InitEntered","arg":"","instance":"B"}
+{"seq":10,"point":"BuildBind","arg":"","provider":"b0","providerInstance":"48545a84","domain":"lifecycle-branches-B-e39db2a0-fea8-4fe2-a513-c471710d8ae9","owns":"false","async":"false","instance":"B"}
+{"seq":11,"point":"InitOutcome","arg":"true","provider":"b0","providerInstance":"48545a84","instance":"B"}
+{"seq":12,"point":"InitReturned","arg":"","instance":"B"}
+{"seq":13,"point":"RetireSiblings","arg":"","instance":"A"}
+{"seq":14,"point":"ShutdownStart","arg":"","instance":"B"}
+{"seq":15,"point":"ApplySignal","arg":"ShutdownStarted","instance":"B"}
+{"seq":16,"point":"StatusWritten","arg":"ShuttingDown","instance":"B"}
+{"seq":17,"point":"ShutdownDone","arg":"","instance":"B"}
+{"seq":18,"point":"ApplySignal","arg":"ShutdownCompleted","instance":"B"}
+{"seq":19,"point":"StatusWritten","arg":"NotReady","instance":"B"}
+{"seq":20,"point":"ScopeClose","arg":"","instance":"A"}
+{"seq":21,"point":"ProviderShutDown","arg":"1215","provider":"a0","providerInstance":"6d5517cf","caller":"openfeature-provider-thread-2","instance":"A"}
+{"seq":22,"point":"DeliverEvent","arg":"PROVIDER_READY","provider":"b0","instance":"B"}
+{"seq":23,"point":"ShutdownReturned","arg":"1215 true","instance":"A"}
+{"seq":24,"point":"ProviderShutDown","arg":"1216","provider":"b0","providerInstance":"48545a84","caller":"openfeature-provider-thread-1","instance":"B"}
+{"seq":25,"point":"ShutdownReturned","arg":"1216 true","instance":"B"}
+{"seq":26,"point":"BuildReturned","arg":"NotReady"}
+{"seq":27,"point":"ScopeClose","arg":"","instance":"B"}

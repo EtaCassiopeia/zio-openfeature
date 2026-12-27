@@ -23,16 +23,31 @@ installed again gets a new registration, so the SDK shuts it down anyway once th
 returns; in one slot the skip needs the same provider set again, which the model does not take (#711). So `SdkInitOk`
 always queues the previous provider's shutdown, `SdkShutDownOld` runs it later as the SDK's executor does, and two
 guards keep it off a provider that serves again (`BoundNotShutDown`): the step's `HeldBy` refusal while the registration
-that replaced it initializes, and the bounded wait `Admit` asks for once it has returned. The model takes that wait as a
-guard, `~oldPending[p]`, in one step with the refusal. That is sound because `Admit` reads both from one record and the
-swap holds its lock from there on, so the swap starts after the wait with neither guard able to turn false in between,
-except that a sibling on a shared API is not in the model. Time is not modelled, so the case where the bound elapses is
-not in it. The swap proceeds after the bound only when nothing is owed: a slot held the provider when it was replaced,
-so the SDK skips its shutdown. A provider no slot held then is marked as owed the SDK's shutdown until that call
-arrives (`ManagedProvider.sdkShutDownOwed`), and is refused (`StillShuttingDown`) if the bound elapses first, so the
-guard is enforced except for siblings, which the model leaves out. A shutdown that reached the provider and is still
-running when the bound elapses is refused the same way; the model's shutdown is one step, so it has no such state. A rollback that times out is not modelled either (its wait is folded
-into `SwapRollback`), so its handover to the orphan watcher is pinned only by `ProviderHotSwapSpec`.
+that replaced it initializes, and `~oldPending[p]` once it has returned. `Admit` waits for that shutdown, bounded, and
+when the bound elapses with the call still owed (`ManagedProvider.sdkShutDownOwed`) it refuses the swap
+(`StillShuttingDown`), whoever else shut the provider down meanwhile. So the guard is exact: the swap starts only once
+the SDK's call has run. `Admit` reads both from one record and the swap holds its lock from there on, so neither can
+turn false between the check and the start.
+
+Behind the constant `Branches`, the model also takes the branches a single slot with instant waits leaves out. Every
+cfg above sets `Branches = {}`, which leaves their state spaces as they were but for `Shutdowns.cfg`'s, a little smaller
+since a swap back to a provider whose shutdown hangs is refused, as the code refuses it; two more cfgs turn them on, on
+`Shutdowns.cfg`'s bounds. The trace check turns them all on, and `LifecycleBranchesSpec` records a run of each
+("Trace validation"):
+
+| Branch | Actions | Checked by |
+|:--|:--|:--|
+| `watcherElapsed`: the orphan watcher's bounded wait for the SDK's shutdown elapses, and it shuts the provider down itself; the SDK's late call then meets the ended cycle | `OrphanResolvedWaitElapsed`, `SdkShutDownOldAbsorbed` | `Branches.cfg` |
+| `rollbackTimeout`: a rollback's own wait times out, and the restored provider's `initialize()` runs on | `SwapRollbackTimeout` | `Branches.cfg` |
+| `lateReturn`: a `shutdown()` that hung returns after all (a hung call stays `running` until then) | `ShutdownReturnsLate` | `Branches.cfg` |
+| `sibling`: a sibling instance on the API swaps off a provider, and the SDK's shutdown of it is queued for the sibling's slot | `SiblingMovesOff`, `SdkShutDownSibling` | `Siblings.cfg` |
+| `ownerTearDown`: the API's owner retires this instance and tears the API down | `SiblingOwnerTearDown` | `Siblings.cfg` |
+| `build`: behaviours start inside a synchronous build, which the owner may retire before it seeds the status | `InitBuilding`, `BuildSeed` | `Siblings.cfg` |
+
+A shutdown that reaches a provider and hangs keeps it `running` (`ManagedProvider.shutDownRunning`), so a swap back to
+it is refused (`StillShuttingDown`) in every cfg whose providers may hang, and the rollback refuses it too. The init
+watchdog, the only path that shuts down a provider while it stays bound, is outside the model, so there the rollback's
+refusal is unreachable (`RollbackDuringHungShutdownSpec` pins it).
 
 ## What it checks
 
@@ -47,6 +62,7 @@ into `SwapRollback`), so its handover to the orphan watcher is pinned only by `P
 | `NoConcurrentInit` | No provider has `initialize()` entered while an earlier call runs. |
 | `ShutDownAtMostOnce` | No registration of a provider is shut down twice. |
 | `BoundNotShutDown` | While the instance is live, the provider bound to its slot has not been shut down. |
+| `BoundNotShuttingDown` | While the instance is live, no `shutdown()` of the provider bound to its slot is still running, from this registration or an earlier one. |
 | `StatusFollowsSdk` | Outside a swap or shutdown, once the installed provider's events are delivered, the status is the one the SDK's state for it implies (or `Fatal`, which no event leaves), and the slot binds the installed provider. |
 | `InstalledIsBound` | Outside a swap and a shutdown, the provider the instance reports, and shuts down at its close, is the one its slot binds. |
 | `ClosedCleanly` | When the scope of an instance that owns its API closes, nothing is pending and the last registration of every provider the instance registered was shut down exactly once. (One that shares its API leaves its providers to the API's owner.) |
@@ -75,11 +91,28 @@ into `SwapRollback`), so its handover to the orphan watcher is pinned only by `P
 | A provider still initializing is installed again (#669) | `NoConcurrentInit` |
 | A provider a timed-out swap still holds is installed again | `BoundNotShutDown` |
 | A provider a registration still initializing replaced is installed again (an instance sharing its API records no orphans) | `BoundNotShutDown` |
-| A provider whose queued shutdown has not run is installed again: the bounded wait `Admit` asks for removed (#728) | `BoundNotShutDown` |
+| A provider whose queued shutdown has not run is installed again: `Admit`'s wait elapses at its bound and the swap proceeds (#728, #1096) | `BoundNotShutDown` |
 | The swap gate never goes up | `NotReadyDuringSwap` |
 | The swap body is interruptible: an interrupt of the caller skips the outcome and the rollback | `StatusFollowsSdk` |
 | The re-read of the slot after the outcome is interruptible (#717) | `StatusFollowsSdk` |
 | An interrupted swap does not drop its gate | `GateDownWhenIdle` |
+
+And each bug in an optional branch's guards, on the cfg that turns the branch on:
+
+| Bug put back | Cfg | Caught by |
+|:--|:--|:--|
+| The watcher's own shutdown counts as the SDK's: a swap back no longer waits for the SDK's call still queued (#1097) | `Branches.cfg` | `TearDownOnce` (bound and still owed the call), one step before `BoundNotShutDown` |
+| A provider whose `shutdown()` still runs is installed again (#890) | `Branches.cfg` | `BoundNotShuttingDown` |
+| The bind does not read a sibling's queued shutdown (#1099) | `Siblings.cfg` | `BoundNotShutDown` |
+| Neither the swap nor the bind reads a sibling's queued shutdown (#1099) | `Siblings.cfg` | `BoundNotShutDown` |
+| A build the API's owner retired while it waited is seeded (#1100) | `Siblings.cfg` | `FinalNotReady` |
+
+The swap's own refusal of a sibling's queued shutdown is no mutant on its own: the bind refuses the same swap later, and
+removing only the earlier refusal changes no state an invariant reads. No recorded run reaches it either: the sibling
+run is refused at admission, by the shutdown the SDK owes the provider (`SwapRefusedStillShuttingDown`), before the
+swap's own check. `witness.py` also requires each branch reachable on its cfg: a never-predicate per branch
+(`NoWatcherSelfShutdown`, `NoRollbackTimeout`, `NoLateReturn`, `NoStillShuttingDownRefusal`, `NoSiblingQueuedAtBind`,
+`NoOwnerTearDown`, `NoRetiredBuild`) that TLC must report violated.
 
 The re-read that `SwapReconcile` makes would also correct a swap whose outcome reads the wrong status, as the code's
 does. So the #617 mutant is caught by `OutcomeFollowsSettled`, which checks the outcome before that re-read.
@@ -196,7 +229,8 @@ there is one.
 | `SwapDone` | `setProvider`: `Replaced`, `SwapSucceeded(settled)`; `Registration.settle` deciding by the wrapper's `initialize()` outcome |
 | `SwapTimeout` | `setProvider`, timeout branch: `SwapFailed`, `Replaced`, `OrphanRecorded` (`recordOrphan`) |
 | `SwapFailNoRollback` | `setProvider`, failure branch when the previous provider's `initialize()` still runs: `SwapFailed`, `OrphanRecorded` |
-| `SwapRollback` | `setProvider`, failure branch, `rollBack`: `restoreSdkRegistration` (probe point `RollbackBind`), then `Replaced` and `RollbackSucceeded(settled)`; or `cleanupUnboundFailedProvider` when `initialize()` threw, which is `CallShutdown` of the failed provider through `boundedProviderShutdown` (a throw is logged, a hang abandoned at the bound). On a timeout, which the model folds into this step, `Replaced` and `OrphanRecorded` |
+| `SwapRollback` | `setProvider`, failure branch, `rollBack`: `restoreSdkRegistration` (probe point `RollbackBind`), then `Replaced` and `RollbackSucceeded(settled)`; or `cleanupUnboundFailedProvider` when `initialize()` threw, which is `CallShutdown` of the failed provider through `boundedProviderShutdown` (a throw is logged, a hang abandoned at the bound). Not while a `shutdown()` of the previous provider still runs: that is `SwapRollbackRefused` |
+| `SwapRollbackTimeout` | `setProvider`, failure branch, `rollBack`: the restored registration's wait times out (`stillHolds`): `Replaced` (`replacedBy`) and, for an owner, `OrphanRecorded` of the failed provider against the restored registration (`recordOrphan`); the restored provider's `initialize()` runs on. Only with `rollbackTimeout` |
 | `SwapRollbackRefused` | `setProvider`, failure branch, `rollBack`: `restoreSdkRegistration` refused before it binds (the SDK's domain-scoped binding check, a repository shutting down, a stale attachment whose registration still has work queued, the previous provider's `shutdown()` still running after the bounded wait, which makes the action reachable for a single instance), with the slot still binding the failed provider: probe point `RollbackRefused`, `Reinstall` of the failed provider, and `releasePrevious`, which is `CallShutdown` of the previous provider through `boundedProviderShutdown` for an instance that owns its API, or `ApiInstances.leaveBehind` for one that shares it |
 | `SwapRollbackUnbound` | `setProvider`, failure branch: `failedBeforeBinding`, `RollbackUnbound(before)` |
 | `SwapReconcile` | `setProvider`, after every outcome: `GateDown`, probe point `SwapReconcile` (and `LateReady` after a timeout), then `reconcileRegistration`, which reads the binding and the slot and applies their state in one lifecycle step, as the model's action does, and the replay of a deferred watchdog deadline; inside the swap's uninterruptible region, with the lock held |
@@ -206,6 +240,12 @@ there is one.
 | `Emit`, `EmitStaleWhileStarting` | a provider's `emit`; the SDK's `FeatureProviderStateManager.onEmit` |
 | `Deliver` | `EventBridge.onSdkEvent` and `applySdkSignal` |
 | `OrphanResolved` | `OrphanedProviders.settle` on the registration's outcome, after its bounded wait for the SDK's shutdown when `initialize()` returned; otherwise `CallShutdown` of the previous provider through `boundedProviderShutdown`; then `OrphanSettled` |
+| `OrphanResolvedWaitElapsed` | `OrphanedProviders.settle` when that bounded wait elapses with the SDK's shutdown still queued (`shutDownInCycle` false): `CallShutdown` of the previous provider through `boundedProviderShutdown`, then `OrphanSettled`; the provider stays owed the SDK's call. Only with `watcherElapsed` |
+| `SdkShutDownOldAbsorbed` | the SDK's executor running a queued shutdown on a provider whose cycle the watcher already ended: the wrapper's `shutdown()` returns without reaching it (once per cycle) and records nothing. Only with `watcherElapsed`: without it nothing else shuts a provider down while the SDK owes it the call, so `SdkShutDownOld` keeps the call reaching it, and a fault that put such a shutdown in shows as `TearDownOnce` |
+| `ShutdownReturnsLate` | a `shutdown()` that hung returning; the wrapper completes `lastEnded`. Only with `lateReturn` |
+| `SiblingMovesOff`, `SdkShutDownSibling` | a sibling instance's swap off a provider ending, which leaves the SDK's `shutDownOld` of it queued for the sibling's slot, and that shutdown running on the SDK's executor. Only with `sibling` |
+| `SiblingOwnerTearDown` | the API's owner shutting down or closing: `ApiInstances.retireSiblings` (`FeatureFlagsLive.retire`, `ShutdownStarted` and `ShutdownCompleted` under this instance's swap lock), then `boundedApiShutdown`. Only with `ownerTearDown` |
+| `BuildSeed` | the synchronous build's `seedStatus` once `initialize()` returned: `LifecycleInput.Seed`, refused for an instance retired meanwhile. Only with `build`, from `InitBuilding` |
 | `ShutdownStart`, `ShutdownDone` | `FeatureFlagsLive.shutdown`; the teardown's `CallShutdowns` is `boundedApiShutdown` (the SDK shuts the bound provider down and runs the shutdowns it queued) and `orphans.resolveAll` (`boundedProviderShutdown` of each unreleased entry's provider) |
 | `ScopeClose` | the API scope finalizer in `FeatureFlagsFactories`: takes the swap lock, marks the instance closed, then `boundedApiShutdown`, `orphans.resolveAll`, the same `CallShutdowns` as `ShutdownDone` |
 
@@ -249,9 +289,12 @@ own actions (`SdkBind`, `SdkInitOk`, `Emit`, `Deliver`, ...) model what those do
 | `SwapStart` | `~Settling` | assumed | a provider that reports `STALE` from inside `initialize()` is taken at its word, a documented limit (see below) |
 | `SwapStart` | `inits[p] = 0` | enforced | `LifecycleStep.admit`, `StillInitializing`: a provider whose earlier `initialize()` has not returned is refused, however many swaps happened since, and installed again once that call returned; `ProviderHotSwapSpec`, three tests "... is refused while its initialize() runs ...", mutant "a provider still initializing is installed again" (recorded runs carry no provider identity, so no trace fixture can show this one) |
 | `SwapStart` | `~\E q \in All : prevOf[q] = p /\ inits[q] > 0` | enforced | `LifecycleStep.admit`, `HeldBy` (the record's `replaced`): a provider that a registration still initializing replaced is refused until that `initialize()` returns, since its return makes the SDK shut the replaced provider down; the only such guard of an instance that shares its API; `ProviderHotSwapSpec` "an instance that shares its API refuses the provider a timed-out swap replaced until that swap's provider returns", mutant "a provider a registration still initializing replaced is installed again", and "after a rollback that timed out, the failed provider is refused until the restored provider returns" for the rollback case, which the model does not take (no trace fixture: recorded runs carry no provider identity) |
-| `SwapStart` | `~oldPending[p]` | enforced, with a bound | `LifecycleEffect.AwaitSdkShutDown`, which `Admit` asks for and `FeatureFlagsLive.refuseSwap` runs (probe point `AwaitSdkShutDown`): a provider a registration replaced, once that registration's `initialize()` returned, waits for the shutdown the SDK queued on its executor, which would otherwise reach its new cycle. The wait gives up after `OrphanedProviders.SdkShutDownWait`, which the model does not take: the swap then proceeds only for a provider another slot of a shared API held when it was replaced, whose shutdown the SDK skips, and is refused while the SDK still owes the shutdown of one no slot held (`ManagedProvider.sdkShutDownOwed`; `LateSdkShutdownSpec`). `ProviderHotSwapSpec`, the same two tests, "a provider a successful swap replaced waits ...", "a failed provider a successful rollback replaced waits ...", "the wait for the SDK's shutdown is bounded ...", mutant "a provider whose queued shutdown has not run is installed again" (no trace fixture, for the same reason) |
+| `SwapStart` | `~oldPending[p]` | enforced | `LifecycleEffect.AwaitSdkShutDown`, which `Admit` asks for and `FeatureFlagsLive.refuseSwap` runs (probe point `AwaitSdkShutDown`): a provider a registration replaced, once that registration's `initialize()` returned, waits for the shutdown the SDK queued on its executor, which would otherwise reach its new cycle. The wait gives up after `OrphanedProviders.SdkShutDownWait`, and the swap is then refused (`StillShuttingDown`) while the SDK still owes the shutdown (`ManagedProvider.sdkShutDownOwed`), whoever else shut the provider down meanwhile; it proceeds only for a provider another slot of a shared API held when it was replaced, whose shutdown the SDK skips (`LateSdkShutdownSpec`). `ProviderHotSwapSpec`, the same two tests, "a provider a successful swap replaced waits ...", "a failed provider a successful rollback replaced waits ...", "the wait for the SDK's shutdown is bounded ...", mutant "a provider whose queued shutdown has not run is installed again" (no trace fixture, for the same reason) |
 | `SwapStart` | `~\E o \in orphans : o.prev = p` | enforced | `LifecycleStep.admit`, `PendingOrphan` (the record's `orphans`; an instance that owns its API): the provider a timed-out swap replaced is refused until that swap's provider settles, since settling may shut it down; `ProviderHotSwapSpec` "the provider a timed-out swap replaced is refused until the swap's provider settles", mutant "a provider a timed-out swap still holds is installed again" (no trace fixture, for the same reason) |
 | `SwapStart` | `p # bound` | enforced | `setProvider` returns at once, without a swap, when the slot already binds the provider by the SDK's own matching rule (`Bound.alreadyBound`, probe point `SwapSkipped`), since the SDK would reuse that registration and change nothing; `ProviderHotSwapSpec` "installing the bound provider changes nothing". No trace fixture: recorded runs carry no provider identity. No mutant: dropping the guard makes the model run an `initialize()` the SDK does not run, which no invariant observes |
+| `SwapStart` | `~running[p]` | enforced | `LifecycleStep.admit` asks for the wait while a `shutdown()` of the provider still runs (`Admit`'s `shuttingDown`, `ManagedProvider.shutDownRunning`), and the swap is refused (`StillShuttingDown`) if it is still running at the bound; mutant "a provider whose shutdown is still running is installed again" (`Branches.cfg`), `LifecycleBranchesSpec` "a swap back while the SDK's shutdown() of the provider hangs is refused ...", fixture `reject/swap-back-admitted-while-its-shutdown-hangs` |
+| `SwapStart` | `~sibPending[p]` | enforced | `ApiInstances.shutdownQueued`: a swap to a provider a sibling slot's swap moved off while the SDK's shutdown of it is still queued is refused; mutant "no check reads a sibling's queued shutdown" (`Siblings.cfg`), `QueuedShutdownSpec`, fixture `reject/swap-started-to-a-provider-a-sibling-left-queued` (the trace check catches this guard alone, which no mutant can: with it gone the bind still refuses the swap, so no invariant breaks) |
+| `SwapStart` | `~building` | enforced | structural: a synchronous build returns its instance only after it seeded the status, so no swap, shutdown or scope close of it starts before `BuildSeed` |
 | `SwapStart` | `swaps < MaxSwaps` | bound | the swap budget that keeps the state space finite; not a property of the code |
 | `CallerInterrupt` | `swap.phase \in Interruptible`, which is empty | enforced | `runSwap`: the swap body and the re-read of the slot after it are one `.uninterruptible` region, so an interrupt of the caller waits for the swap to finish; `SetProviderInterruptSpec` "interrupted during a swap that times out, a READY dropped while the gate was up is still applied", fixture `reject/swap-without-reconcile`, mutants "the swap body is interruptible" and "the reconcile is interruptible". An interrupt while the caller waits for the lock changes no state, so it has no action |
 | `ShutdownStart` | `lock = "free"` | enforced | `shutdown` runs under `swapLock`; fixtures `reject/shutdown-inside-a-swap` and `reject/recorded-shutdown-without-the-lock` |
@@ -259,8 +302,12 @@ own actions (`SdkBind`, `SdkInitOk`, `Emit`, `Deliver`, ...) model what those do
 | `ShutdownDone`, `ScopeClose` | `~Settling` (in `TearDown`) | assumed | the teardown waits for a provider that reported `STALE` from inside `initialize()` to finish starting; the code tears down regardless. The same documented limit as `SwapStart`'s |
 | `ScopeClose` | `lock = "free"` | enforced | `scopeFinalizer` takes `swapLock`; fixture `reject/swap-without-outcome`, `LifecycleTeardownSpec`, mutant "the scope close does not wait for a swap in flight" |
 | `ScopeClose` | `~closed` | assumed | a scope closes once; not an action a user can repeat |
-| `SdkBindFail` | `~Step.seenBefore` (in `TraceValidation.tla`, not the model) | enforced | the registration refuses a provider that is attached elsewhere or initializing in another registration; a run shows neither for a provider it has already named, so only an unnamed one may be refused; fixture `reject/refused-swap-back-to-a-settled-provider`, `accept/refused-swap-to-a-provider-the-run-has-not-named` |
-| `Init` | `InitWith` or `InitAsync` | both starts | the sync build hands over a `READY` provider, the async build one still initializing (recorded as pending); an async provider whose `initialize()` threw is `InitAsync` followed by `SdkInitFail` |
+| `ShutdownStart`, `ScopeClose` | `~building` | enforced | structural, as `SwapStart`'s |
+| `SdkBind` | `~sibPending[swap.new]` | enforced | the bind-time refusal (`ProviderRegistration`'s `refuseSwappedOff`), for a swap admitted before the sibling moved off the provider; mutant "the bind does not read a sibling's queued shutdown" (`Siblings.cfg`), fixture `reject/bind-admitted-while-a-sibling-left-it-queued` |
+| `SwapRollback`, `SwapRollbackTimeout` | `~running[swap.prev]` | enforced | `restoreSdkRegistration` refuses a previous provider whose `shutdown()` still runs after the bounded wait, which is `SwapRollbackRefused`; unreachable in the model (nothing shuts a provider down while it stays bound but the init watchdog, outside it), so `RollbackDuringHungShutdownSpec` pins it |
+| `BuildSeed` | `~shutDown /\ ~closed` (in the status it writes) | enforced | `LifecycleStep`'s `Seed`, which leaves the status of a retired or closed instance alone; mutant "a build retired while it waits is seeded" (`Siblings.cfg`), fixture `reject/build-retired-before-its-seed-seeded-ready` |
+| `SdkBindFail` | `~Step.seenBefore \/ sibPending[swap.new]` (in `TraceValidation.tla`, not the model) | enforced | the registration refuses a provider that is attached elsewhere or initializing in another registration; a run shows neither for a provider it has already named, so only an unnamed one may be refused, or one a sibling's swap left the SDK's shutdown of queued (the bind-time refusal); fixture `reject/refused-swap-back-to-a-settled-provider`, `accept/refused-swap-to-a-provider-the-run-has-not-named` |
+| `Init` | `InitWith`, `InitAsync`, or `InitBuilding` with `build` | the starts | the sync build hands over a `READY` provider, the async build one still initializing (recorded as pending); an async provider whose `initialize()` threw is `InitAsync` followed by `SdkInitFail`; `InitBuilding` is the sync build before it seeds |
 
 `preconditions.py` checks that each fixture in the table is the run its precondition rules out: it deletes the
 precondition and validates the fixture again, which must then be accepted. The `traces` job runs it with the
@@ -301,12 +348,19 @@ live checks do catch a shutdown that does not wait for a swap in flight (`OneLoc
 ## Trace validation
 
 The model is only worth what it says about the code, so runs of the code are checked against it. With `ZOF_TRACE=1`,
-`LifecycleModelSpec`, `LifecycleInterleavingSpec`, `LifecycleFaultSpec`, `OrphanedProviderSpec`, `ProviderNameSpec`
-and `ChoreographyReplaySpec` record every lifecycle probe point each run passes, one ndjson file per run (`TraceProbe` and `TraceRecording` in
+`LifecycleModelSpec`, `LifecycleInterleavingSpec`, `LifecycleFaultSpec`, `OrphanedProviderSpec`, `ProviderNameSpec`,
+`ChoreographyReplaySpec` and `LifecycleBranchesSpec` record every lifecycle probe point each run passes, one ndjson file per run (`TraceProbe` and `TraceRecording` in
 core's tests, which testkit's tests depend on; `ZOF_TRACE_DIR` sets the directory, `target/traces` by default). A run
-records only when it builds one instance through `FeatureFlagsFactories`, which takes the probe: runs that build
-through a public factory (`fromProvider`, `fromAcquireAsync`), whose build fails, or that build a second instance on
-the same API record nothing.
+records only when it builds through `FeatureFlagsFactories`, which takes the probe: runs that build
+through a public factory (`fromProvider`, `fromAcquireAsync`), or whose build fails, record nothing. A run of several
+instances on one API tags each line with its instance (`TraceProbe.forInstance`) and is checked as the instance its
+`Begin` names sees it (below). `LifecycleBranchesSpec` records the optional branches: a swap back refused while the
+SDK's shutdown of the provider is late, and again after the watcher shut it down itself; a rollback whose own wait
+times out, as owner and as non-owner; a hung `shutdown()` that refuses a swap back and returns late; a swap refused,
+at its start and at its bind, because a sibling's swap left the SDK's shutdown of its provider queued; the API's owner
+retiring a live non-owner and tearing the API down; and a synchronous build the owner retires before it seeds. Its
+runs set up each case with holds at probe points and provider latches, and record each `setProvider` they see refused
+(`SwapRefused<why>`, through `TraceProbe.environment`) once it has returned.
 The concurrent simulation (`ConcurrentSimulationSpec`, in the simulation module) records too: every plan's run, under
 its seeded schedule perturbation, written as `concurrent-<schedule seed>-<id>.ndjson` with the plan beside it
 (`.plan.json`), which replays a rejected run through the simulation's regression corpus. Its runs reach swaps,
@@ -339,6 +393,15 @@ is only reported. The two lists, in `validate.py`:
 | `UNREACHABLE` | `CallerInterrupt` | `Interruptible` is empty: the swap runs uninterruptibly, so an interrupt has no step to land in. |
 | `UNCREDITED` | `Emit` | A provider's event, which TLC's search places wherever a delivery or reconcile can read it. |
 | `UNCREDITED` | `EmitStaleWhileStarting` | A provider's `STALE` while it starts, placed by the search, never recorded. |
+| `UNCREDITED` | `SdkShutDownOldAbsorbed` | A queued SDK shutdown that meets a cycle the watcher ended leaves no record (the wrapper records a cycle's first call only), so the search places it, in a pinned run too. |
+
+The trace check's constants turn every optional branch on (`Branches`, all six): a run takes a branch's step only at
+its label, except two the code records nothing for, which are free where a later label reads them: the absorbed SDK
+shutdown above, and a hung `shutdown()` returning in a run that records no `ShutdownReturnsLate`.
+So a swap admitted while its provider's shutdown hangs is rejected only in a run that records the hang;
+`LifecycleBranchesSpec` asserts the refusal itself. A run with two instances is projected onto the instance under
+test, and the projection follows the other instance's successful swap only: its rollback, which also leaves the failed
+provider's shutdown queued, sets no `sibPending`, and no recorded run takes it.
 
 An `UNREACHABLE` entry that a run starts taking fails until it is removed. An `UNCREDITED` action is left out of the
 verdict either way. A new action of `LifecycleNext` fails the check until a run takes it or a list says why none can.
@@ -427,6 +490,23 @@ request as well as on `main`, nightly and on demand.
 | `InitOutcome(provider, ok)` | `InitOutcome`, which `SdkInitOk` (`ok`) or `SdkInitFail` uses up |
 | `ProviderShutDown` outside a teardown, whose `caller` is the SDK's executor (`openfeature-provider-thread-*`) | `ShutDownOld`, which `SdkShutDownOld` uses up |
 | `ShutdownStart`, `ShutdownDone`, `ScopeClose` | the action of the same name |
+| `SwapRollback` whose rollback bound again (`RollbackBind`), then an `OrphanRecorded` in the same swap (an owner), or the swap's `SwapReconcile` with no `RollbackSucceeded`, `RollbackRefused` or `InitOutcome` of the restored provider between (a non-owner) | `SwapRollbackTimeout`; that `OrphanRecorded` is part of the step |
+| `OrphanDropped` of an entry whose previous provider was shut down off the SDK's executor after its claim, while the watched provider's last `InitOutcome` was ok | `OrphanResolvedWaitElapsed` instead of `OrphanResolved` |
+| The test's `SwapRefusedStillShuttingDown`, `SwapRefusedShutdownQueued` or `SwapRefusedClosed` | `SwapRefused`: no step, a check that the state refuses the swap there (`Refused` in `TraceValidation.tla`) |
+| `ShutdownReturned` outside a teardown, of a call a `StillShuttingDown` refusal of its provider waited on | `ShutdownReturnsLate`, naming the provider |
+| `Begin` with `arg` `building`, which the test records before a synchronous build (`TraceProbe.beginBuilding`), and the test's `BuildReturned` | the run starts from `InitBuilding`; `BuildReturned` is `BuildSeed`, pinned to the status the build returned the instance in |
+| A sibling's swap off `x` ending (its `SwapDone` after `SwapSucceeded`), `x` named by this instance later and not bound by it | `SiblingMovesOff`, naming `x` |
+| The SDK's executor shutting down such an `x` | `SdkShutDownSibling`, naming `x` |
+| The owner's `RetireSiblings` while this instance is live, through the end of the owner's teardown | `SiblingOwnerTearDown`, with the status the retirement wrote last and the teardown's counts over this instance's providers |
+
+A run of several instances is first projected onto the one whose build binds the `Begin` provider (`project` in
+`trace_labels.py`): its own lines, the test's, and the wrapper lines of the providers it registered; a sibling's lines
+become the three sibling labels above or nothing. The fixtures under `traces/accept` include one run per branch label,
+and those under `traces/reject` the behaviours the branches' guards rule out: a swap back admitted before the SDK's
+late shutdown, or while a hung `shutdown()` still runs; a swap started to, or bound to, a provider a sibling's swap
+left queued; and a retired build seeded `Ready`. A swap back admitted after the watcher's own shutdown has no reject
+fixture: the SDK's later call to the ended cycle leaves no record, so a run that installed the provider first reads
+the same as one that waited.
 
 Points carry the provider objects, not names, so that production, whose probe is a no-op, builds nothing: `TraceProbe`
 derives the identity. Each line gains `provider` (the name) and `providerInstance` (the identity hash, which tells apart
@@ -442,8 +522,8 @@ the providers and set the pace on a long trace.
 
 `OrphanResolved` is recorded at the claim, before the settle's wait for the SDK's shutdown, so the entry's step is taken
 from `OrphanDropped`, when it leaves the record (and next the list, which a swap of its provider waits for); the claim is no action. The other points belong to one of those steps, except `SwapSkipped`, a `setProvider` of the bound provider, which is no
-action, and `AwaitSdkShutDown`, the wait `SwapStart`'s guard stands for. A run that reaches `Watchdog`, or records an
-orphan after a rollback (a rollback that timed out), both of which the model leaves out, is skipped. The SDK's
+action, and `AwaitSdkShutDown`, the wait `SwapStart`'s guard stands for. A run that reaches `Watchdog`, which the
+model leaves out, or records an orphan after a rollback that did not time out, is skipped. The SDK's
 other steps are free.
 
 ### Model-based replay
@@ -562,14 +642,28 @@ provider is bound, its own `READY` delivered while the swap still waits, and tha
   gives the SDK's `PROVIDER_READY` time to arrive; the model reads whether `initialize()` returned directly.
 - **Time.** A timeout is an action enabled while `initialize()` runs; how long anything takes is not modelled. `SdkInitOk`
   returns from `initialize()` and writes the slot in one step: for the library, "returned but not yet written" is the same
-  observation as "still running", with the same timeout and the same recovery by the late `READY`.
-- **Several instances on one API.** The model is one instance, owning its API or sharing it (`owns`). The registry
-  and the shared-API topology, with their ownership rules, are `formal/registry` (`Registry.tla`), a coarser model
-  composed with this one by assumption: this one checks each instance's swap protocol, that one who tears the API
-  down, which provider is shut down by whom and how often, and one client per domain. `fromAcquireAsync` on a
-  shared API is an instance like any other there; its switch is not an SDK registration.
+  observation as "still running", with the same timeout and the same recovery by the late `READY`. The bounded waits
+  that elapse with the SDK's call still queued are branches (`watcherElapsed`, `rollbackTimeout`), as is a hung
+  `shutdown()` returning late (`lateReturn`).
+- **Several instances on one API.** The model is one instance, owning its API or sharing it (`owns`), with two of its
+  siblings' steps as branches: a sibling's swap off a provider this instance never registered, whose queued shutdown
+  it must not bind into (`sibling`), and the owner's retirement and teardown of a non-owner, during its build too
+  (`ownerTearDown`, `build`). The registry and the shared-API topology, with their ownership rules, are
+  `formal/registry` (`Registry.tla`), a coarser model composed with this one by assumption: this one checks each
+  instance's swap protocol, that one who tears the API down, which provider is shut down by whom and how often, and
+  one client per domain. Left to it, or to the specs: several APIs on one provider, whose late SDK shutdown the build
+  gate refuses (`LateSdkShutdownSpec`); the owner's teardown against builds starting meanwhile (`formal/registry`);
+  a registration two slots share, whose shutdown a sibling's swap queues while this instance's failed swap rolls back
+  onto it (`SharedRollbackLateShutdownSpec`). `fromAcquireAsync` on a shared API is an instance like any other there;
+  its switch is not an SDK registration.
 - **The async build's init watchdog.** The async start is in (`InitAsync`); its watchdog is not, and
-  `LifecycleInterleavingSpec` covers it.
+  `LifecycleInterleavingSpec` covers it. It is the only path that shuts down the installed provider while that
+  provider stays bound, so it is also what makes the rollback's refusal of a provider whose `shutdown()` still runs
+  reachable (`RollbackDuringHungShutdownSpec`); bringing it in would mean restating `BoundNotShutDown` around a
+  registration the watchdog ended.
+- **A queued SDK shutdown absorbed by an ended cycle.** `SdkShutDownOldAbsorbed` changes only `oldPending`, and no
+  probe point records it: the wrapper's `shutdown()` returns without reaching the provider. Trace validation leaves it
+  free and does not require a recorded run to reach it.
 
 ## Failures and crashes
 
@@ -582,11 +676,13 @@ provider is bound, its own `READY` delivered while the swap still waits, and tha
 | `initialize()` hangs, then throws | `SwapTimeout`, then `SdkInitFail`; `OrphanResolved` reads `ERROR` from a provider whose `initialize()` never returned, and shuts the replaced provider down |
 | The registration is refused before binding | `SdkBindFail`, then `SwapRollbackUnbound` |
 | The rollback's provider fails too | `SwapRollback(ok, r, early)` with `ok = FALSE` and `r` in `{"ERROR", "FATAL"}` |
+| The rollback's wait times out | `SwapRollbackTimeout` (`rollbackTimeout`): the restored provider stays installed and initializing, status `Error`, and an owner watches the failed provider against it |
+| The orphan watcher's bounded wait for the SDK's shutdown elapses | `OrphanResolvedWaitElapsed` (`watcherElapsed`): the watcher shuts the provider down itself, and the SDK's late call meets the ended cycle (`SdkShutDownOldAbsorbed`) |
 | The rollback's registration is refused before it binds, or the previous provider's `shutdown()` still runs after the bounded wait | `SwapRollbackRefused`: the failed provider stays bound and is installed again; the previous provider, bound nowhere, is shut down once by an instance that owns its API |
 | A provider reports a failure at runtime | `Emit(p, "ERROR")` or `Emit(p, "FATAL")`; `Fatal` is sticky (`Apply`), and `StatusFollowsSdk` allows for it |
 | Events arrive late, in any order, or never | `events` is a set, and nothing forces `Deliver` |
 | Shutdown or scope close while work is in flight | Both wait for the swap lock; `TearDown` shuts down the bound provider, the providers whose shutdown the SDK had queued, and the predecessors of the orphans not released |
-| A provider's `shutdown()` throws or hangs | `shutBehaviour[p]`, fixed when the provider is registered (`Behaviours`): every shutdown site goes through `CallShutdowns`, which counts the call and records `shutOutcome[p]` as `ok`, `threw` or `timedOut` (the bound elapsed; time is not modelled, so in the same step). Nothing reads the outcome: the library logs a throw and abandons a hang at its bound, as `boundedProviderShutdown` and `boundedApiShutdown` do, so every invariant holds for every mix, `NoRetryAfterFailure` says no failed call is repeated (today `ShutDownAtMostOnce` implies it; it names the policy for the failed case), and `ShutdownEnds` holds under `FairSpec`. A behaviour per registration multiplies the state space, so `Lifecycle.cfg`, `LifecyclePR.cfg` and `Evaluation.cfg` keep `Behaviours = {"ok"}`; `Shutdowns.cfg` (the liveness bounds, about 23 million distinct states, a few minutes) checks every invariant with the full set on every pull request, `Witness.cfg` uses it too, and `ShutdownsLiveness.cfg` (one swap, providers that return or hang) checks `ShutdownEnds` under `FairSpec` against a hung shutdown, which liveness checking cannot afford on `Liveness.cfg`'s bounds. A `Bound.Foreign` provider, registered with the API outside the instance, is outside this model, which is one instance owning its API; the library shuts one down only when a timed-out swap left it in no slot it can see (`OrphanedProviders`) |
+| A provider's `shutdown()` throws or hangs | `shutBehaviour[p]`, fixed when the provider is registered (`Behaviours`): every shutdown site goes through `CallShutdowns`, which counts the call and records `shutOutcome[p]` as `ok`, `threw` or `timedOut` (the bound elapsed; time is not modelled, so in the same step). Nothing reads the outcome: the library logs a throw and abandons a hang at its bound, as `boundedProviderShutdown` and `boundedApiShutdown` do, so every invariant holds for every mix, `NoRetryAfterFailure` says no failed call is repeated (today `ShutDownAtMostOnce` implies it; it names the policy for the failed case), and `ShutdownEnds` holds under `FairSpec`. A behaviour per registration multiplies the state space, so `Lifecycle.cfg`, `LifecyclePR.cfg` and `Evaluation.cfg` keep `Behaviours = {"ok"}`; `Shutdowns.cfg` (the liveness bounds, about 23 million distinct states, a few minutes) checks every invariant with the full set on every pull request, `Branches.cfg` (the same bounds, providers that return or hang, and the fault branches: about 16 million, a few minutes) checks them with the branches on, `Witness.cfg` uses the liveness bounds too, and `ShutdownsLiveness.cfg` (one swap, providers that return or hang) checks `ShutdownEnds` under `FairSpec` against a hung shutdown, which liveness checking cannot afford on `Liveness.cfg`'s bounds. A `Bound.Foreign` provider, registered with the API outside the instance, is outside this model, which is one instance owning its API; the library shuts one down only when a timed-out swap left it in no slot it can see (`OrphanedProviders`) |
 | A provider dies silently: its evaluations fail or hang, and it emits nothing | `Die(p)`, only with `AllowDeath`: the ghost `dead[p]` is set and nothing else changes, and nothing in the library reads it. Represented, and undetectable by design: see "Silent death" below |
 | The caller of `setProvider` is interrupted | `CallerInterrupt`, enabled only in the swap phases in `Interruptible`, which is empty: the swap body and the re-read after it run uninterruptibly ([design record](../../docs/design/lifecycle.md), #433, #434), and the mutants that make either interruptible are caught. An interrupt while waiting for the lock changes no state; `shutdown` and the scope close are uninterruptible once they hold it (#435) |
 

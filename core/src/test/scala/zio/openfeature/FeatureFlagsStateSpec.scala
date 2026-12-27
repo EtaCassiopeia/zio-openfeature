@@ -10,13 +10,13 @@ object FeatureFlagsStateSpec extends ZIOSpecDefault {
     test("make creates state with empty global context") {
       for {
         state <- FeatureFlagsState.make
-        ctx   <- state.globalContextRef.get
+        ctx   <- state.contextLevels.get.map(_.global)
       } yield assertTrue(ctx == EvaluationContext.empty)
     },
     test("make creates state with empty client context") {
       for {
         state <- FeatureFlagsState.make
-        ctx   <- state.clientContextRef.get
+        ctx   <- state.contextLevels.get.map(_.client)
       } yield assertTrue(ctx == EvaluationContext.empty)
     },
     test("make creates state with empty fiber context") {
@@ -34,8 +34,8 @@ object FeatureFlagsStateSpec extends ZIOSpecDefault {
     test("make creates state with empty hooks list") {
       for {
         state <- FeatureFlagsState.make
-        hooks <- state.hooksRef.get
-      } yield assertTrue(hooks.isEmpty)
+        tiers <- state.hookTiers.get
+      } yield assertTrue(tiers.api.isEmpty, tiers.client.isEmpty)
     },
     test("make creates state with NotReady status") {
       for {

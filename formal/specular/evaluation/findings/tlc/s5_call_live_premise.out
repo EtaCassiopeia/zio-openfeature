@@ -1,0 +1,916 @@
+TLC2 Version 2026.12.06.053005 (rev: ee917f6)
+Running breadth-first search Model-Checking with fp 5 and seed -1728429997647669514 with 1 worker on 10 cores with 981MB heap and 1024MB offheap memory (Mac OS X 27.2.1 aarch64, Eclipse Adoptium 21.0.5 64bit, OffHeapDiskFPSet, DiskStateQueue).
+Parsing file spec/MC.tla
+Parsing file spec/base.tla
+Parsing file $TMPDIR/tlc-15543329680753574044/TLC.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file $TMPDIR/tlc-15543329680753574044/_TLCTrace.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file $TMPDIR/tlc-15543329680753574044/Naturals.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file $TMPDIR/tlc-15543329680753574044/Sequences.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file $TMPDIR/tlc-15543329680753574044/FiniteSets.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file spec/ZioFiberRefs.tla
+Parsing file $TMPDIR/tlc-15543329680753574044/TLCExt.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Parsing file $TMPDIR/tlc-15543329680753574044/Integers.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module ZioFiberRefs
+Semantic processing of module base
+Semantic processing of module TLC
+Semantic processing of module Integers
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module MC
+Linting of module ZioFiberRefs
+Linting of module base
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module MC
+Starting... (2026-12-22 06:35:10)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-22 06:35:10.
+Error: Invariant NoRaceStarted is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ clientHooks = <<>>
+/\ lateUses = {}
+/\ provVal = [k1 |-> "v1"]
+/\ cl = [ E1 |->
+      [ call |-> "None",
+        cpc |-> "None",
+        key |-> "-",
+        ty |-> "-",
+        entered |-> FALSE,
+        cmode |-> "none",
+        win |-> "None",
+        lState |-> "None",
+        lIntr |-> FALSE,
+        timer |-> "None",
+        dpc |-> "None",
+        dIntr |-> FALSE,
+        dUnint |-> FALSE,
+        out |-> "-",
+        hung |-> FALSE,
+        dExit |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        started |-> FALSE,
+        abDone |-> FALSE ] ]
+/\ ev = [ E1 |->
+      [ hooks |-> <<>>,
+        key |-> "-",
+        ty |-> "-",
+        tier |-> "-",
+        timed |-> FALSE,
+        unint |-> FALSE,
+        tx |-> "-",
+        pc |-> "Idle",
+        snapG |-> "-",
+        snapC |-> "-",
+        seenCtx |-> {},
+        tornCtx |-> FALSE,
+        scoped |-> "-",
+        snapApi |-> <<>>,
+        snapClient |-> <<>>,
+        seenHooks |-> {},
+        tornHooks |-> FALSE,
+        composed |-> FALSE,
+        nohooks |-> FALSE,
+        hi |-> 0,
+        ran |-> <<>>,
+        txMiss |-> FALSE,
+        eres |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        efail |-> "none",
+        answered |-> FALSE,
+        slot |-> "None",
+        route |-> "none",
+        cz |->
+            [ intr |-> FALSE,
+              err |-> "none",
+              ok |-> FALSE,
+              fail |-> FALSE,
+              die |-> FALSE ],
+        errStarted |-> FALSE,
+        stageEntered |-> FALSE,
+        intrPending |-> FALSE,
+        interrupted |-> FALSE,
+        bdefect |-> FALSE,
+        adefect |-> FALSE,
+        edefect |-> FALSE,
+        fdefect |-> FALSE,
+        fdetails |-> [kind |-> "unset", val |-> "-", code |-> "none"],
+        callStarted |-> FALSE,
+        entered |-> FALSE,
+        uout |-> "-",
+        uhung |-> FALSE,
+        callRes |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        passedRecheck |-> FALSE,
+        recorded |-> FALSE,
+        recVal |-> "-",
+        final |-> [kind |-> "none", val |-> "-", code |-> "none"] ] ]
+/\ apiHooks = <<>>
+/\ nestLog = {}
+/\ legitCtx = [E1 |-> {"e"}]
+/\ abandoned = 0
+/\ faults = [defect |-> 0, gate |-> 0, intr |-> 0, flag |-> 0, hang |-> 0]
+/\ legitTx = [E1 |-> {"None"}]
+/\ ctxRef = [E1 |-> <<>>]
+/\ servedLog = {}
+/\ pi = [E1 |-> 1]
+/\ result = [ T1 |->
+      [ k1 |->
+            [ ty |-> "-",
+              val |-> "-",
+              has |-> FALSE,
+              err |-> FALSE,
+              src |-> "-" ] ] ]
+/\ globalCtx = "g0"
+/\ scopes = [E1 |-> <<>>]
+/\ cache = [ T1 |->
+      [ k1 |->
+            [ ty |-> "-",
+              val |-> "-",
+              has |-> FALSE,
+              err |-> FALSE,
+              src |-> "-" ] ] ]
+/\ status = "Ready"
+/\ txRef = [E1 |-> <<>>]
+/\ blockState = [T1 |-> "unopened"]
+/\ clientCtx = "c0"
+/\ recLog = {}
+/\ alive = [E1 |-> "running"]
+
+State 2: <CallerStep("E1") line 258, col 5 to line 260, col 23 of module MC>
+/\ clientHooks = <<>>
+/\ lateUses = {}
+/\ provVal = [k1 |-> "v1"]
+/\ cl = [ E1 |->
+      [ call |-> "None",
+        cpc |-> "None",
+        key |-> "-",
+        ty |-> "-",
+        entered |-> FALSE,
+        cmode |-> "none",
+        win |-> "None",
+        lState |-> "None",
+        lIntr |-> FALSE,
+        timer |-> "None",
+        dpc |-> "None",
+        dIntr |-> FALSE,
+        dUnint |-> FALSE,
+        out |-> "-",
+        hung |-> FALSE,
+        dExit |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        started |-> FALSE,
+        abDone |-> FALSE ] ]
+/\ ev = [ E1 |->
+      [ hooks |-> <<>>,
+        key |-> "k1",
+        ty |-> "Str",
+        tier |-> "total",
+        timed |-> TRUE,
+        unint |-> TRUE,
+        tx |-> "-",
+        pc |-> "ReadClientCtx",
+        snapG |-> "g0",
+        snapC |-> "-",
+        seenCtx |-> {<<"g0", "c0">>},
+        tornCtx |-> FALSE,
+        scoped |-> "-",
+        snapApi |-> <<>>,
+        snapClient |-> <<>>,
+        seenHooks |-> {},
+        tornHooks |-> FALSE,
+        composed |-> FALSE,
+        nohooks |-> FALSE,
+        hi |-> 0,
+        ran |-> <<>>,
+        txMiss |-> FALSE,
+        eres |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        efail |-> "none",
+        answered |-> FALSE,
+        slot |-> "None",
+        route |-> "none",
+        cz |->
+            [ intr |-> FALSE,
+              err |-> "none",
+              ok |-> FALSE,
+              fail |-> FALSE,
+              die |-> FALSE ],
+        errStarted |-> FALSE,
+        stageEntered |-> FALSE,
+        intrPending |-> FALSE,
+        interrupted |-> FALSE,
+        bdefect |-> FALSE,
+        adefect |-> FALSE,
+        edefect |-> FALSE,
+        fdefect |-> FALSE,
+        fdetails |-> [kind |-> "unset", val |-> "-", code |-> "none"],
+        callStarted |-> FALSE,
+        entered |-> FALSE,
+        uout |-> "-",
+        uhung |-> FALSE,
+        callRes |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        passedRecheck |-> FALSE,
+        recorded |-> FALSE,
+        recVal |-> "-",
+        final |-> [kind |-> "none", val |-> "-", code |-> "none"] ] ]
+/\ apiHooks = <<>>
+/\ nestLog = {}
+/\ legitCtx = [E1 |-> {"e"}]
+/\ abandoned = 0
+/\ faults = [defect |-> 0, gate |-> 0, intr |-> 0, flag |-> 0, hang |-> 0]
+/\ legitTx = [E1 |-> {"None"}]
+/\ ctxRef = [E1 |-> <<>>]
+/\ servedLog = {}
+/\ pi = [E1 |-> 1]
+/\ result = [ T1 |->
+      [ k1 |->
+            [ ty |-> "-",
+              val |-> "-",
+              has |-> FALSE,
+              err |-> FALSE,
+              src |-> "-" ] ] ]
+/\ globalCtx = "g0"
+/\ scopes = [E1 |-> <<>>]
+/\ cache = [ T1 |->
+      [ k1 |->
+            [ ty |-> "-",
+              val |-> "-",
+              has |-> FALSE,
+              err |-> FALSE,
+              src |-> "-" ] ] ]
+/\ status = "Ready"
+/\ txRef = [E1 |-> <<>>]
+/\ blockState = [T1 |-> "unopened"]
+/\ clientCtx = "c0"
+/\ recLog = {}
+/\ alive = [E1 |-> "running"]
+
+State 3: <CallerStep("E1") line 258, col 5 to line 260, col 23 of module MC>
+/\ clientHooks = <<>>
+/\ lateUses = {}
+/\ provVal = [k1 |-> "v1"]
+/\ cl = [ E1 |->
+      [ call |-> "None",
+        cpc |-> "None",
+        key |-> "-",
+        ty |-> "-",
+        entered |-> FALSE,
+        cmode |-> "none",
+        win |-> "None",
+        lState |-> "None",
+        lIntr |-> FALSE,
+        timer |-> "None",
+        dpc |-> "None",
+        dIntr |-> FALSE,
+        dUnint |-> FALSE,
+        out |-> "-",
+        hung |-> FALSE,
+        dExit |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        started |-> FALSE,
+        abDone |-> FALSE ] ]
+/\ ev = [ E1 |->
+      [ hooks |-> <<>>,
+        key |-> "k1",
+        ty |-> "Str",
+        tier |-> "total",
+        timed |-> TRUE,
+        unint |-> TRUE,
+        tx |-> "-",
+        pc |-> "ReadApiHooks",
+        snapG |-> "g0",
+        snapC |-> "c0",
+        seenCtx |-> {<<"g0", "c0">>},
+        tornCtx |-> FALSE,
+        scoped |-> "e",
+        snapApi |-> <<>>,
+        snapClient |-> <<>>,
+        seenHooks |-> {},
+        tornHooks |-> FALSE,
+        composed |-> FALSE,
+        nohooks |-> FALSE,
+        hi |-> 0,
+        ran |-> <<>>,
+        txMiss |-> FALSE,
+        eres |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        efail |-> "none",
+        answered |-> FALSE,
+        slot |-> "None",
+        route |-> "none",
+        cz |->
+            [ intr |-> FALSE,
+              err |-> "none",
+              ok |-> FALSE,
+              fail |-> FALSE,
+              die |-> FALSE ],
+        errStarted |-> FALSE,
+        stageEntered |-> FALSE,
+        intrPending |-> FALSE,
+        interrupted |-> FALSE,
+        bdefect |-> FALSE,
+        adefect |-> FALSE,
+        edefect |-> FALSE,
+        fdefect |-> FALSE,
+        fdetails |-> [kind |-> "unset", val |-> "-", code |-> "none"],
+        callStarted |-> FALSE,
+        entered |-> FALSE,
+        uout |-> "-",
+        uhung |-> FALSE,
+        callRes |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        passedRecheck |-> FALSE,
+        recorded |-> FALSE,
+        recVal |-> "-",
+        final |-> [kind |-> "none", val |-> "-", code |-> "none"] ] ]
+/\ apiHooks = <<>>
+/\ nestLog = {}
+/\ legitCtx = [E1 |-> {"e"}]
+/\ abandoned = 0
+/\ faults = [defect |-> 0, gate |-> 0, intr |-> 0, flag |-> 0, hang |-> 0]
+/\ legitTx = [E1 |-> {"None"}]
+/\ ctxRef = [E1 |-> <<>>]
+/\ servedLog = {}
+/\ pi = [E1 |-> 1]
+/\ result = [ T1 |->
+      [ k1 |->
+            [ ty |-> "-",
+              val |-> "-",
+              has |-> FALSE,
+              err |-> FALSE,
+              src |-> "-" ] ] ]
+/\ globalCtx = "g0"
+/\ scopes = [E1 |-> <<>>]
+/\ cache = [ T1 |->
+      [ k1 |->
+            [ ty |-> "-",
+              val |-> "-",
+              has |-> FALSE,
+              err |-> FALSE,
+              src |-> "-" ] ] ]
+/\ status = "Ready"
+/\ txRef = [E1 |-> <<>>]
+/\ blockState = [T1 |-> "unopened"]
+/\ clientCtx = "c0"
+/\ recLog = {}
+/\ alive = [E1 |-> "running"]
+
+State 4: <CallerStep("E1") line 258, col 5 to line 260, col 23 of module MC>
+/\ clientHooks = <<>>
+/\ lateUses = {}
+/\ provVal = [k1 |-> "v1"]
+/\ cl = [ E1 |->
+      [ call |-> "None",
+        cpc |-> "None",
+        key |-> "-",
+        ty |-> "-",
+        entered |-> FALSE,
+        cmode |-> "none",
+        win |-> "None",
+        lState |-> "None",
+        lIntr |-> FALSE,
+        timer |-> "None",
+        dpc |-> "None",
+        dIntr |-> FALSE,
+        dUnint |-> FALSE,
+        out |-> "-",
+        hung |-> FALSE,
+        dExit |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        started |-> FALSE,
+        abDone |-> FALSE ] ]
+/\ ev = [ E1 |->
+      [ hooks |-> <<>>,
+        key |-> "k1",
+        ty |-> "Str",
+        tier |-> "total",
+        timed |-> TRUE,
+        unint |-> TRUE,
+        tx |-> "-",
+        pc |-> "ReadClientHooks",
+        snapG |-> "g0",
+        snapC |-> "c0",
+        seenCtx |-> {<<"g0", "c0">>},
+        tornCtx |-> FALSE,
+        scoped |-> "e",
+        snapApi |-> <<>>,
+        snapClient |-> <<>>,
+        seenHooks |-> {<<<<>>, <<>>>>},
+        tornHooks |-> FALSE,
+        composed |-> FALSE,
+        nohooks |-> FALSE,
+        hi |-> 0,
+        ran |-> <<>>,
+        txMiss |-> FALSE,
+        eres |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        efail |-> "none",
+        answered |-> FALSE,
+        slot |-> "None",
+        route |-> "none",
+        cz |->
+            [ intr |-> FALSE,
+              err |-> "none",
+              ok |-> FALSE,
+              fail |-> FALSE,
+              die |-> FALSE ],
+        errStarted |-> FALSE,
+        stageEntered |-> FALSE,
+        intrPending |-> FALSE,
+        interrupted |-> FALSE,
+        bdefect |-> FALSE,
+        adefect |-> FALSE,
+        edefect |-> FALSE,
+        fdefect |-> FALSE,
+        fdetails |-> [kind |-> "unset", val |-> "-", code |-> "none"],
+        callStarted |-> FALSE,
+        entered |-> FALSE,
+        uout |-> "-",
+        uhung |-> FALSE,
+        callRes |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        passedRecheck |-> FALSE,
+        recorded |-> FALSE,
+        recVal |-> "-",
+        final |-> [kind |-> "none", val |-> "-", code |-> "none"] ] ]
+/\ apiHooks = <<>>
+/\ nestLog = {}
+/\ legitCtx = [E1 |-> {"e"}]
+/\ abandoned = 0
+/\ faults = [defect |-> 0, gate |-> 0, intr |-> 0, flag |-> 0, hang |-> 0]
+/\ legitTx = [E1 |-> {"None"}]
+/\ ctxRef = [E1 |-> <<>>]
+/\ servedLog = {}
+/\ pi = [E1 |-> 1]
+/\ result = [ T1 |->
+      [ k1 |->
+            [ ty |-> "-",
+              val |-> "-",
+              has |-> FALSE,
+              err |-> FALSE,
+              src |-> "-" ] ] ]
+/\ globalCtx = "g0"
+/\ scopes = [E1 |-> <<>>]
+/\ cache = [ T1 |->
+      [ k1 |->
+            [ ty |-> "-",
+              val |-> "-",
+              has |-> FALSE,
+              err |-> FALSE,
+              src |-> "-" ] ] ]
+/\ status = "Ready"
+/\ txRef = [E1 |-> <<>>]
+/\ blockState = [T1 |-> "unopened"]
+/\ clientCtx = "c0"
+/\ recLog = {}
+/\ alive = [E1 |-> "running"]
+
+State 5: <CallerStep("E1") line 258, col 5 to line 260, col 23 of module MC>
+/\ clientHooks = <<>>
+/\ lateUses = {}
+/\ provVal = [k1 |-> "v1"]
+/\ cl = [ E1 |->
+      [ call |-> "None",
+        cpc |-> "None",
+        key |-> "-",
+        ty |-> "-",
+        entered |-> FALSE,
+        cmode |-> "none",
+        win |-> "None",
+        lState |-> "None",
+        lIntr |-> FALSE,
+        timer |-> "None",
+        dpc |-> "None",
+        dIntr |-> FALSE,
+        dUnint |-> FALSE,
+        out |-> "-",
+        hung |-> FALSE,
+        dExit |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        started |-> FALSE,
+        abDone |-> FALSE ] ]
+/\ ev = [ E1 |->
+      [ hooks |-> <<>>,
+        key |-> "k1",
+        ty |-> "Str",
+        tier |-> "total",
+        timed |-> TRUE,
+        unint |-> TRUE,
+        tx |-> "-",
+        pc |-> "TxLookup",
+        snapG |-> "g0",
+        snapC |-> "c0",
+        seenCtx |-> {<<"g0", "c0">>},
+        tornCtx |-> FALSE,
+        scoped |-> "e",
+        snapApi |-> <<>>,
+        snapClient |-> <<>>,
+        seenHooks |-> {<<<<>>, <<>>>>},
+        tornHooks |-> FALSE,
+        composed |-> TRUE,
+        nohooks |-> TRUE,
+        hi |-> 0,
+        ran |-> <<>>,
+        txMiss |-> FALSE,
+        eres |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        efail |-> "none",
+        answered |-> FALSE,
+        slot |-> "None",
+        route |-> "none",
+        cz |->
+            [ intr |-> FALSE,
+              err |-> "none",
+              ok |-> FALSE,
+              fail |-> FALSE,
+              die |-> FALSE ],
+        errStarted |-> FALSE,
+        stageEntered |-> FALSE,
+        intrPending |-> FALSE,
+        interrupted |-> FALSE,
+        bdefect |-> FALSE,
+        adefect |-> FALSE,
+        edefect |-> FALSE,
+        fdefect |-> FALSE,
+        fdetails |-> [kind |-> "unset", val |-> "-", code |-> "none"],
+        callStarted |-> FALSE,
+        entered |-> FALSE,
+        uout |-> "-",
+        uhung |-> FALSE,
+        callRes |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        passedRecheck |-> FALSE,
+        recorded |-> FALSE,
+        recVal |-> "-",
+        final |-> [kind |-> "none", val |-> "-", code |-> "none"] ] ]
+/\ apiHooks = <<>>
+/\ nestLog = {}
+/\ legitCtx = [E1 |-> {"e"}]
+/\ abandoned = 0
+/\ faults = [defect |-> 0, gate |-> 0, intr |-> 0, flag |-> 0, hang |-> 0]
+/\ legitTx = [E1 |-> {"None"}]
+/\ ctxRef = [E1 |-> <<>>]
+/\ servedLog = {}
+/\ pi = [E1 |-> 1]
+/\ result = [ T1 |->
+      [ k1 |->
+            [ ty |-> "-",
+              val |-> "-",
+              has |-> FALSE,
+              err |-> FALSE,
+              src |-> "-" ] ] ]
+/\ globalCtx = "g0"
+/\ scopes = [E1 |-> <<>>]
+/\ cache = [ T1 |->
+      [ k1 |->
+            [ ty |-> "-",
+              val |-> "-",
+              has |-> FALSE,
+              err |-> FALSE,
+              src |-> "-" ] ] ]
+/\ status = "Ready"
+/\ txRef = [E1 |-> <<>>]
+/\ blockState = [T1 |-> "unopened"]
+/\ clientCtx = "c0"
+/\ recLog = {}
+/\ alive = [E1 |-> "running"]
+
+State 6: <CallerStep("E1") line 258, col 5 to line 260, col 23 of module MC>
+/\ clientHooks = <<>>
+/\ lateUses = {}
+/\ provVal = [k1 |-> "v1"]
+/\ cl = [ E1 |->
+      [ call |-> "None",
+        cpc |-> "None",
+        key |-> "-",
+        ty |-> "-",
+        entered |-> FALSE,
+        cmode |-> "none",
+        win |-> "None",
+        lState |-> "None",
+        lIntr |-> FALSE,
+        timer |-> "None",
+        dpc |-> "None",
+        dIntr |-> FALSE,
+        dUnint |-> FALSE,
+        out |-> "-",
+        hung |-> FALSE,
+        dExit |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        started |-> FALSE,
+        abDone |-> FALSE ] ]
+/\ ev = [ E1 |->
+      [ hooks |-> <<>>,
+        key |-> "k1",
+        ty |-> "Str",
+        tier |-> "total",
+        timed |-> TRUE,
+        unint |-> TRUE,
+        tx |-> "None",
+        pc |-> "GateStatus",
+        snapG |-> "g0",
+        snapC |-> "c0",
+        seenCtx |-> {<<"g0", "c0">>},
+        tornCtx |-> FALSE,
+        scoped |-> "e",
+        snapApi |-> <<>>,
+        snapClient |-> <<>>,
+        seenHooks |-> {<<<<>>, <<>>>>},
+        tornHooks |-> FALSE,
+        composed |-> TRUE,
+        nohooks |-> TRUE,
+        hi |-> 0,
+        ran |-> <<>>,
+        txMiss |-> FALSE,
+        eres |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        efail |-> "none",
+        answered |-> FALSE,
+        slot |-> "None",
+        route |-> "none",
+        cz |->
+            [ intr |-> FALSE,
+              err |-> "none",
+              ok |-> FALSE,
+              fail |-> FALSE,
+              die |-> FALSE ],
+        errStarted |-> FALSE,
+        stageEntered |-> FALSE,
+        intrPending |-> FALSE,
+        interrupted |-> FALSE,
+        bdefect |-> FALSE,
+        adefect |-> FALSE,
+        edefect |-> FALSE,
+        fdefect |-> FALSE,
+        fdetails |-> [kind |-> "unset", val |-> "-", code |-> "none"],
+        callStarted |-> FALSE,
+        entered |-> FALSE,
+        uout |-> "-",
+        uhung |-> FALSE,
+        callRes |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        passedRecheck |-> FALSE,
+        recorded |-> FALSE,
+        recVal |-> "-",
+        final |-> [kind |-> "none", val |-> "-", code |-> "none"] ] ]
+/\ apiHooks = <<>>
+/\ nestLog = {}
+/\ legitCtx = [E1 |-> {"e"}]
+/\ abandoned = 0
+/\ faults = [defect |-> 0, gate |-> 0, intr |-> 0, flag |-> 0, hang |-> 0]
+/\ legitTx = [E1 |-> {"None"}]
+/\ ctxRef = [E1 |-> <<>>]
+/\ servedLog = {}
+/\ pi = [E1 |-> 1]
+/\ result = [ T1 |->
+      [ k1 |->
+            [ ty |-> "-",
+              val |-> "-",
+              has |-> FALSE,
+              err |-> FALSE,
+              src |-> "-" ] ] ]
+/\ globalCtx = "g0"
+/\ scopes = [E1 |-> <<>>]
+/\ cache = [ T1 |->
+      [ k1 |->
+            [ ty |-> "-",
+              val |-> "-",
+              has |-> FALSE,
+              err |-> FALSE,
+              src |-> "-" ] ] ]
+/\ status = "Ready"
+/\ txRef = [E1 |-> <<>>]
+/\ blockState = [T1 |-> "unopened"]
+/\ clientCtx = "c0"
+/\ recLog = {}
+/\ alive = [E1 |-> "running"]
+
+State 7: <CallerStep("E1") line 258, col 5 to line 260, col 23 of module MC>
+/\ clientHooks = <<>>
+/\ lateUses = {}
+/\ provVal = [k1 |-> "v1"]
+/\ cl = [ E1 |->
+      [ call |-> "None",
+        cpc |-> "None",
+        key |-> "-",
+        ty |-> "-",
+        entered |-> FALSE,
+        cmode |-> "none",
+        win |-> "None",
+        lState |-> "None",
+        lIntr |-> FALSE,
+        timer |-> "None",
+        dpc |-> "None",
+        dIntr |-> FALSE,
+        dUnint |-> FALSE,
+        out |-> "-",
+        hung |-> FALSE,
+        dExit |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        started |-> FALSE,
+        abDone |-> FALSE ] ]
+/\ ev = [ E1 |->
+      [ hooks |-> <<>>,
+        key |-> "k1",
+        ty |-> "Str",
+        tier |-> "total",
+        timed |-> TRUE,
+        unint |-> TRUE,
+        tx |-> "None",
+        pc |-> "CapCheck",
+        snapG |-> "g0",
+        snapC |-> "c0",
+        seenCtx |-> {<<"g0", "c0">>},
+        tornCtx |-> FALSE,
+        scoped |-> "e",
+        snapApi |-> <<>>,
+        snapClient |-> <<>>,
+        seenHooks |-> {<<<<>>, <<>>>>},
+        tornHooks |-> FALSE,
+        composed |-> TRUE,
+        nohooks |-> TRUE,
+        hi |-> 0,
+        ran |-> <<>>,
+        txMiss |-> FALSE,
+        eres |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        efail |-> "none",
+        answered |-> FALSE,
+        slot |-> "None",
+        route |-> "none",
+        cz |->
+            [ intr |-> FALSE,
+              err |-> "none",
+              ok |-> FALSE,
+              fail |-> FALSE,
+              die |-> FALSE ],
+        errStarted |-> FALSE,
+        stageEntered |-> FALSE,
+        intrPending |-> FALSE,
+        interrupted |-> FALSE,
+        bdefect |-> FALSE,
+        adefect |-> FALSE,
+        edefect |-> FALSE,
+        fdefect |-> FALSE,
+        fdetails |-> [kind |-> "unset", val |-> "-", code |-> "none"],
+        callStarted |-> FALSE,
+        entered |-> FALSE,
+        uout |-> "-",
+        uhung |-> FALSE,
+        callRes |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        passedRecheck |-> FALSE,
+        recorded |-> FALSE,
+        recVal |-> "-",
+        final |-> [kind |-> "none", val |-> "-", code |-> "none"] ] ]
+/\ apiHooks = <<>>
+/\ nestLog = {}
+/\ legitCtx = [E1 |-> {"e"}]
+/\ abandoned = 0
+/\ faults = [defect |-> 0, gate |-> 0, intr |-> 0, flag |-> 0, hang |-> 0]
+/\ legitTx = [E1 |-> {"None"}]
+/\ ctxRef = [E1 |-> <<>>]
+/\ servedLog = {}
+/\ pi = [E1 |-> 1]
+/\ result = [ T1 |->
+      [ k1 |->
+            [ ty |-> "-",
+              val |-> "-",
+              has |-> FALSE,
+              err |-> FALSE,
+              src |-> "-" ] ] ]
+/\ globalCtx = "g0"
+/\ scopes = [E1 |-> <<>>]
+/\ cache = [ T1 |->
+      [ k1 |->
+            [ ty |-> "-",
+              val |-> "-",
+              has |-> FALSE,
+              err |-> FALSE,
+              src |-> "-" ] ] ]
+/\ status = "Ready"
+/\ txRef = [E1 |-> <<>>]
+/\ blockState = [T1 |-> "unopened"]
+/\ clientCtx = "c0"
+/\ recLog = {}
+/\ alive = [E1 |-> "running"]
+
+State 8: <CallerStep("E1") line 258, col 5 to line 260, col 23 of module MC>
+/\ clientHooks = <<>>
+/\ lateUses = {}
+/\ provVal = [k1 |-> "v1"]
+/\ cl = [ E1 |->
+      [ call |-> "NotStarted",
+        cpc |-> "Racing",
+        key |-> "k1",
+        ty |-> "Str",
+        entered |-> FALSE,
+        cmode |-> "none",
+        win |-> "None",
+        lState |-> "Starting",
+        lIntr |-> FALSE,
+        timer |-> "Sleeping",
+        dpc |-> "None",
+        dIntr |-> FALSE,
+        dUnint |-> TRUE,
+        out |-> "-",
+        hung |-> FALSE,
+        dExit |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        started |-> FALSE,
+        abDone |-> FALSE ] ]
+/\ ev = [ E1 |->
+      [ hooks |-> <<>>,
+        key |-> "k1",
+        ty |-> "Str",
+        tier |-> "total",
+        timed |-> TRUE,
+        unint |-> TRUE,
+        tx |-> "None",
+        pc |-> "Racing",
+        snapG |-> "g0",
+        snapC |-> "c0",
+        seenCtx |-> {<<"g0", "c0">>},
+        tornCtx |-> FALSE,
+        scoped |-> "e",
+        snapApi |-> <<>>,
+        snapClient |-> <<>>,
+        seenHooks |-> {<<<<>>, <<>>>>},
+        tornHooks |-> FALSE,
+        composed |-> TRUE,
+        nohooks |-> TRUE,
+        hi |-> 0,
+        ran |-> <<>>,
+        txMiss |-> FALSE,
+        eres |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        efail |-> "none",
+        answered |-> FALSE,
+        slot |-> "None",
+        route |-> "none",
+        cz |->
+            [ intr |-> FALSE,
+              err |-> "none",
+              ok |-> FALSE,
+              fail |-> FALSE,
+              die |-> FALSE ],
+        errStarted |-> FALSE,
+        stageEntered |-> FALSE,
+        intrPending |-> FALSE,
+        interrupted |-> FALSE,
+        bdefect |-> FALSE,
+        adefect |-> FALSE,
+        edefect |-> FALSE,
+        fdefect |-> FALSE,
+        fdetails |-> [kind |-> "unset", val |-> "-", code |-> "none"],
+        callStarted |-> FALSE,
+        entered |-> FALSE,
+        uout |-> "-",
+        uhung |-> FALSE,
+        callRes |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        passedRecheck |-> FALSE,
+        recorded |-> FALSE,
+        recVal |-> "-",
+        final |-> [kind |-> "none", val |-> "-", code |-> "none"] ] ]
+/\ apiHooks = <<>>
+/\ nestLog = {}
+/\ legitCtx = [E1 |-> {"e"}]
+/\ abandoned = 0
+/\ faults = [defect |-> 0, gate |-> 0, intr |-> 0, flag |-> 0, hang |-> 0]
+/\ legitTx = [E1 |-> {"None"}]
+/\ ctxRef = [E1 |-> <<>>]
+/\ servedLog = {}
+/\ pi = [E1 |-> 1]
+/\ result = [ T1 |->
+      [ k1 |->
+            [ ty |-> "-",
+              val |-> "-",
+              has |-> FALSE,
+              err |-> FALSE,
+              src |-> "-" ] ] ]
+/\ globalCtx = "g0"
+/\ scopes = [E1 |-> <<>>]
+/\ cache = [ T1 |->
+      [ k1 |->
+            [ ty |-> "-",
+              val |-> "-",
+              has |-> FALSE,
+              err |-> FALSE,
+              src |-> "-" ] ] ]
+/\ status = "Ready"
+/\ txRef = [E1 |-> <<>>]
+/\ blockState = [T1 |-> "unopened"]
+/\ clientCtx = "c0"
+/\ recLog = {}
+/\ alive = [E1 |-> "running"]
+
+13 states generated, 8 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 8.
+Finished in 00s at (2026-12-22 06:35:10)
+Trace exploration spec path: ./MC_TTrace_1797939310.tla

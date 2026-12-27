@@ -37,7 +37,7 @@ and runs them on every build, twice: the `conformance` module runs them with Cuc
 | Optional context and options arguments | every method takes a context and `EvaluationOptions` (hooks, hook hints, timeout) |
 | Resolution details: value, variant, reason, error code, error message, flag metadata | `FlagResolution` fields; metadata values may be boolean, string, int, long, float or double |
 | Never throw; return the default (§1.4.10) | the total tier (`*OrDefault`, `resolveOrDefault`) never fails and returns the default, with the error code on the resolution; for a provider-reported error code it also keeps the provider's variant, flag metadata and message. The typed tier (`boolean`, `value`, `*Details`) fails with a typed `FeatureFlagError` instead, a ZIO-native addition. See [Evaluating flags](evaluating.md). |
-| No logging by the client (§1.4.11, SHOULD NOT) | **Deviates by default**: when the total tier serves a default, it logs one warning per flag key per minute (`FallbackLogging.Default`). Set `FallbackLogging.Off` to conform. A default served because of a defect is still logged, since it means a bug. |
+| No logging by the client (§1.4.11, SHOULD NOT) | **Deviates by default**: when the total tier serves a default, it logs one warning per flag key per minute (`FallbackLogging.Default`). Set `FallbackLogging.Off` to conform. A default served because of a defect is still logged, since it means a bug, and so is a defect of an `error` or `finallyAfter` hook. |
 | **Providers (§1.6, §1.7, §2)** | |
 | Set a provider and wait for it (blocking init) | `FeatureFlags.fromProvider` |
 | Set a provider without waiting (async init) | `fromProviderAsync`, or `FeatureFlagsConfig.default.withAsyncInit` |
@@ -59,6 +59,7 @@ and runs them on every build, twice: the `conformance` module runs them with Cuc
 | API, client, invocation and provider hooks | `FeatureFlagsAdmin.addZioApiHook`; `addHook`; `EvaluationOptions.empty.withHooks(...)`; the provider's own `getProviderHooks`. Java SDK hooks can be added with `FeatureFlagsAdmin.addApiHook`. |
 | Order | before: API, client, invocation, then, inside the SDK call, Java SDK API hooks, provider hooks; after, error and finally run in reverse |
 | A failing `before` or `after` runs `error` (§4.4.5-4.4.6) | yes; the rest of that stage is skipped |
+| A failing `error` or `finally` hook does not stop evaluation or the other hooks (§4.4.3-4.4.4) | yes; the defect is logged and the evaluation keeps its outcome |
 | A failing `after` yields the default (§4.4.8) | the total tier returns the default with reason `Error` and code `General`, and `finallyAfter` sees that; the typed tier fails |
 | **Events (§5)** | |
 | Ready, error, stale, configuration-changed events | `ProviderEvent.Ready`, `Error`, `Stale`, `ConfigurationChanged`, each with the provider's event metadata |

@@ -242,17 +242,20 @@ object HookErrorRoutingSpec extends ZIOSpecDefault {
         } yield assertTrue(calls.contains("after"), !calls.contains("remaining-after"), calls.contains("error"))
       }
     },
-    test("a defect in the error stage is combined with the after-hook defect, never replaces it") {
+    test("a defect in the error stage is logged, and the after-hook defect alone ends the evaluation") {
       ZIO.scoped {
         for {
           log    <- Ref.make[List[String]](Nil)
           fin    <- Ref.make[Option[Option[FlagResolution[_]]]](None)
           ff     <- buildFF(List(afterDiesHook(log, fin, errorAlsoDies = true)))
+          before <- ZTestLogger.logOutput.map(_.length)
           result <- ff.booleanDetails("ok", default = false).sandbox.either
+          logged <- ZTestLogger.logOutput.map(_.drop(before).filter(_.logLevel == LogLevel.Warning))
           calls  <- log.get
           got    <- fin.get
         } yield assertTrue(
-          result.left.exists(_.defects.map(_.getMessage).toSet == Set("defect in after", "defect in error")),
+          result.left.exists(_.defects.map(_.getMessage) == List("defect in after")),
+          logged.flatMap(_.cause.defects.map(_.getMessage)) == Chunk("defect in error"),
           calls.contains("finallyAfter"),
           got.flatten.exists(d => d.value == false && d.reason == ResolutionReason.Error)
         )

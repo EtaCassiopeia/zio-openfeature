@@ -184,6 +184,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `getClient` skipped the retry and handed out a `Ready` client on the shut-down provider. The retry now resets that
   registration and initializes the provider again, and fails while the earlier `initialize()` or the watchdog's
   `shutdown()` is still running (`docs/providers.md`).
+- **A hook that dies in `error` or `finallyAfter` no longer stops the other hooks or changes the evaluation** (#1162,
+  #1164). Behaviour change: such a defect used to end the evaluation. The hooks after it never ran that stage, the typed
+  tier lost the evaluation's own failure, and the total tier served the default with code `GENERAL`, also for an
+  evaluation that had succeeded. Every hook now runs both stages, the caller and `finallyAfter` get the evaluation's own
+  outcome, and the defect is logged at a bounded rate, also under `FallbackLogging.Off`, as spec §4.4.3 and §4.4.4 ask.
+  `before` and `after` are unchanged (`docs/hooks.md`).
 - **A timed-out registry retry waiting behind another no longer initializes its provider after the registry closed**
   (#1109). A `getClient` retry of a failed provider keeps its `initialize()` running past `initTimeout`, and a second
   one waits behind it in the SDK. Closing the registry shut the provider down, and the waiting retry then initialized

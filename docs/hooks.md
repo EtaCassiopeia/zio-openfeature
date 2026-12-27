@@ -89,10 +89,12 @@ hooks.
 
 - A clean answer runs `after`, then `finallyAfter`.
 - An answer with an error code (`FLAG_NOT_FOUND`, `TYPE_MISMATCH`, ...) runs `error`, not `after`, on both
-  [tiers](evaluating.md): `booleanOrDefault` serves your default, and the hooks still see the error.
+  [tiers](evaluating.md): `booleanOrDefault` serves your default, and the hooks still see the error. An exception the
+  Java SDK catches from the provider is such an answer too: an `OpenFeatureError` keeps its own code, any other
+  exception gets `GENERAL`.
 - An answer whose value does not decode to your type runs `error`, and `finallyAfter` gets the resolution the total
   tier serves: your default, reason `ERROR`, code `TYPE_MISMATCH`.
-- A failure without an answer (provider not ready, timeout, exception) runs `error`, and `finallyAfter` gets `None`.
+- A failure without an answer (provider not ready, timeout) runs `error`, and `finallyAfter` gets `None`.
   Hooks run before the status check, so a not-ready provider still runs `before`, `error` and `finallyAfter`.
 - Interrupting the evaluation from outside, for example with `.timeout` around your call, does not run `error`;
   `finallyAfter` still runs.
@@ -110,6 +112,10 @@ A defect (a thrown exception) in `before` or `after` skips the rest of that stag
 `ProviderError`, runs `finallyAfter`, and then ends the evaluation with that defect. On the typed tier the effect dies:
 this is a defect, not a `FeatureFlagError`, so `catchAll` won't see it. The total tier absorbs it, logs it and serves
 your default. After an `after` defect, `finallyAfter` receives your default with reason `Error` and code `General`.
+
+A defect in `error` or `finallyAfter` does not change the evaluation: the other hooks still run that stage, and the
+caller gets what it would have got otherwise. It is logged at warn with its cause, at the rate of the
+[fallback log](evaluating.md), one bucket per flag and stage, also under `FallbackLogging.Off`.
 
 ## Adding context in `before`
 

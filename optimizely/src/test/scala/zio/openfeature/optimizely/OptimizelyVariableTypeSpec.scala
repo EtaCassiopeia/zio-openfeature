@@ -154,6 +154,46 @@ object OptimizelyVariableTypeSpec extends ZIOSpecDefault {
         )
       }
     },
+    test("through the core: in a transaction the gate and a string variable are each read once and then cached") {
+      withProvider { p =>
+        val ctx =
+          zio.openfeature.EvaluationContext("user-1").withAttribute(OptimizelyFeatureProvider.VariableKeyAttribute, "s")
+        val program = ZIO.serviceWithZIO[zio.openfeature.FeatureFlags] { ff =>
+          ff.transactionEither(context = ctx) {
+            for {
+              gate      <- ff.booleanDetails(Flag, default = false)
+              first     <- ff.stringDetails(Flag, "dflt")
+              second    <- ff.stringDetails(Flag, "dflt")
+              gateAgain <- ff.booleanDetails(Flag, default = false)
+            } yield (gate, first, second, gateAgain)
+          }
+        }
+        val (gate, first, second, gateAgain) = Unsafe.unsafe { implicit u =>
+          Runtime.default.unsafe
+            .run(
+              program.provide(
+                zio.openfeature.FeatureFlags.fromProvider(
+                  p,
+                  zio.openfeature.FeatureFlagsConfig.default,
+                  statusRef = None,
+                  apiOverride = Some(dev.openfeature.sdk.OpenFeatureAPI.createIsolated())
+                )
+              )
+            )
+            .getOrThrowFiberFailure()
+            .result
+        }
+        assertTrue(
+          gate.value,
+          first.value == "abc",
+          first.reason == zio.openfeature.ResolutionReason.TargetingMatch,
+          second.value == "abc",
+          second.reason == zio.openfeature.ResolutionReason.Cached,
+          gateAgain.value,
+          gateAgain.reason == zio.openfeature.ResolutionReason.Cached
+        )
+      }
+    },
     test("a TYPE_MISMATCH message names the variable and both types") {
       withProvider { p =>
         val msg = Option(p.getIntegerEvaluation(Flag, intDefault, variable("s")).getErrorMessage).getOrElse("")

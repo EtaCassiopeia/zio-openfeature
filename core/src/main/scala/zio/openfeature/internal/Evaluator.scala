@@ -159,39 +159,51 @@ final private[openfeature] class Evaluator(
         // Check for cached evaluation from previous call in this transaction. A usable cache hit resolves locally; only
         // the paths that must reach the provider (`evaluateAndCache`) run behind the readiness gate.
         txState.getCachedEvaluation(key).flatMap {
-          case Some(cached) =>
-            // The cache holds the WIRE value, so this is the same decode the provider path runs — a custom type's
-            // domain value would not decode (decode is wire → domain), and that is what used to make the cache miss on
-            // every read for such types. A `Left` now means a genuine cross-type read of the same key (cached as
-            // Boolean, re-read as String): not an error, just not servable from the cache. A hit is the recorded
-            // resolution re-labelled `Cached`, so it keeps the provider's variant and flag metadata. The decoders accept
-            // a numeric or boolean string (an override may be one), so the wire value is first checked against the
-            // resolver this read would call: a string the provider served is never a boolean or a number to it.
-            // Typed, so a condition folded to a constant still leaves an `Either`, not a bare `Left` that makes the
-            // `Right` case a compile error (mutation testing folds it).
-            val servable: Either[String, A] =
-              if (Evaluator.servableAs(cached.wire, flagType.wire)) flagType.decode(cached.wire)
-              else Left(s"cached as ${cached.wire.getClass.getSimpleName}, not from the ${flagType.wire.name} resolver")
-            servable match {
-              case Right(decoded) =>
-                val prior = cached.evaluation.resolution
-                ZIO.succeed(
-                  FlagResolution(
-                    value = decoded,
-                    variant = prior.variant,
-                    reason = ResolutionReason.Cached,
-                    metadata = prior.metadata,
-                    flagKey = key
-                  )
-                )
-              case Left(reason) =>
+          case Nil    => evaluateAndCache(key, default, context, txState, timeout)
+          case cached =>
+            fromCache[A](key, cached) match {
+              case Right(resolution) => ZIO.succeed(resolution)
+              case Left(reason)      =>
                 ZIO.logDebug(
                   s"Transaction cache for '$key' does not decode as ${flagType.typeName} ($reason); evaluating from the provider"
                 ) *> evaluateAndCache(key, default, context, txState, timeout)
             }
-          case None =>
-            evaluateAndCache(key, default, context, txState, timeout)
         }
+    }
+  }
+
+  /** The first cached entry that can be served to a read as `A`, as that read's resolution.
+    *
+    * The cache holds the WIRE value, so this is the same decode the provider path runs — a custom type's domain value
+    * would not decode (decode is wire → domain), and that is what used to make the cache miss on every read for such
+    * types. A `Left` means a genuine cross-type read of the same key (cached as Boolean, re-read as String): not an
+    * error, just not servable from the cache. A hit is the recorded resolution re-labelled `Cached`, so it keeps the
+    * provider's variant and flag metadata. The decoders accept a numeric or boolean string (an override may be one), so
+    * the wire value is first checked against the resolver this read would call: a string the provider served is never a
+    * boolean or a number to it.
+    */
+  private def fromCache[A: FlagType](
+    key: String,
+    cached: List[TransactionState.Cached]
+  ): Either[String, FlagResolution[A]] = {
+    val flagType = FlagType[A]
+    cached.foldLeft[Either[String, FlagResolution[A]]](Left("nothing cached")) { (found, entry) =>
+      found.orElse {
+        // Typed, so a condition folded to a constant still leaves an `Either[String, A]` (mutation testing folds it).
+        val servable: Either[String, A] =
+          if (Evaluator.servableAs(entry.wire, flagType.wire)) flagType.decode(entry.wire)
+          else Left(s"cached as ${entry.wire.getClass.getSimpleName}, not from the ${flagType.wire.name} resolver")
+        servable.map { decoded =>
+          val prior = entry.evaluation.resolution
+          FlagResolution(
+            value = decoded,
+            variant = prior.variant,
+            reason = ResolutionReason.Cached,
+            metadata = prior.metadata,
+            flagKey = key
+          )
+        }
+      }
     }
   }
 
@@ -227,8 +239,10 @@ final private[openfeature] class Evaluator(
     for {
       resolution <- gated(evaluateFromClient(key, default, context, timeout))
       eval       <- zio.openfeature.FlagEvaluation.evaluated(key, resolution)
-      _          <- txState.record(eval)
-    } yield resolution
+      held       <- txState.record(eval)
+      // Another read of this key may have been recorded while the provider was being called: serve that value, so
+      // every read of the transaction agrees.
+    } yield fromCache[A](key, held).getOrElse(resolution)
 
   private def evaluateFromClient[A: FlagType](
     key: String,
@@ -512,6 +526,14 @@ private[openfeature] object Evaluator {
           )
         )
     }
+
+  /** The resolvers whose cached values answer each other's reads: the numeric ones count as one (see `servableAs`), so
+    * a transaction holds one value for all of them.
+    */
+  def resolverGroup(wire: WireType): WireType = wire match {
+    case WireType.Int | WireType.Long | WireType.Float | WireType.Double => WireType.Double
+    case other                                                           => other
+  }
 
   /** Whether a wire value cached by one read could have come from the resolver `target` selects: the same scalar box,
     * or any number for a numeric read (the decoder then judges the range). `Object` reads, and a cached `null`, are

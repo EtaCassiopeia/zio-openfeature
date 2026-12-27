@@ -200,9 +200,9 @@ object TransactionSpec extends ZIOSpecDefault {
           eval   <- FlagEvaluation.evaluated("cached-flag", FlagResolution.default("cached-flag", Tag("blue")))
           _      <- state.record(eval)
           cached <- state.getCachedEvaluation("cached-flag")
-        } yield assertTrue(cached.isDefined) &&
-          assertTrue((cached.get.evaluation.value: Any) == Tag("blue")) &&
-          assertTrue((cached.get.wire: Any) == "tag:blue")
+        } yield assertTrue(cached.size == 1) &&
+          assertTrue((cached.head.evaluation.value: Any) == Tag("blue")) &&
+          assertTrue((cached.head.wire: Any) == "tag:blue")
       },
       test("getCachedEvaluation returns None when cacheEvaluations is off, even after record") {
         for {
@@ -213,6 +213,78 @@ object TransactionSpec extends ZIOSpecDefault {
           evals  <- state.getEvaluations
         } yield assertTrue(cached.isEmpty) &&
           assertTrue(evals.contains("cached-flag"))
+      },
+      test("record returns nothing held for a first write and the first entry for a second, which it keeps") {
+        for {
+          state  <- TransactionState.make(Map.empty, EvaluationContext.empty)
+          first  <- FlagEvaluation.evaluated("flag", FlagResolution.default("flag", "one"))
+          second <- FlagEvaluation.evaluated("flag", FlagResolution.default("flag", "two"))
+          before <- state.record(first)
+          held   <- state.record(second)
+          evals  <- state.getEvaluations
+        } yield assertTrue(
+          before.isEmpty,
+          held.map(_.wire) == List[Any]("one"),
+          evals.get("flag").map(e => e.value: Any) == Some("one")
+        )
+      },
+      test("record holds one entry per kind of read and reports the first") {
+        for {
+          state  <- TransactionState.make(Map.empty, EvaluationContext.empty)
+          bool   <- FlagEvaluation.evaluated("flag", FlagResolution.default("flag", true))
+          text   <- FlagEvaluation.evaluated("flag", FlagResolution.default("flag", "text"))
+          _      <- state.record(bool)
+          held   <- state.record(text)
+          cached <- state.getCachedEvaluation("flag")
+          evals  <- state.getEvaluations
+        } yield assertTrue(
+          held.map(_.wire) == List[Any](true),
+          cached.map(_.wire) == List[Any](true, "text"),
+          evals.get("flag").map(e => e.value: Any) == Some(true)
+        )
+      },
+      test("record counts the numeric types as one kind of read") {
+        for {
+          state  <- TransactionState.make(Map.empty, EvaluationContext.empty)
+          int    <- FlagEvaluation.evaluated("flag", FlagResolution.default("flag", 1))
+          long   <- FlagEvaluation.evaluated("flag", FlagResolution.default("flag", 2L))
+          _      <- state.record(int)
+          held   <- state.record(long)
+          cached <- state.getCachedEvaluation("flag")
+        } yield assertTrue(held.map(_.wire) == List[Any](1), cached.map(_.wire) == List[Any](1))
+      },
+      test("record replaces an error-coded entry") {
+        for {
+          state <- TransactionState.make(Map.empty, EvaluationContext.empty)
+          bad   <- FlagEvaluation.evaluated(
+            "flag",
+            FlagResolution.error("flag", "fallback", ErrorCode.General, "boom")
+          )
+          good  <- FlagEvaluation.evaluated("flag", FlagResolution.default("flag", "good"))
+          _     <- state.record(bad)
+          held  <- state.record(good)
+          evals <- state.getEvaluations
+        } yield assertTrue(held.isEmpty, evals.get("flag").map(e => e.value: Any) == Some("good"))
+      },
+      test("record replaces the entry when caching is off") {
+        for {
+          state  <- TransactionState.make(Map.empty, EvaluationContext.empty, cacheEvaluations = false)
+          first  <- FlagEvaluation.evaluated("flag", FlagResolution.default("flag", "one"))
+          second <- FlagEvaluation.evaluated("flag", FlagResolution.default("flag", "two"))
+          _      <- state.record(first)
+          held   <- state.record(second)
+          evals  <- state.getEvaluations
+        } yield assertTrue(held.isEmpty, evals.get("flag").map(e => e.value: Any) == Some("two"))
+      },
+      test("record replaces the entry for an override") {
+        for {
+          state  <- TransactionState.make(Map("flag" -> "two"), EvaluationContext.empty)
+          first  <- FlagEvaluation.overridden("flag", "one")
+          second <- FlagEvaluation.overridden("flag", "two")
+          _      <- state.record(first)
+          held   <- state.record(second)
+          evals  <- state.getEvaluations
+        } yield assertTrue(held.isEmpty, evals.get("flag").map(e => e.value: Any) == Some("two"))
       }
     )
   )

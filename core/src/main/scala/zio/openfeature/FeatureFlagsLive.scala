@@ -165,13 +165,21 @@ final private[openfeature] class FeatureFlagsLive(
 
   private val apiTornDownRef = new java.util.concurrent.atomic.AtomicBoolean(false)
 
-  /** Whether this instance, as its API's owner, has torn the API down. The SDK leaves the API usable, so what is on it
-    * since then was built or bound by someone else, and this instance has nothing left to tear down. Never reset.
+  /** Whether the API was torn down with this instance on it, by this instance as its owner or by another owner. The SDK
+    * leaves the API usable, so what is on it since then was built or bound by someone else, and this instance has only
+    * its own orphans left to settle. Never reset.
     */
   private[openfeature] def apiTornDown: Boolean = apiTornDownRef.get()
 
-  /** Record that this instance's teardown of its API has returned, or was given up on after its timeout. */
+  /** Record that an owner's teardown of this instance's API has returned, or was given up on after its timeout; see
+    * [[ApiInstances.markTornDown]].
+    */
   private[openfeature] def markApiTornDown(): Unit = apiTornDownRef.set(true)
+
+  /** Whether this instance was shut down, or retired by its API's owner. A build checks it as it binds, under the API's
+    * write lock, which the owner's API shutdown takes too: a binding that finds it `false` lands before that shutdown.
+    */
+  private[openfeature] def isShutDown: Boolean = lifecycle.snapshot.shutDown
 
   /** A build whose provider failed to initialize: the status is `Error`, or `Fatal`, as the provider's own error would
     * make it.
@@ -1223,8 +1231,9 @@ final private[openfeature] class FeatureFlagsLive(
   // An instance that owns its API retires the others on it first: their provider goes with the API. Before taking its
   // own swap lock, and a retirement never retires anything itself, so two owners of one API cannot wait on each other.
   // The API is marked as being torn down from before that retirement until its shutdown: a build meanwhile is refused.
-  // An owner does this once, in `shutdown` or at its scope close: checked before the API is marked, so a later call does
-  // not refuse builds on the reused API, and again once it is marked, as another call may have finished in between.
+  // The API is torn down once for all the owners on it, by the first of them to shut down or close: checked before the
+  // API is marked, so a later call does not refuse builds on the reused API, and again once it is marked, as another
+  // teardown may have finished in between. An owner whose API was torn down by another still settles its own orphans.
   override def shutdown: UIO[Unit] =
     ZIO.suspendSucceed {
       if (ownsApi && !apiTornDown)
@@ -1232,7 +1241,7 @@ final private[openfeature] class FeatureFlagsLive(
           ZIO.unless(apiTornDown)(probe.at(Point.RetireSiblings) *> ApiInstances.retireSiblings(api, this)) *>
             teardown(ownsTeardown = true)
         )
-      else teardown(ownsTeardown = false)
+      else teardown(ownsTeardown = ownsApi)
     }
 
   /** The teardown of an instance that does not own its API, called when the instance that does tears it down: the
@@ -1273,7 +1282,8 @@ final private[openfeature] class FeatureFlagsLive(
         ZIO.when(tearDownApi)(
           ProviderRegistration.boundedApiShutdown(api) *> orphans.resolveAll *> ApiInstances.releaseLeftBehind(api)
         ) *>
-        ZIO.succeed(if (tearDownApi) markApiTornDown()) *>
+        ZIO.when(ownsTeardown && !tearDownApi)(orphans.resolveAll) *>
+        ZIO.succeed(if (tearDownApi) ApiInstances.markTornDown(api)) *>
         probe.at(Point.ShutdownDone) *>
         applySignal(Signal.ShutdownCompleted).unit).uninterruptible
     })

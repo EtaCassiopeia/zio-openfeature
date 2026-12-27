@@ -70,6 +70,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The reconcile read the SDK's state for the slot in one effect and applied it in a later lifecycle step, so a bridge
   event applied in between was overwritten: a READY left the instance `Error`, or an ERROR left it `Ready`, until
   the provider reported again. The binding and the slot are now read inside the step that applies them.
+- **An owner no longer tears down a layer built on a reused API after another owner shut that API down** (#1147). With
+  two owners on one `OpenFeatureAPI`, the first one's shutdown retired the second, whose later shutdown or scope close
+  shut the API down again under whatever had been built on it since. The API is now torn down once for all the owners
+  on it at the time; each still shuts down what its own timed-out swaps replaced. A build that had registered on the
+  API but not yet bound its provider when the API was torn down now fails with the `IllegalStateException` a build
+  during the teardown gets, instead of binding on the reused API and returning a `NotReady` instance. An owner's build
+  that failed or was refused before it bound anything no longer tears the API down when its scope closes either.
 - **A FATAL from a provider that is no longer installed no longer makes the installed one Fatal** (#1137). The
   event bridge checked an event's provider when its handler started, but applied a fatal error as sent once the
   status step ran, so a FATAL a swap or a failed swap's rollback overtook in between made the new provider Fatal for

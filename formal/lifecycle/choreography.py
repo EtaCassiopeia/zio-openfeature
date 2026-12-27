@@ -126,6 +126,9 @@ _FAILING = "it needs an initialize() or a registration that fails on demand, whi
 _TEARDOWN = ("a teardown shuts providers down on the library's threads and the SDK's at once, and the replay does not "
              "script that yet")
 
+# The choreographies are taken at the pull-request bounds (LifecyclePR.cfg), which turn no optional branch on.
+_BRANCH = "an optional branch (Branches), which the pull-request bounds the choreographies come from leave off"
+
 # The actions that are refused, each with why.
 REFUSED = {
     "SdkBindFail": _FAILING,
@@ -141,6 +144,14 @@ REFUSED = {
     "ScopeClose": _TEARDOWN,
     "CallerInterrupt": "it is no step of the lifecycle: the swap body runs uninterruptibly, so the model never takes it",
     "Die": "a silent death changes only a ghost variable the library never reads: there is nothing to drive or hold",
+    "SdkShutDownOldAbsorbed": _BRANCH,
+    "OrphanResolvedWaitElapsed": _BRANCH,
+    "SwapRollbackTimeout": _BRANCH,
+    "ShutdownReturnsLate": _BRANCH,
+    "SiblingMovesOff": _BRANCH,
+    "SdkShutDownSibling": _BRANCH,
+    "SiblingOwnerTearDown": _BRANCH,
+    "BuildSeed": _BRANCH,
 }
 
 # The label trace_labels.py gives a recorded step, and the actions of Generate.tla it stands for.
@@ -161,6 +172,15 @@ LABELS = {
     "ShutdownStart": ["ShutdownStart"],
     "ShutdownDone": ["ShutdownDone"],
     "ScopeClose": ["ScopeClose"],
+    "SwapRollbackTimeout": ["SwapRollbackTimeout"],
+    "OrphanResolvedWaitElapsed": ["OrphanResolvedWaitElapsed"],
+    # A setProvider the run saw refused: no step, a check that SwapStart's guards refuse it.
+    "SwapRefused": ["SwapStart"],
+    "ShutdownReturnsLate": ["ShutdownReturnsLate"],
+    "SiblingMovesOff": ["SiblingMovesOff"],
+    "SdkShutDownSibling": ["SdkShutDownSibling"],
+    "SiblingOwnerTearDown": ["SiblingOwnerTearDown"],
+    "BuildSeed": ["BuildSeed"],
 }
 
 

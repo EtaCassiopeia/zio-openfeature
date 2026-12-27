@@ -32,14 +32,15 @@ class DiscoverNext(unittest.TestCase):
     def test_the_registry_next_yields_its_twenty_three_actions_and_none_of_its_constants(self):
         self.assertEqual(shared.discover_next(here, "Registry.tla", "Next"), REGISTRY_ACTIONS)
 
-    def test_the_lifecycle_next_is_unchanged(self):
+    def test_the_lifecycle_next_yields_its_thirty_actions_and_none_of_its_constants(self):
         lifecycle = os.path.join(os.path.dirname(here), "lifecycle")
         self.assertEqual(shared.discover_next(lifecycle, "Lifecycle.tla", "LifecycleNext"), {
-            "CallerInterrupt", "Deliver", "Die", "Emit", "EmitStaleWhileStarting", "OrphanResolved", "ScopeClose",
-            "SdkBind", "SdkBindFail", "SdkInitFail", "SdkInitOk", "SdkShutDownOld", "ShutdownDone", "ShutdownStart",
-            "SwapDone", "SwapFailNoRollback", "SwapReconcile", "SwapRollback", "SwapRollbackRefused", "SwapRollbackUnbound",
-            "SwapStart",
-            "SwapTimeout"})
+            "BuildSeed", "CallerInterrupt", "Deliver", "Die", "Emit", "EmitStaleWhileStarting", "OrphanResolved",
+            "OrphanResolvedWaitElapsed", "ScopeClose", "SdkBind", "SdkBindFail", "SdkInitFail", "SdkInitOk",
+            "SdkShutDownOld", "SdkShutDownOldAbsorbed", "SdkShutDownSibling", "ShutdownDone", "ShutdownReturnsLate",
+            "ShutdownStart", "SiblingMovesOff", "SiblingOwnerTearDown", "SwapDone", "SwapFailNoRollback",
+            "SwapReconcile", "SwapRollback", "SwapRollbackRefused", "SwapRollbackTimeout", "SwapRollbackUnbound",
+            "SwapStart", "SwapTimeout"})
 
     def test_constants_declared_in_a_block_or_on_one_line_are_not_actions(self):
         module = ("CONSTANTS\n"

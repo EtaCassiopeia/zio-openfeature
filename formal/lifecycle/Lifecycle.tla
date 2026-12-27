@@ -27,9 +27,19 @@ CONSTANTS
     MaxEvals,    \* how many evaluations may run in one behaviour; 0 leaves evaluation out
     AllowDeath,  \* whether a provider may stop working without reporting it (Die); TRUE only in Witness.cfg
     Behaviours,  \* what a provider's shutdown() may do: a subset of {"ok", "throws", "hangs"} holding "ok"
+    Branches,    \* the optional branches the behaviours may take: a subset of BranchNames ({} leaves them all out)
     None
 
 All == {P0} \cup Providers
+
+\* The branches a cfg can turn on, each a fault or another instance's step that the default cfgs leave out:
+\*   "watcherElapsed":  the orphan watcher's bounded wait for the SDK's shutdown elapses (OrphanResolvedWaitElapsed);
+\*   "rollbackTimeout": a rollback's own wait times out (SwapRollbackTimeout);
+\*   "lateReturn":      a shutdown() that hung returns after all (ShutdownReturnsLate);
+\*   "sibling":         a sibling instance on the API swaps off a provider (SiblingMovesOff, SdkShutDownSibling);
+\*   "ownerTearDown":   the API's owner, another instance, retires this one and tears the API down;
+\*   "build":           behaviours start inside a synchronous build, before its seed (InitBuilding, BuildSeed).
+BranchNames == {"watcherElapsed", "rollbackTimeout", "lateReturn", "sibling", "ownerTearDown", "build"}
 
 Statuses == {"NotReady", "Ready", "Stale", "Error", "Fatal", "ShuttingDown"}
 SdkStates == {"NONE", "NOT_READY", "READY", "STALE", "ERROR", "FATAL"}
@@ -51,6 +61,7 @@ ASSUME ConstantsOK ==
     /\ IsFiniteSet(Providers)
     /\ MaxSwaps \in Nat /\ MaxEvents \in Nat /\ MaxEvals \in Nat /\ AllowDeath \in BOOLEAN
     /\ Behaviours \subseteq {"ok", "throws", "hangs"} /\ "ok" \in Behaviours
+    /\ Branches \subseteq BranchNames
 
 VARIABLES
     \* The library
@@ -65,6 +76,7 @@ VARIABLES
     shutDown,    \* shutdownCompleted: the final NotReady
     closed,      \* the scope has closed
     owns,        \* the instance owns its API (ownsApi): it records orphans and tears the API down
+    building,    \* a synchronous build has registered P0 and waits on its initialize(); the status is not seeded yet
     \* The SDK
     bound,       \* the provider bound to the instance's slot
     sdk,         \* the SDK state of each provider's current registration ("NONE": never registered)
@@ -81,15 +93,19 @@ ran,         \* whether the provider's current registration's initialize() retur
     twoInits,    \* a provider's initialize() was entered while an earlier call ran
     dead,        \* ghost: the provider's current registration stopped working without reporting it.  Nothing in the
                  \* library reads it: the library learns a provider's health only from the SDK's state and events.
+    running,     \* a shutdown() call reached the provider and has not returned (ManagedProvider.shutDownRunning).  Per
+                 \* provider object, so it outlives a new registration.  Only a call that hangs stays running.
+    sibPending,  \* the SDK has queued a shutdown of the provider for a sibling instance's slot on this API (that slot's
+                 \* old registration), and it has not run yet; none of this instance's own records names it
     swaps,       \* how many swaps have started
     \* The evaluators
     evals        \* each evaluation slot's progress through Evaluator.gated
 
-vars == << status, installed, lock, gate, swap, pending, orphans, bridgeOn, shutDown, closed, owns,
+vars == << status, installed, lock, gate, swap, pending, orphans, bridgeOn, shutDown, closed, owns, building,
            bound, sdk, inits, ran, prevOf, events, emitted, shuts, oldPending, shutBehaviour, shutOutcome, twoInits,
-           dead, swaps, evals >>
+           dead, running, sibPending, swaps, evals >>
 sdkVars == << bound, sdk, inits, ran, prevOf, events, emitted, shuts, oldPending, shutBehaviour, shutOutcome, twoInits,
-              dead >>
+              dead, running, sibPending >>
 
 Used == {p \in All : sdk[p] # "NONE"}
 
@@ -103,6 +119,7 @@ TypeInv ==
     /\ pending \in All \cup {None}
     /\ orphans \subseteq OrphanRec /\ IsFiniteSet(orphans)
     /\ bridgeOn \in BOOLEAN /\ shutDown \in BOOLEAN /\ closed \in BOOLEAN /\ owns \in BOOLEAN
+    /\ building \in BOOLEAN
     /\ bound \in All
     /\ sdk \in [All -> SdkStates]
     /\ inits \in [All -> Nat]
@@ -116,6 +133,8 @@ TypeInv ==
     /\ shutOutcome \in [All -> ShutOutcomes]
     /\ twoInits \in BOOLEAN
     /\ dead \in [All -> BOOLEAN]
+    /\ running \in [All -> BOOLEAN]
+    /\ sibPending \in [All -> BOOLEAN]
     /\ swaps \in Nat
     /\ evals \in [1..MaxEvals -> EvalRec]
 
@@ -186,6 +205,7 @@ InitWith(events0) ==
     /\ shutDown = FALSE
     /\ closed = FALSE
     /\ owns \in BOOLEAN
+    /\ building = FALSE
     /\ bound = P0
     /\ sdk = [p \in All |-> IF p = P0 THEN "READY" ELSE "NONE"]
     /\ inits = [p \in All |-> 0]
@@ -199,12 +219,13 @@ InitWith(events0) ==
     /\ shutOutcome = [p \in All |-> "none"]
     /\ twoInits = FALSE
     /\ dead = [p \in All |-> FALSE]
+    /\ running = [p \in All |-> FALSE]
+    /\ sibPending = [p \in All |-> FALSE]
     /\ swaps = 0
     /\ evals = [k \in 1..MaxEvals |-> EvalIdle]
 
-\* The async build: the instance is returned while P0's initialize() runs, recorded as pending so a failed swap does not
-\* roll back onto it.  The init watchdog is outside the model.
-InitAsync ==
+\* P0 registered and its initialize() running: the async build, or the synchronous build still inside (`b`).
+InitStarting(b) ==
     /\ status = "NotReady"
     /\ installed = P0
     /\ lock = "free"
@@ -216,6 +237,7 @@ InitAsync ==
     /\ shutDown = FALSE
     /\ closed = FALSE
     /\ owns \in BOOLEAN
+    /\ building = b
     /\ bound = P0
     /\ sdk = [p \in All |-> IF p = P0 THEN "NOT_READY" ELSE "NONE"]
     /\ inits = [p \in All |-> IF p = P0 THEN 1 ELSE 0]
@@ -229,10 +251,21 @@ InitAsync ==
     /\ shutOutcome = [p \in All |-> "none"]
     /\ twoInits = FALSE
     /\ dead = [p \in All |-> FALSE]
+    /\ running = [p \in All |-> FALSE]
+    /\ sibPending = [p \in All |-> FALSE]
     /\ swaps = 0
     /\ evals = [k \in 1..MaxEvals |-> EvalIdle]
 
-Init == InitWith({}) \/ InitAsync
+\* The async build: the instance is returned while P0's initialize() runs, recorded as pending so a failed swap does not
+\* roll back onto it.  The init watchdog is outside the model.
+InitAsync == InitStarting(FALSE)
+
+\* The synchronous build, inside (FeatureFlagsFactories): P0 is registered and its initialize() runs, and the build
+\* waits on it, then seeds the status (BuildSeed).  The instance is not returned yet, so only the SDK, the providers and
+\* the API's owner act on it.  InitWith is the state such a build ends in.
+InitBuilding == InitStarting(TRUE)
+
+Init == InitWith({}) \/ InitAsync \/ ("build" \in Branches /\ InitBuilding)
 
 \* The state of the registration an orphan entry watches: the provider's current one, or, once that provider has been
 \* registered again, the state its watched registration was left in (a new registration does not change it).
@@ -267,6 +300,12 @@ CallShutdowns(S) ==
 
 CallShutdown(p) == CallShutdowns({p})
 
+\* A shutdown() that reaches a provider whose registration's shutdown hangs keeps running after the step that made it:
+\* the library abandons the call at its bound, and the SDK's executor never does, but the provider's thread stays in
+\* it.  Every shutdown site counts the calls that reach the provider (CallShutdowns), so each step that may make one
+\* reads them off `shuts`; only ShutdownReturnsLate ends one.
+ShutdownsRun == running' = [p \in All |-> running[p] \/ (shuts'[p] > shuts[p] /\ shutBehaviour[p] = "hangs")]
+
 -----------------------------------------------------------------------------
 (* setProvider *)
 
@@ -283,14 +322,20 @@ Outcome(settled) == [new |-> swap.new, prev |-> swap.prev, phase |-> "reconcile"
 \* SwapStart: the swap holds the lock and raises the gate; the status becomes NotReady.  Any provider but the one
 \* bound can be installed, again too, once no initialize() of it runs (refuseStillInitializing), no registration still
 \* initializing replaced it (HeldBy: its return makes the SDK shut the replaced provider down), the shutdown the SDK
-\* queued for an earlier registration of it has run (the bounded wait Admit asks for: it would reach the new one), and no
-\* timed-out swap's entry still holds it as the provider to shut down (PendingOrphan).
+\* queued for an earlier registration of it has run (it would reach the new one: Admit waits for it, and refuses with
+\* StillShuttingDown while the SDK still owes it once the wait's bound elapses, whoever else shut the provider down
+\* meanwhile), no timed-out swap's entry still holds it as the provider to shut down (PendingOrphan), no shutdown() of
+\* it still runs (StillShuttingDown), the SDK owes it no shutdown for a sibling instance's slot
+\* (ApiInstances.shutdownQueued), and the instance is out of its synchronous build (it has not been returned before).
 SwapStart(p) ==
     /\ lock = "free" /\ ~shutDown /\ ~closed /\ ~Settling
     /\ p # bound /\ inits[p] = 0
     /\ ~\E q \in All : prevOf[q] = p /\ inits[q] > 0
     /\ ~oldPending[p]
     /\ ~\E o \in orphans : o.prev = p
+    /\ ~running[p]
+    /\ ~sibPending[p]
+    /\ ~building
     /\ swaps < MaxSwaps
     /\ swaps' = swaps + 1
     /\ lock' = "swap"
@@ -298,12 +343,13 @@ SwapStart(p) ==
     /\ status' = "NotReady"
     /\ swap' = [new |-> p, prev |-> installed, phase |-> "bind", before |-> status, settled |-> "NONE"]
     /\ installed' = p
-    /\ UNCHANGED << pending, orphans, bridgeOn, shutDown, closed, sdkVars, owns >>
+    /\ UNCHANGED << pending, orphans, bridgeOn, shutDown, closed, sdkVars, owns, building >>
 
 \* SdkBind: the SDK binds the new provider to the slot in a new registration and starts its initialize().  The
 \* registration's counts start afresh, and entries watching the provider's earlier registration keep its last state.
 SdkBind ==
     /\ swap # None /\ swap.phase = "bind"
+    /\ ~sibPending[swap.new]
     /\ bound' = swap.new
     /\ sdk' = [sdk EXCEPT ![swap.new] = "NOT_READY"]
     /\ inits' = [inits EXCEPT ![swap.new] = @ + 1]
@@ -317,14 +363,14 @@ SdkBind ==
     /\ orphans' = Freeze(orphans, swap.new)
     /\ swap' = [swap EXCEPT !.phase = "wait"]
     /\ UNCHANGED << status, installed, lock, gate, pending, bridgeOn, shutDown, closed,
-                    events, emitted, oldPending, swaps, owns >>
+                    events, emitted, oldPending, swaps, owns, building, running, sibPending >>
 
 \* SdkBindFail: the registration is refused before the SDK binds the new provider (the provider is attached to, or
 \* registered with, another API, or a sibling's initialize() of it has started).  Nothing changes in the SDK.
 SdkBindFail ==
     /\ swap # None /\ swap.phase = "bind"
     /\ swap' = [swap EXCEPT !.phase = "unbound"]
-    /\ UNCHANGED << status, installed, lock, gate, pending, orphans, bridgeOn, shutDown, closed, sdkVars, swaps, owns >>
+    /\ UNCHANGED << status, installed, lock, gate, pending, orphans, bridgeOn, shutDown, closed, sdkVars, swaps, owns, building >>
 
 \* SdkInitOk: a running initialize() returns.  The SDK reports READY, dispatches its PROVIDER_READY and queues the
 \* previous provider's shutdown on its executor (shutDownOld).  The SDK skips that only while the previous registration
@@ -338,16 +384,21 @@ SdkInitOk(p) ==
     /\ events' = events \cup {[p |-> p, e |-> "READY"]}
     /\ oldPending' = IF prevOf[p] # None THEN [oldPending EXCEPT ![prevOf[p]] = TRUE] ELSE oldPending
     /\ UNCHANGED << status, installed, lock, gate, swap, pending, orphans, bridgeOn, shutDown, closed,
-                    bound, prevOf, emitted, shuts, shutBehaviour, shutOutcome, twoInits, dead, swaps, owns >>
+                    bound, prevOf, emitted, shuts, shutBehaviour, shutOutcome, twoInits, dead, swaps, owns,
+                    building, running, sibPending >>
 
 \* SdkShutDownOld: the SDK's executor runs the shutdown it queued, with no ordering against anything the library does
-\* after the initialize() return it observes.  No probe point records it.
+\* after the initialize() return it observes.  No probe point records it.  With "watcherElapsed" a call to a cycle already
+\* shut down is SdkShutDownOldAbsorbed; without it no step shuts a provider down while the SDK still owes it the call, so
+\* any such shutdown is a bug, and this call then reaches the provider a second time (ShutDownAtMostOnce).
 SdkShutDownOld(p) ==
-    /\ oldPending[p]
+    /\ oldPending[p] /\ ("watcherElapsed" \in Branches => shuts[p] = 0)
     /\ oldPending' = [oldPending EXCEPT ![p] = FALSE]
     /\ CallShutdown(p)
     /\ UNCHANGED << status, installed, lock, gate, swap, pending, orphans, bridgeOn, shutDown, closed, owns, swaps,
-                    bound, sdk, inits, ran, prevOf, events, emitted, shutBehaviour, twoInits, dead >>
+                    bound, sdk, inits, ran, prevOf, events, emitted, shutBehaviour, twoInits, dead,
+                    building, sibPending >>
+    /\ ShutdownsRun
 
 \* SdkInitFail: a running initialize() throws.  The SDK reports ERROR; nothing is shut down.  (A provider that reported
 \* STALE while starting and then fails is the documented "taken at its word" limit, outside this model.)
@@ -359,7 +410,7 @@ SdkInitFail(p) ==
     /\ events' = events \cup {[p |-> p, e |-> "ERROR"]}
     /\ UNCHANGED << status, installed, lock, gate, swap, pending, orphans, bridgeOn, shutDown, closed,
                     bound, ran, prevOf, emitted, shuts, oldPending, shutBehaviour, shutOutcome, twoInits, dead, swaps,
-                    owns >>
+                    owns, building, running, sibPending >>
 
 \* SwapDone: the new provider initialized (or reports STALE from inside initialize(), taken at its word).  The swap
 \* ends in the state the SDK reports for it, an ERROR or FATAL it reported since included; SwapReconcile then reads the
@@ -370,7 +421,7 @@ SwapDone ==
     /\ sdk[swap.new] \in {"READY", "STALE"} \/ (ran[swap.new] /\ sdk[swap.new] \in {"ERROR", "FATAL"})
     /\ status' = StatusOf(sdk[swap.new])
     /\ swap' = Outcome(sdk[swap.new]) /\ pending' = None
-    /\ UNCHANGED << installed, lock, gate, orphans, bridgeOn, shutDown, closed, sdkVars, swaps, owns >>
+    /\ UNCHANGED << installed, lock, gate, orphans, bridgeOn, shutDown, closed, sdkVars, swaps, owns, building >>
 
 \* SwapTimeout: the wait reached initTimeout while the new provider's initialize() runs.  No rollback: the new provider
 \* stays installed with status Error, and the provider it replaced is watched against it.
@@ -381,7 +432,7 @@ SwapTimeout ==
     /\ pending' = swap.new
     /\ orphans' = IF owns /\ swap.prev # swap.new THEN orphans \cup {Watch(swap.prev, swap.new)} ELSE orphans
     /\ swap' = Outcome("NONE")
-    /\ UNCHANGED << installed, lock, gate, bridgeOn, shutDown, closed, sdkVars, swaps, owns >>
+    /\ UNCHANGED << installed, lock, gate, bridgeOn, shutDown, closed, sdkVars, swaps, owns, building >>
 
 \* The wait saw the new provider fail.  When the previous provider is the one a timed-out swap installed and its
 \* initialize() still runs, there is nothing to roll back to: the failed provider stays, status Error, and the
@@ -394,7 +445,7 @@ SwapFailNoRollback ==
     /\ orphans' = IF owns THEN orphans \cup {Watch(swap.prev, swap.new)} ELSE orphans
     /\ pending' = None
     /\ swap' = Outcome("NONE")
-    /\ UNCHANGED << installed, lock, gate, bridgeOn, shutDown, closed, sdkVars, swaps, owns >>
+    /\ UNCHANGED << installed, lock, gate, bridgeOn, shutDown, closed, sdkVars, swaps, owns, building >>
 
 \* SwapRollback: otherwise the previous provider is registered again, which initializes it again.  The rollback's own
 \* wait is folded into this step: `ok` when that initialize() returns, and the provider then settles in `r`, which may
@@ -408,6 +459,7 @@ SwapRollback(ok, r, early) ==
     /\ sdk[swap.new] \in {"ERROR", "FATAL"} /\ ~ran[swap.new]
     /\ ~(pending = swap.prev /\ sdk[swap.prev] = "NOT_READY")
     /\ ok \/ r \in {"ERROR", "FATAL"}
+    /\ ~running[swap.prev]
     /\ LET prev == swap.prev
            failed == swap.new
            sent == IF ok THEN {[p |-> prev, e |-> "READY"]} \cup (IF r = "READY" THEN {} ELSE {[p |-> prev, e |-> r]})
@@ -426,7 +478,8 @@ SwapRollback(ok, r, early) ==
        /\ IF ok THEN UNCHANGED << shuts, shutOutcome >> ELSE CallShutdown(failed)
     /\ orphans' = Freeze(orphans, swap.prev)
     /\ swap' = Outcome("NONE") /\ pending' = None
-    /\ UNCHANGED << lock, gate, bridgeOn, shutDown, closed, inits, emitted, shutBehaviour, swaps, owns >>
+    /\ UNCHANGED << lock, gate, bridgeOn, shutDown, closed, inits, emitted, shutBehaviour, swaps, owns, building, sibPending >>
+    /\ ShutdownsRun
 
 \* SwapRollbackRefused: the rollback's registration of the previous provider is refused before it binds (the SDK's
 \* domain-scoped binding check, a repository shutting down, a stale attachment whose registration still has work
@@ -435,7 +488,9 @@ SwapRollback(ok, r, early) ==
 \* previous provider is bound nowhere this instance can see: an instance that owns its API shuts it down itself, one
 \* that shares its API leaves it to the API's owner (ApiInstances.leaveBehind).  A refusal that names another
 \* registration of it (another domain's binding, an initialize() still running) leaves it to that one: outside this
-\* model's single slot.
+\* model's single slot.  The rollback also refuses a previous provider whose shutdown() still runs (SwapRollback's
+\* ~running[swap.prev]); in this model nothing shuts a provider down while it stays bound, so that refusal is
+\* unreachable here (the init watchdog, outside the model, can).
 SwapRollbackRefused ==
     /\ swap # None /\ swap.phase = "wait"
     /\ sdk[swap.new] \in {"ERROR", "FATAL"} /\ ~ran[swap.new]
@@ -445,7 +500,8 @@ SwapRollbackRefused ==
     /\ IF owns THEN CallShutdown(swap.prev) ELSE UNCHANGED << shuts, shutOutcome >>
     /\ swap' = Outcome("NONE") /\ pending' = None
     /\ UNCHANGED << lock, gate, orphans, bridgeOn, shutDown, closed, bound, sdk, inits, ran, prevOf, events, emitted,
-                    oldPending, shutBehaviour, twoInits, dead, swaps, owns >>
+                    oldPending, shutBehaviour, twoInits, dead, swaps, owns, building, sibPending >>
+    /\ ShutdownsRun
 
 \* SwapRollbackUnbound: a swap whose registration was refused before binding.  Nothing is registered again: the previous
 \* provider is still bound, in the state its registration has.  The status goes back to the one before the swap, and
@@ -456,7 +512,7 @@ SwapRollbackUnbound ==
     /\ installed' = swap.prev
     /\ status' = swap.before
     /\ swap' = Outcome("NONE")
-    /\ UNCHANGED << lock, gate, pending, orphans, bridgeOn, shutDown, closed, sdkVars, swaps, owns >>
+    /\ UNCHANGED << lock, gate, pending, orphans, bridgeOn, shutDown, closed, sdkVars, swaps, owns, building >>
 
 \* SwapReconcile: the swap drops its gate and reads the slot once more, so a state the SDK reached while the gate was up
 \* is not lost: the SDK's state for the bound provider is applied as an event would be (one still initializing changes
@@ -465,14 +521,14 @@ SwapReconcile ==
     /\ swap # None /\ swap.phase = "reconcile"
     /\ status' = IF sdk[bound] = "NOT_READY" THEN status ELSE Apply(status, sdk[bound])
     /\ gate' = FALSE /\ lock' = "free" /\ swap' = None
-    /\ UNCHANGED << installed, pending, orphans, bridgeOn, shutDown, closed, sdkVars, swaps, owns >>
+    /\ UNCHANGED << installed, pending, orphans, bridgeOn, shutDown, closed, sdkVars, swaps, owns, building >>
 
 \* CallerInterrupt: setProvider's caller is interrupted in a phase where that takes effect.  The swap's remaining steps
 \* are skipped; the gate drops (its `ensuring`) and the lock is released.  Never enabled: Interruptible is empty.
 CallerInterrupt ==
     /\ swap # None /\ swap.phase \in Interruptible
     /\ gate' = FALSE /\ lock' = "free" /\ swap' = None
-    /\ UNCHANGED << status, installed, pending, orphans, bridgeOn, shutDown, closed, sdkVars, swaps, owns >>
+    /\ UNCHANGED << status, installed, pending, orphans, bridgeOn, shutDown, closed, sdkVars, swaps, owns, building >>
 
 -----------------------------------------------------------------------------
 (* Provider events *)
@@ -490,7 +546,8 @@ Emit(p, e) ==
     /\ events' = events \cup {[p |-> p, e |-> e]}
     /\ emitted' = emitted + 1
     /\ UNCHANGED << status, installed, lock, gate, swap, pending, orphans, bridgeOn, shutDown, closed,
-                    bound, inits, ran, prevOf, shuts, oldPending, shutBehaviour, shutOutcome, twoInits, dead, swaps, owns >>
+                    bound, inits, ran, prevOf, shuts, oldPending, shutBehaviour, shutOutcome, twoInits, dead, swaps, owns,
+                    building, running, sibPending >>
 
 \* A provider reports STALE from inside initialize(), and then starts.  The SDK's state is STALE until initialize()
 \* returns; a swap waiting on the provider sees it as initialized.  The model holds such a provider to finishing its
@@ -509,7 +566,8 @@ EmitStaleWhileStarting(p) ==
     /\ events' = events \cup {[p |-> p, e |-> "STALE"]}
     /\ emitted' = emitted + 1
     /\ UNCHANGED << status, installed, lock, gate, swap, pending, orphans, bridgeOn, shutDown, closed,
-                    bound, inits, ran, prevOf, shuts, oldPending, shutBehaviour, shutOutcome, twoInits, dead, swaps, owns >>
+                    bound, inits, ran, prevOf, shuts, oldPending, shutBehaviour, shutOutcome, twoInits, dead, swaps, owns,
+                    building, running, sibPending >>
 
 \* Die: a provider that initialized stops working without reporting it: its evaluations fail or hang, and it emits
 \* nothing.  Its SDK state stays as it was, so nothing the library reads changes.  A new registration of the provider
@@ -520,7 +578,7 @@ Die(p) ==
     /\ dead' = [dead EXCEPT ![p] = TRUE]
     /\ UNCHANGED << status, installed, lock, gate, swap, pending, orphans, bridgeOn, shutDown, closed, owns, swaps,
                     bound, sdk, inits, ran, prevOf, events, emitted, shuts, oldPending, shutBehaviour, shutOutcome,
-                    twoInits >>
+                    twoInits, building, running, sibPending >>
 
 \* DeliverEvent + ApplySignal: the SDK delivers a pending event, in any order, to the handlers of the domains its
 \* provider is bound to; the bridge's handler runs only for the provider bound to the slot and while it is registered.
@@ -537,7 +595,7 @@ DeliverToBridge(ev) ==
          ELSE Apply(status, sdk[bound])
     /\ UNCHANGED << installed, lock, gate, swap, pending, orphans, bridgeOn, shutDown, closed,
                     bound, sdk, inits, ran, prevOf, emitted, shuts, oldPending, shutBehaviour, shutOutcome, twoInits, dead,
-                    swaps, owns >>
+                    swaps, owns, building, running, sibPending >>
 
 \* An event no handler of this instance receives: from a provider no longer bound, or after the bridge is gone.
 Discard(ev) ==
@@ -546,7 +604,7 @@ Discard(ev) ==
     /\ events' = events \ {ev}
     /\ UNCHANGED << status, installed, lock, gate, swap, pending, orphans, bridgeOn, shutDown, closed,
                     bound, sdk, inits, ran, prevOf, emitted, shuts, oldPending, shutBehaviour, shutOutcome, twoInits, dead,
-                    swaps, owns >>
+                    swaps, owns, building, running, sibPending >>
 
 Deliver(ev) == DeliverToBridge(ev) \/ Discard(ev)
 
@@ -564,15 +622,17 @@ OrphanResolved(o) ==
     /\ IF Released(o) THEN UNCHANGED << shuts, shutOutcome >> ELSE CallShutdown(o.prev)
     /\ UNCHANGED << status, installed, lock, gate, swap, pending, bridgeOn, shutDown, closed,
                     bound, sdk, inits, ran, prevOf, events, emitted, oldPending, shutBehaviour, twoInits, dead, swaps,
-                    owns >>
+                    owns, building, sibPending >>
+    /\ ShutdownsRun
 
 \* The API's shutdown, then the forced resolve of every pending entry: the shutdowns the SDK's executor has queued run
 \* (it lets queued tasks finish), the API shuts the provider bound to the slot down and interrupts every initialize()
 \* still running; an entry whose watched provider is not READY or STALE gets its previous provider shut down.
 \* The providers the teardown shuts down: at most one call each, since a bound provider is never one a queued shutdown
 \* or an unreleased entry still holds (SwapStart's guards), and no provider has two entries (one swap leaves it behind).
+\* A queued shutdown of a provider whose cycle the watcher already ended returns without reaching it (once per cycle).
 TearDownShuts ==
-    {bound} \cup {p \in All : oldPending[p]} \cup {o.prev : o \in {x \in orphans : ~Released(x)}}
+    {bound} \cup {p \in All : oldPending[p] /\ shuts[p] = 0} \cup {o.prev : o \in {x \in orphans : ~Released(x)}}
 
 TearDown ==
     /\ ~Settling
@@ -592,7 +652,8 @@ ShutdownStart ==
     /\ lock' = "shutdown"
     /\ status' = "ShuttingDown"
     /\ bridgeOn' = FALSE
-    /\ UNCHANGED << installed, gate, swap, pending, orphans, shutDown, closed, sdkVars, swaps, owns >>
+    /\ ~building
+    /\ UNCHANGED << installed, gate, swap, pending, orphans, shutDown, closed, sdkVars, swaps, owns, building >>
 
 \* ShutdownDone: the owning instance tears the API down; the status is NotReady for good.  A later shutdown, or one after
 \* the scope closed, finds the API already torn down: the SDK's shutdown cleared its registrations, so nothing is shut
@@ -604,18 +665,145 @@ ShutdownDone ==
     /\ shutDown' = TRUE
     /\ lock' = "free"
     /\ UNCHANGED << installed, gate, swap, pending, bridgeOn, closed,
-                    bound, sdk, ran, prevOf, events, emitted, shutBehaviour, twoInits, dead, swaps, owns >>
+                    bound, sdk, ran, prevOf, events, emitted, shutBehaviour, twoInits, dead, swaps, owns,
+                    building, sibPending >>
+    /\ ShutdownsRun
 
 \* ScopeClose: the API's scope finalizer.  After a shutdown there is nothing left to tear down.
 ScopeClose ==
     /\ lock = "free" /\ ~closed
+    /\ ~building
     /\ closed' = TRUE
     /\ bridgeOn' = FALSE
     /\ IF shutDown \/ ~owns
          THEN UNCHANGED << shuts, shutOutcome, oldPending, inits, orphans >>
          ELSE TearDown
     /\ UNCHANGED << status, installed, lock, gate, swap, pending, shutDown,
-                    bound, sdk, ran, prevOf, events, emitted, shutBehaviour, twoInits, dead, swaps, owns >>
+                    bound, sdk, ran, prevOf, events, emitted, shutBehaviour, twoInits, dead, swaps, owns,
+                    building, sibPending >>
+    /\ ShutdownsRun
+
+-----------------------------------------------------------------------------
+(* The optional branches (Branches): faults the default cfgs leave out,    *)
+(* and the steps of the API's other instances                              *)
+
+\* The SDK's executor runs a shutdown it queued for a provider whose cycle is already shut down (the orphan watcher got
+\* there first: OrphanResolvedWaitElapsed): the wrapper's shutdown() returns without reaching the provider, once per
+\* cycle (ManagedProvider.shutdown).  SdkShutDownOld is the case where the cycle is not shut down.  Taken only with
+\* "watcherElapsed".  No probe point records it.
+SdkShutDownOldAbsorbed(p) ==
+    /\ "watcherElapsed" \in Branches
+    /\ oldPending[p] /\ shuts[p] >= 1
+    /\ oldPending' = [oldPending EXCEPT ![p] = FALSE]
+    /\ UNCHANGED << status, installed, lock, gate, swap, pending, orphans, bridgeOn, shutDown, closed, owns, swaps,
+                    building, bound, sdk, inits, ran, prevOf, events, emitted, shuts, shutBehaviour, shutOutcome,
+                    twoInits, dead, running, sibPending >>
+
+\* OrphanedProviders.settle for a released entry whose bounded wait for the SDK's shutdown of the previous provider
+\* elapses with that shutdown still queued: the watcher shuts the provider down itself and drops the entry.  The SDK's
+\* call stays queued, and the provider stays owed it, so a swap back to it waits (SwapStart's ~oldPending[p]) until the
+\* call lands on the ended cycle (SdkShutDownOldAbsorbed).  A fault: the SDK's executor delayed past the bound.
+\* OrphanResolved takes the wait as its guard Released(o) => ~oldPending[o.prev].
+OrphanResolvedWaitElapsed(o) ==
+    /\ "watcherElapsed" \in Branches
+    /\ o \in orphans
+    /\ View(o) \in {"READY", "STALE", "ERROR", "FATAL"} /\ Released(o)
+    /\ oldPending[o.prev] /\ shuts[o.prev] = 0
+    /\ orphans' = orphans \ {o}
+    /\ CallShutdown(o.prev)
+    /\ UNCHANGED << status, installed, lock, gate, swap, pending, bridgeOn, shutDown, closed,
+                    bound, sdk, inits, ran, prevOf, events, emitted, oldPending, shutBehaviour, twoInits, dead, swaps,
+                    owns, building, sibPending >>
+    /\ ShutdownsRun
+
+\* rollBack's own bounded wait times out: the previous provider is registered again, which starts its initialize(), and
+\* that call outlives the wait.  The restored provider stays installed and is recorded as pending, as a timed-out swap's
+\* is; an owner watches the failed provider against the restored registration, a non-owner leaves it to the API's
+\* owner; the swap fails with status Error.  Its guards are SwapRollback's.  A fault: an initialize() that outlives
+\* initTimeout.
+SwapRollbackTimeout ==
+    /\ "rollbackTimeout" \in Branches
+    /\ swap # None /\ swap.phase = "wait"
+    /\ sdk[swap.new] \in {"ERROR", "FATAL"} /\ ~ran[swap.new]
+    /\ ~(pending = swap.prev /\ sdk[swap.prev] = "NOT_READY")
+    /\ ~running[swap.prev]
+    /\ LET prev == swap.prev
+           failed == swap.new IN
+       /\ twoInits' = (twoInits \/ inits[prev] > 0)
+       /\ installed' = prev
+       /\ bound' = prev
+       /\ prevOf' = [prevOf EXCEPT ![prev] = failed]
+       /\ inits' = [inits EXCEPT ![prev] = @ + 1]
+       /\ ran' = [ran EXCEPT ![prev] = FALSE]
+       /\ dead' = [dead EXCEPT ![prev] = FALSE]
+       /\ sdk' = [sdk EXCEPT ![prev] = "NOT_READY"]
+       /\ status' = "Error"
+       /\ pending' = prev
+       /\ orphans' = Freeze(orphans, prev) \cup (IF owns THEN {Watch(failed, prev)} ELSE {})
+    /\ swap' = Outcome("NONE")
+    /\ UNCHANGED << lock, gate, bridgeOn, shutDown, closed, events, emitted, shuts, oldPending, shutBehaviour,
+                    shutOutcome, swaps, owns, building, running, sibPending >>
+
+\* A shutdown() that hung returns after all.  No fairness: a provider call may hang forever.
+ShutdownReturnsLate(p) ==
+    /\ "lateReturn" \in Branches
+    /\ running[p]
+    /\ running' = [running EXCEPT ![p] = FALSE]
+    /\ UNCHANGED << status, installed, lock, gate, swap, pending, orphans, bridgeOn, shutDown, closed, owns, swaps,
+                    building, bound, sdk, inits, ran, prevOf, events, emitted, shuts, oldPending, shutBehaviour,
+                    shutOutcome, twoInits, dead, sibPending >>
+
+\* A sibling instance, in another slot of this API, swapped off provider x and its new provider's initialize()
+\* returned: the SDK queued x's shutdown for that slot's old registration, and the sibling's swap ended.  This instance
+\* has never registered x, so nothing it records names x; it may be swapping to it, before its bind.  While the sibling
+\* holds x the registry refuses this instance's swap to it (formal/registry), so x is free to swap to from here on.
+SiblingMovesOff(x) ==
+    /\ "sibling" \in Branches
+    /\ x \in Providers /\ x # bound /\ sdk[x] = "NONE" /\ ~sibPending[x]
+    /\ ~shutDown /\ ~closed
+    /\ sibPending' = [sibPending EXCEPT ![x] = TRUE]
+    /\ UNCHANGED << status, installed, lock, gate, swap, pending, orphans, bridgeOn, shutDown, closed, owns, swaps,
+                    building, bound, sdk, inits, ran, prevOf, events, emitted, shuts, oldPending, shutBehaviour,
+                    shutOutcome, twoInits, dead, running >>
+
+\* The SDK's executor runs that shutdown.  It reaches x's wrapper (one per provider, shared by every binding) in
+\* whatever cycle it is in: had this instance bound x since, the call would reach the provider this instance serves.
+\* SwapStart's ~sibPending[p] and SdkBind's ~sibPending[swap.new] refuse that bind (ApiInstances.shutdownQueued and the
+\* bind-time refusal); otherwise the call ends the sibling's registration, which this instance does not track.
+SdkShutDownSibling(x) ==
+    /\ sibPending[x]
+    /\ sibPending' = [sibPending EXCEPT ![x] = FALSE]
+    /\ IF x = bound /\ shuts[x] = 0 THEN CallShutdown(x) ELSE UNCHANGED << shuts, shutOutcome >>
+    /\ UNCHANGED << status, installed, lock, gate, swap, pending, orphans, bridgeOn, shutDown, closed, owns, swaps,
+                    building, bound, sdk, inits, ran, prevOf, events, emitted, oldPending, shutBehaviour, twoInits,
+                    dead >>
+    /\ ShutdownsRun
+
+\* The API's owner, another instance, shuts down or closes.  It retires this instance first (ApiInstances.retireSiblings:
+\* retire is teardown(tearDownApi = false), under this instance's swap lock, so not during a swap): NotReady for good,
+\* the bridge gone.  Then it tears the API down: the provider bound here, and every shutdown the SDK queued.  Only for
+\* an instance that does not own its API; it may still be inside its synchronous build.
+SiblingOwnerTearDown ==
+    /\ "ownerTearDown" \in Branches
+    /\ ~owns /\ lock = "free" /\ ~shutDown /\ ~closed
+    /\ status' = "NotReady"
+    /\ shutDown' = TRUE
+    /\ bridgeOn' = FALSE
+    /\ TearDown
+    /\ sibPending' = [p \in All |-> FALSE]
+    /\ UNCHANGED << installed, lock, gate, swap, pending, closed, owns, swaps, building,
+                    bound, sdk, ran, prevOf, events, emitted, shutBehaviour, twoInits, dead >>
+    /\ ShutdownsRun
+
+\* The synchronous build's initialize() returned and the build seeds the status from the SDK's state for the slot
+\* (seedStatus, LifecycleInput.Seed): only while the status is still the initial NotReady, and not for an instance the
+\* API's owner retired while the build waited, which keeps its NotReady.
+BuildSeed ==
+    /\ building /\ ran[P0]
+    /\ building' = FALSE
+    /\ pending' = None
+    /\ status' = IF status = "NotReady" /\ ~shutDown /\ ~closed THEN StatusOf(sdk[bound]) ELSE status
+    /\ UNCHANGED << installed, lock, gate, swap, orphans, bridgeOn, shutDown, closed, owns, sdkVars, swaps >>
 
 -----------------------------------------------------------------------------
 LifecycleNext ==
@@ -640,6 +828,13 @@ LifecycleNext ==
     \/ ShutdownStart
     \/ ShutdownDone
     \/ ScopeClose
+    \/ \E p \in All : SdkShutDownOldAbsorbed(p)
+    \/ \E o \in orphans : OrphanResolvedWaitElapsed(o)
+    \/ SwapRollbackTimeout
+    \/ \E p \in All : ShutdownReturnsLate(p)
+    \/ \E x \in All : SiblingMovesOff(x) \/ SdkShutDownSibling(x)
+    \/ SiblingOwnerTearDown
+    \/ BuildSeed
 
 \* gated's first read: the generation, before the status check.
 EvalRead(k) ==
@@ -684,7 +879,7 @@ EvalNext == \E k \in 1..MaxEvals : EvalRead(k) \/ EvalCheck(k) \/ EvalCall(k) \/
 Next ==
     \/ LifecycleNext /\ UNCHANGED evals
     \/ EvalNext /\ UNCHANGED << status, installed, lock, gate, swap, pending, orphans, bridgeOn, shutDown, closed, owns,
-                                swaps, sdkVars >>
+                                swaps, building, sdkVars >>
 
 Spec == Init /\ [][Next]_vars
 
@@ -786,6 +981,9 @@ StatusFollowsSdk ==
 \* No bound provider of a live instance has its registration shut down.
 BoundNotShutDown == (~shutDown /\ ~closed) => shuts[bound] = 0
 
+\* No bound provider of a live instance has a shutdown() still running, from this registration or an earlier one.
+BoundNotShuttingDown == (~shutDown /\ ~closed) => ~running[bound]
+
 \* When the scope of an instance that owns its API has closed, nothing is left pending and the last registration of every provider the instance ever
 \* registered has been shut down exactly once.
 ClosedCleanly ==
@@ -804,6 +1002,29 @@ InstalledIsBound == (swap = None /\ ~shutDown /\ ~closed) => installed = bound
 \* state as it was.  Witness.cfg asserts it as an invariant and witness.py requires TLC to report it violated, so the
 \* check fails if a change makes the state unreachable and the README's account of the gap must change with it.
 SilentDeathUndetected == ~(dead[installed] /\ status = "Ready" /\ lock = "free" /\ ~shutDown)
+
+\* The optional branches are reachable: witness.py requires TLC to report each of these violated on its cfg, so a change
+\* that makes a branch unreachable fails the check.
+\* The watcher shut a provider down itself while the SDK's shutdown of it was still queued (Branches.cfg).
+NoWatcherSelfShutdown == ~\E p \in All : oldPending[p] /\ shuts[p] >= 1
+\* A rollback timed out: the restored provider's initialize() runs past the failed swap's outcome (Branches.cfg).
+NoRollbackTimeout ==
+    ~(swap # None /\ swap.phase = "reconcile" /\ pending = swap.prev /\ bound = swap.prev /\ inits[swap.prev] > 0)
+\* A shutdown() that hung has returned (Branches.cfg).
+NoLateReturn == ~\E p \in All : shutOutcome[p] = "timedOut" /\ ~running[p]
+\* A swap to p passes every guard but the one for its running shutdown() (StillShuttingDown, Branches.cfg).
+NoStillShuttingDownRefusal ==
+    ~\E p \in All :
+       /\ lock = "free" /\ ~shutDown /\ ~closed /\ ~Settling /\ p # bound /\ inits[p] = 0
+       /\ ~oldPending[p] /\ ~(\E q \in All : prevOf[q] = p /\ inits[q] > 0)
+       /\ ~(\E o \in orphans : o.prev = p) /\ ~sibPending[p] /\ ~building /\ swaps < MaxSwaps
+       /\ running[p]
+\* A swap that has started to x waits to bind it while a sibling's shutdown of x is queued (Siblings.cfg).
+NoSiblingQueuedAtBind == ~(swap # None /\ swap.phase = "bind" /\ sibPending[swap.new])
+\* The API's owner tore the API down under this non-owner (Siblings.cfg).
+NoOwnerTearDown == ~(shutDown /\ ~owns /\ shuts[bound] >= 1)
+\* A build retired while it waited has its initialize() returned, and is not seeded (Siblings.cfg).
+NoRetiredBuild == ~(building /\ ran[P0] /\ shutDown)
 
 \* An answer returned to a caller came from the provider installed when it returned.
 NoRejectedAnswer == \A k \in 1..MaxEvals : evals[k].phase = "returned" => evals[k].by = evals[k].instRet

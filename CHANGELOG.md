@@ -29,6 +29,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   1.23.0) run code outside a ZIO fiber, and which probe point reaches each place. The choreography runner's
   `InitReturns` now waits until the SDK has entered the provider's `initialize()` before releasing it, so a release can
   no longer be lost to the SDK's pool.
+- **The lifecycle model takes the branches the fixes from its last bug hunt live in** (#1103, test-only).
+  `formal/lifecycle/Lifecycle.tla` gains, behind a new constant `Branches`, the orphan watcher's bounded wait elapsing
+  with the SDK's shutdown still queued, a rollback whose own wait times out, a hung `shutdown()` that keeps running
+  until it returns late, a sibling instance's queued shutdown of a provider this instance swaps to, the API owner's
+  retirement of a non-owner, during its synchronous build too. A new invariant, `BoundNotShuttingDown`, says a live
+  instance's bound provider has no `shutdown()` still running. `Branches.cfg` and `Siblings.cfg` check every invariant
+  with the branches on, on every pull request; `witness.py` requires each branch reachable, and `mutants.py` puts each
+  fix's guard back out and requires its invariant to fail. The existing cfgs set `Branches = {}`; `Shutdowns.cfg`
+  shrinks, since a swap back to a provider whose `shutdown()` hung is now refused as the code refuses it. The trace
+  check turns every branch on: a new recorded suite, `LifecycleBranchesSpec`, runs each branch through the code, its
+  runs of two instances on one API are checked as the instance under test sees them, and a `setProvider` a run saw
+  refused is checked against the guard that refuses it. New reject fixtures show each new guard's run.
 
 ### Fixed
 

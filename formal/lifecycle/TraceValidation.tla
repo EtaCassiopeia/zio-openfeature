@@ -79,10 +79,12 @@ TornDown(tearsDown) ==
        /\ Cardinality({p \in TearDownShuts : shutBehaviour[p] = "hangs"}) <= Step.shuts - Step.returned
        /\ Cardinality({p \in TearDownShuts : shutBehaviour[p] = "ok"}) <= Step.returned - Step.threw
 
-\* The instance is built on P0: which the SDK has reported READY, that READY perhaps still on its way to the bridge, or
-\* which is still initializing when the run begins (an async build; trace_labels.py reads that off the Begin line).
+\* The instance is built on P0: which the SDK has reported READY, that READY perhaps still on its way to the bridge,
+\* which is still initializing when the run begins (an async build; trace_labels.py reads that off the Begin line), or
+\* whose synchronous build has registered it and waits on its initialize() (a run that began before its build).
 TInit ==
-    /\ IF Trace[1].pending THEN InitAsync ELSE InitWith({[p |-> P0, e |-> "READY"]})
+    /\ IF Trace[1].building THEN InitBuilding
+       ELSE IF Trace[1].pending THEN InitAsync ELSE InitWith({[p |-> P0, e |-> "READY"]})
     \* A run that recorded an orphan is an owning instance's (only an owner records them).
     /\ (Trace[1].owner => owns)
     /\ i = 0
@@ -99,7 +101,8 @@ TInit ==
 \* to lose no matching behaviour: an SDK step taken later can read state a library step changed.  The swap, timeout
 \* and rollback cases were checked by hand, and the accept fixtures (formal/lifecycle/traces) keep it honest.
 NeedsInit == Next1 \in {"SwapDone", "SwapRollback", "SwapRollbackRefused", "SwapFailNoRollback", "SwapReconcile", "OrphanResolved", "Deliver",
-                          "ScopeClose", "ShutdownDone"}
+                          "ScopeClose", "ShutdownDone", "SwapRollbackTimeout", "OrphanResolvedWaitElapsed",
+                          "SiblingOwnerTearDown", "BuildSeed"}
 
 \* Whether the recorded name `n` is `p`: a model value q1 prints as "q1" (trace_labels.py).  A record without identity
 \* ("") names nothing, so any provider will do.
@@ -127,9 +130,16 @@ InitNext ==
     \/ /\ PinInits \/ NeedsInit
        /\ \E p \in All : (Env("SdkInitOk", SdkInitOk(p)) /\ Took(p, TRUE)) \/ (Env("SdkInitFail", SdkInitFail(p)) /\ Took(p, FALSE))
 
+\* The labels before which the SDK's queued shutdown of a replaced provider may run: those that read whether it has run.
+ReadsShut == {"SwapStart", "SwapRefused", "OrphanResolved", "OrphanResolvedWaitElapsed", "ShutdownDone", "ScopeClose",
+              "SiblingOwnerTearDown"}
+
+\* A queued shutdown that meets a cycle the watcher already ended returns without reaching the provider, and the wrapper
+\* records only a cycle's first call: that step is free wherever a queued one may run, in a pinned run too.
 ShutNext ==
     \/ \E p \in All : Record("ShutDownOld", Named(p, Step.provider) /\ called' = [called EXCEPT ![p] = @ + 1] /\ UNCHANGED vars)
-    \/ Next1 \in {"SwapStart", "OrphanResolved", "ShutdownDone", "ScopeClose"} /\ \E p \in All : Env("SdkShutDownOld", SdkShutDownOld(p)) /\ CalledOld(p)
+    \/ Next1 \in ReadsShut /\ \E p \in All : Env("SdkShutDownOld", SdkShutDownOld(p)) /\ CalledOld(p)
+    \/ Next1 \in ReadsShut /\ \E p \in All : Env("SdkShutDownOldAbsorbed", SdkShutDownOldAbsorbed(p)) /\ UNCHANGED called
 
 \* A registration is refused when the provider is attached to another API, or another registration's initialize() of
 \* it is running.  A run cannot show either for a provider it has not named before the swap (or names not at all), so
@@ -137,12 +147,26 @@ ShutNext ==
 \* SwapStart itself, so the model never reaches a refusal with one running.
 Refusable == ~Step.seenBefore
 
+\* What a setProvider the run saw refused, with no step, says of the state: the check Admit makes there.  Closed: the
+\* instance is shut down or its scope closed.  ShutdownQueued: a sibling's swap off p left the SDK's shutdown of it
+\* queued.  StillShuttingDown: a shutdown() of p still runs, or the SDK still owes it a shutdown it queued, for this
+\* instance's slot or a sibling's (the wrapper's owed mark is one per provider).
+Refused(p) ==
+    CASE Step.refusal = "Closed" -> shutDown \/ closed
+      [] Step.refusal = "ShutdownQueued" -> sibPending[p]
+      [] OTHER -> lock = "free" /\ ~shutDown /\ ~closed /\ (running[p] \/ oldPending[p] \/ sibPending[p])
+
+\* A run that records a hung shutdown() returning late (its ShutdownReturnsLate labels) pins the step to them; one that
+\* records none leaves it free before the steps that read it.
+PinLate == \E k \in 1..Len(Trace) : Trace[k].action = "ShutdownReturnsLate"
+
 PlainNext ==
     \/ Lib("SdkBind", SdkBind)
     \/ Lib("SwapDone", SwapDone /\ sdk[swap.new] = Step.state)
     \/ Lib("SwapTimeout", SwapTimeout)
     \/ Lib("SwapFailNoRollback", SwapFailNoRollback)
-    \/ Next1 = "SwapRollbackUnbound" /\ Env("SdkBindFail", SdkBindFail /\ Refusable)
+    \* Or a sibling's swap off the provider left the SDK's shutdown of it queued: the bind refuses it.
+    \/ Next1 = "SwapRollbackUnbound" /\ Env("SdkBindFail", SdkBindFail /\ (Refusable \/ sibPending[swap.new]))
     \/ Lib("SwapRollbackUnbound", SwapRollbackUnbound)
     \/ Lib("SwapReconcile", SwapReconcile /\ WroteStatus)
     \* No probe point records an interrupt of the caller, so the model's own steps for it are free.
@@ -150,11 +174,23 @@ PlainNext ==
     \/ \E early \in BOOLEAN, r \in {"READY", "STALE", "ERROR", "FATAL"} :
          Lib("SwapRollback", (Step.ok => r = Step.state) /\ SwapRollback(Step.ok, r, early))
     \/ Lib("SwapRollbackRefused", SwapRollbackRefused)
+    \/ Lib("SwapRollbackTimeout", SwapRollbackTimeout)
     \/ \E ev \in events : Lib("Deliver", Recorded(ev.e) /\ DeliverToBridge(ev) /\ WroteStatus)
     \/ \E o \in orphans : Lib("OrphanResolved", Named(o.prev, Step.provider) /\ Named(o.watch, Step.watch) /\ OrphanResolved(o))
+    \/ \E o \in orphans :
+         Lib("OrphanResolvedWaitElapsed",
+             Named(o.prev, Step.provider) /\ Named(o.watch, Step.watch) /\ OrphanResolvedWaitElapsed(o))
     \/ Lib("ShutdownStart", ShutdownStart)
     \/ Lib("ShutdownDone", ShutdownDone /\ TornDown(~(shutDown \/ closed \/ ~owns)))
     \/ Lib("ScopeClose", ScopeClose /\ TornDown(~(shutDown \/ ~owns)))
+    \* The API's owner retired this instance and tore the API down; the run's counts are this instance's providers'.
+    \/ Lib("SiblingOwnerTearDown", SiblingOwnerTearDown /\ WroteStatus /\ TornDown(TRUE))
+    \/ Lib("BuildSeed", BuildSeed /\ WroteStatus)
+    \/ \E p \in All : Lib("ShutdownReturnsLate", Named(p, Step.provider) /\ ShutdownReturnsLate(p))
+    \/ ~PinLate /\ Next1 \in {"SwapStart", "SwapRefused"} /\ \E p \in All : Env("ShutdownReturnsLate", ShutdownReturnsLate(p))
+    \/ \E x \in Providers : Lib("SiblingMovesOff", Named(x, Step.provider) /\ SiblingMovesOff(x))
+    \/ \E x \in All : Lib("SdkShutDownSibling", Named(x, Step.provider) /\ SdkShutDownSibling(x))
+    \/ \E p \in All : Record("SwapRefused", Named(p, Step.provider) /\ Refused(p) /\ UNCHANGED vars)
     \/ NeedsInit /\ \E p \in All : Env("EmitStaleWhileStarting", EmitStaleWhileStarting(p))
     \/ /\ Next1 = "Deliver" /\ ~\E ev \in events : ev.p = bound /\ Recorded(ev.e)
        /\ \E e \in {"READY", "STALE", "ERROR", "FATAL"} : Recorded(e) /\ Env("Emit", Emit(bound, e))

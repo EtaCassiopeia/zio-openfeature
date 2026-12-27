@@ -3,8 +3,10 @@ name: Formal model
 # TLC checks the provider-lifecycle model (formal/lifecycle) on every change to it and to the lifecycle code it
 # models. A pull request that changes the code any model describes (formal/<model>/code-paths) without changing that
 # model says why in its description, one line per model. TLC also checks the recovery properties under fairness
-# (Liveness.cfg), an evaluation's re-check against swaps (Evaluation.cfg), and that a provider's silent death stays
-# reachable and unreported (witness.py). On main and on demand, the mutants also run: each fixed lifecycle bug, each
+# (Liveness.cfg), an evaluation's re-check against swaps (Evaluation.cfg), the optional branches (Branches.cfg: the
+# watcher's and the rollback's waits elapsing, a hung shutdown returning late; Siblings.cfg: a sibling's queued
+# shutdown, the owner's teardown, a build retired before its seed), and that a provider's silent death and every branch
+# stay reachable (witness.py). On main and on demand, the mutants also run: each fixed lifecycle bug, each
 # evaluation bug and each progress bug is put back into the model and must be caught.
 # TLAPS proves the lifecycle model's structural invariants for all sizes (LifecycleProofs.tla).
 # The registry model (formal/registry) checks the ownership rules of one API shared by several instances, with its
@@ -56,6 +58,7 @@ on:
       - 'core/src/test/scala/zio/openfeature/AcquireOwnershipSpec.scala'
       - 'core/src/test/scala/zio/openfeature/AcquireNoNotReadyWindowSpec.scala'
       - 'testkit/src/test/scala/zio/openfeature/testkit/LifecycleFaultSpec.scala'
+      - 'testkit/src/test/scala/zio/openfeature/testkit/LifecycleBranchesSpec.scala'
       - 'testkit/src/test/scala/zio/openfeature/testkit/OrphanedProviderSpec.scala'
       - 'testkit/src/test/scala/zio/openfeature/testkit/ProviderNameSpec.scala'
       - 'extras/src/main/scala/zio/openfeature/extras/CachingProvider.scala'
@@ -116,6 +119,7 @@ on:
       - 'core/src/test/scala/zio/openfeature/AcquireOwnershipSpec.scala'
       - 'core/src/test/scala/zio/openfeature/AcquireNoNotReadyWindowSpec.scala'
       - 'testkit/src/test/scala/zio/openfeature/testkit/LifecycleFaultSpec.scala'
+      - 'testkit/src/test/scala/zio/openfeature/testkit/LifecycleBranchesSpec.scala'
       - 'testkit/src/test/scala/zio/openfeature/testkit/OrphanedProviderSpec.scala'
       - 'testkit/src/test/scala/zio/openfeature/testkit/ProviderNameSpec.scala'
       - 'extras/src/main/scala/zio/openfeature/extras/CachingProvider.scala'
@@ -207,7 +211,7 @@ jobs:
           python3 mutants.py ../../tla2tools.jar
 
   # The checks on small bounds, a few minutes each, apart from the long run above so neither holds up the other.
-  # Together they take about twenty-five minutes.
+  # Together they take about thirty-five minutes.
   model-checks:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
@@ -234,13 +238,21 @@ jobs:
         run: |
           java -XX:+UseParallelGC -cp ../../tla2tools.jar tlc2.TLC -workers auto -deadlock -config Shutdowns.cfg Lifecycle.tla
           java -XX:+UseParallelGC -cp ../../tla2tools.jar tlc2.TLC -workers auto -config ShutdownsLiveness.cfg Lifecycle.tla
+      # The optional branches, every invariant on Shutdowns.cfg's bounds: the fault branches (Branches.cfg, a few
+      # minutes), and a sibling instance's and the API owner's steps with the synchronous build (Siblings.cfg, seconds).
+      - name: Check the lifecycle model's optional branches
+        working-directory: formal/lifecycle
+        run: |
+          java -XX:+UseParallelGC -cp ../../tla2tools.jar tlc2.TLC -workers auto -deadlock -config Branches.cfg Lifecycle.tla
+          java -XX:+UseParallelGC -cp ../../tla2tools.jar tlc2.TLC -workers auto -deadlock -config Siblings.cfg Lifecycle.tla
       # Evaluation: Evaluator.gated's re-check against swaps, with one evaluation on small bounds (Evaluation.cfg).
       - name: Check the lifecycle model with an evaluation
         working-directory: formal/lifecycle
         run: java -XX:+UseParallelGC -cp ../../tla2tools.jar tlc2.TLC -workers auto -deadlock -config Evaluation.cfg Lifecycle.tla
       # The silent-death witness: with AllowDeath every invariant still holds, and the instance can report Ready while its
       # provider has silently died. A change that makes that unreachable fails here, and the README must change with it.
-      - name: Check that a silently dead provider can be reported Ready
+      # Then each optional branch must be reachable on its cfg.
+      - name: Check that a silently dead provider can be reported Ready, and every branch reached
         working-directory: formal/lifecycle
         run: python3 witness.py ../../tla2tools.jar
       # The event lane (formal/lane): the checked-in translation must match the PlusCal, then ordering, deadlock freedom
@@ -477,7 +489,8 @@ jobs:
         run: >-
           sbt "testkit/testOnly zio.openfeature.testkit.LifecycleModelSpec zio.openfeature.testkit.LifecycleInterleavingSpec
           zio.openfeature.testkit.LifecycleFaultSpec zio.openfeature.testkit.OrphanedProviderSpec
-          zio.openfeature.testkit.ProviderNameSpec zio.openfeature.testkit.ChoreographyReplaySpec"
+          zio.openfeature.testkit.ProviderNameSpec zio.openfeature.testkit.ChoreographyReplaySpec
+          zio.openfeature.testkit.LifecycleBranchesSpec"
       - name: Check every recorded run is a behaviour of the model
         working-directory: formal/lifecycle
         env:

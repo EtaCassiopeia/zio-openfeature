@@ -11,16 +11,20 @@ library action, the record's library variables must equal the model's.
 | `SwapDone` | `Replaced(new's registration, prev)`, then `Status(SwapSucceeded(settled))`, with `settled` the SDK's state the swap read | `runSwap`, the outcome |
 | `SwapTimeout` | `Status(SwapFailed)`, `Replaced(new's registration, prev)`, then `OrphanRecorded(prev, new)` if the instance owns its API | `runSwap`, the timeout branch; `recordOrphan` |
 | `SwapFailNoRollback` | `Status(SwapFailed)`, then `OrphanRecorded(prev, new)` if the instance owns its API | `runSwap`, the failure branch while the previous provider still initializes |
-| `SwapRollback(ok, r, early)` | `Reinstall(prev, name)`, `Status(SwapFailed)`, then `Replaced(prev's new registration, failed)` and `Status(RollbackSucceeded(r))` when `ok`; nothing more when the rollback's registration throws | `runSwap`, the failure branch; `restoreSdkRegistration`. A rollback whose registration times out (`Replaced(prev, failed)`), and one a sibling's swap wins the slot from, are outside the model |
+| `SwapRollback(ok, r, early)` | `Reinstall(prev, name)`, `Status(SwapFailed)`, then `Replaced(prev's new registration, failed)` and `Status(RollbackSucceeded(r))` when `ok`; nothing more when the rollback's registration throws | `runSwap`, the failure branch; `restoreSdkRegistration`. One a sibling's swap wins the slot from is outside the model |
+| `SwapRollbackTimeout` | `Reinstall(prev, name)`, `Status(SwapFailed)`, `Replaced(prev's new registration, failed)`, then `OrphanRecorded(failed, prev)` if the instance owns its API | `rollBack`, the timeout branch: `replacedBy`, `recordOrphan` |
 | `SwapRollbackRefused` | `Reinstall(prev, name)`, `Status(SwapFailed)`, `Reinstall(failed, name)` | `rollBack`'s refused branch |
 | `SwapRollbackUnbound` | `Reinstall(prev, name)`, `Status(SwapFailed)`, `Status(RollbackUnbound(before))` | `failedBeforeBinding` |
 | `SwapReconcile` | `GateDown`; `Status(signal)` for the SDK's state of the slot, none while it is `NOT_READY`; `ReplayDeferred` | the swap's `ensuring`, `reconcileRegistration`, `replayInitTimeout`, after every outcome |
 | `Deliver(ev)` | `Status(EventError(true))` for a `FATAL` event; otherwise `Status(signal)` for the SDK's state of the slot, or `Idle` while it is `NOT_READY` | `EventBridge.applySdkSignal` |
 | `OrphanResolved(o)` | `OrphanSettled(o.prev)` | `OrphanedProviders.settle` |
+| `OrphanResolvedWaitElapsed(o)` | `OrphanSettled(o.prev)` | `OrphanedProviders.settle`, after its bounded wait for the SDK's shutdown elapsed and it shut the provider down itself |
 | `ShutdownStart` | `Status(ShutdownStarted)` | `FeatureFlagsLive.teardown` |
 | `ShutdownDone` | `OrphanSettled(prev)` for every orphan entry, if the instance owns its API; then `Status(ShutdownCompleted)` | `teardown`: `orphans.resolveAll`, then the signal |
 | `ScopeClose` | `ScopeClose`; then `OrphanSettled(prev)` for every orphan entry, if the instance owns its API | the API scope finalizer in `FeatureFlagsFactories`: `markClosed`, then `orphans.resolveAll` |
-| `SdkBind`, `SdkBindFail`, `SdkInitOk`, `SdkInitFail`, `SdkShutDownOld`, `Emit`, `EmitStaleWhileStarting`, `Die`, and `Deliver`'s `Discard` case | none: they change the SDK's variables, which the next library input reads | the SDK |
+| `SiblingOwnerTearDown` | `Status(ShutdownStarted)`, `Status(ShutdownCompleted)` | `FeatureFlagsLive.retire` (`teardown(tearDownApi = false)`), from the owner's `ApiInstances.retireSiblings`; the owner's teardown of the API sends this instance nothing |
+| `BuildSeed` | `Seed(s)`, with `s` the status of the SDK's state for the slot (the model's `StatusOf(sdk[bound])`) | `seedStatus`, from the synchronous build in `FeatureFlagsFactories` |
+| `SdkBind`, `SdkBindFail`, `SdkInitOk`, `SdkInitFail`, `SdkShutDownOld`, `SdkShutDownOldAbsorbed`, `ShutdownReturnsLate`, `SiblingMovesOff`, `SdkShutDownSibling`, `Emit`, `EmitStaleWhileStarting`, `Die`, and `Deliver`'s `Discard` case | none: they change the SDK's variables (a sibling's, a provider's), which the next library input reads | the SDK, the providers, a sibling instance |
 | `CallerInterrupt` | never generated: `Interruptible` is empty | |
 | `Die` | never generated: `AllowDeath` is `FALSE` in the generator's constants, and a replay of it would compare nothing | |
 
@@ -63,22 +67,24 @@ the lock free, for every provider `p`, `Admit(p)` is refused exactly when the mo
 reason the code checks: the instance shut down or closed (`Closed`), `inits[p] > 0` (`StillInitializing`), an orphan
 entry with `prev = p` (`PendingOrphan`), or a registration still initializing that replaced `p` (`HeldBy`), with the
 refusal naming one of the reasons that hold; and, not refused, `Admit(p)` asks for the wait (`AwaitSdkShutDown(p)`)
-exactly when `oldPending[p]`, the guard the model takes in one step with the swap. The model's other guards (the lock,
-`Settling`, `p # bound`, the swap bound) are not the step's: the lock is a semaphore, the bound provider is read from
-the SDK, and a provider settling from a `STALE` it reported while starting is taken at its word. At every state,
+exactly when `oldPending[p]` or `running[p]` (a `shutdown()` of `p` still running, which the step reads through
+`Admit`'s `shuttingDown`), the guards the model takes in one step with the swap. The model's other guards (the lock,
+`Settling`, `p # bound`, the swap bound, `sibPending`, `building`) are not the step's: the lock is a semaphore, the bound
+provider is read from the SDK, a provider settling from a `STALE` it reported while starting is taken at its word, a
+sibling's queued shutdown is `ApiInstances.shutdownQueued`'s, and a build in progress has not returned its instance. At every state,
 `Switch(q)` is refused with
 `NotInstalled` for a `q` other than the installed provider, with `Closed` on a shut-down or closed instance, and not
 otherwise.
 
 ## Coverage and teeth
 
-The spec fails if any of the twelve library actions above never occurs in the set, or if any of the named cases it
+The spec fails if any of the seventeen library actions above never occurs in the set, or if any of the named cases it
 counts never occurs (the async build, a shared API, a timed-out swap on a shared API, a rollback whose registration
 failed, one that failed with a fatal state, a delivery to a slot still initializing, a delivery under the gate, a
 second shutdown, a shutdown after the scope closed, a provider installed again, a swap settled by a `STALE` reported
 while starting, an orphan settled by the library and one released by the SDK, a teardown settling orphans, a queued
-shutdown run by the SDK, each refusal: closed, still initializing, pending orphan, held, and the wait for a queued
-shutdown). It logs how often each action and each ordered pair of
+shutdown run by the SDK, a build retired before its seed, each refusal: closed, still initializing, pending orphan,
+held, and the wait for a queued shutdown and for one still running). It logs how often each action and each ordered pair of
 consecutive library actions occurred. Two test-only decorators of the code must each make the replay fail: a step
 whose `SwapStart` leaves the gate down, and a bridge that applies the event's type instead of the SDK's state for the
 slot. A second suite, run without generated behaviours, replays one hand-written behaviour and checks that each

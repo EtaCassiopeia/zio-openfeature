@@ -124,8 +124,6 @@ jobs:
   mima:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      COURSIER_HTTP_DEBUG: "true"
     steps:
       - uses: actions/checkout@v7
       - name: Set up JDK 21

@@ -21,9 +21,9 @@ sys.path.insert(0, os.path.dirname(here))
 import tracecheck  # noqa: E402
 from trace_labels import labels, read  # noqa: E402
 
-ACTIONS = ("Check", "Create", "Complete", "BuildFail", "Evict", "ReleaseReplaced", "SwapStart", "SwapDone", "SwapOldShut",
-           "SwapFailMark", "SwapFail", "SwapTimeout", "InitSettle", "UserBind", "FailMark", "FailDecide", "CloseInstance",
-           "OwnerClose", "RegistryClose")
+ACTIONS = ("Check", "Create", "Complete", "BuildFail", "BuildTimeout", "Evict", "ReleaseReplaced", "SwapStart", "SwapDone", "SwapOldShut",
+           "SwapFailMark", "SwapFail", "SwapTimeout", "InitSettle", "SdkShutOld", "UserBind", "FailMark",
+           "FailDecide", "CloseInstance", "OwnerRetire", "OwnerClose", "RegistryClose", "ApiReuse", "StaleClose")
 
 
 def strings(xs):
@@ -41,6 +41,7 @@ def check(tla_jar, cm_jar, actions):
     Default = "default"
     Providers = {strings(c["providers"])}
     MaxSwaps = {c["swaps"]}
+    Branches = {{"deferred", "reuse", "retryTimeout"}}
     None = "none"
     TraceFile = "{trace}"
 INIT TInit

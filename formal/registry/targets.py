@@ -36,6 +36,7 @@ TARGETS = [
 DEFAULTS = {
     "Default": "default",
     "MaxSwaps": "2",
+    "Branches": "{}",
     "None": "None",
     "Depth": "1000",  # Export writes nothing: no behaviour reaches it
     "CloseFrom": "0",  # a close may come at any level: the shortest behaviour wins

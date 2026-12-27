@@ -1,0 +1,19 @@
+{"seq":0,"point":"InitEntering","arg":"","instance":"b1"}
+{"seq":1,"point":"BuildBind","arg":"","provider":"owned","providerInstance":"2fba9364","owns":"true","async":"false","instance":"b1"}
+{"seq":2,"point":"InitEntered","arg":"","instance":"b1"}
+{"seq":3,"point":"InitOutcome","arg":"true","provider":"owned","providerInstance":"2fba9364","instance":"b1"}
+{"seq":4,"point":"InitReturned","arg":"","instance":"b1"}
+{"seq":5,"point":"DeliverEvent","arg":"PROVIDER_READY","provider":"owned","instance":"b1"}
+{"seq":6,"point":"RetireSiblings","arg":"","instance":"b1"}
+{"seq":7,"point":"ApplySignal","arg":"EventReady","instance":"b1"}
+{"seq":8,"point":"ShutdownStart","arg":"","instance":"b1"}
+{"seq":9,"point":"ApplySignal","arg":"ShutdownStarted","instance":"b1"}
+{"seq":10,"point":"StatusWritten","arg":"ShuttingDown","instance":"b1"}
+{"seq":11,"point":"ProviderShutDown","arg":"21","provider":"owned","providerInstance":"2fba9364","caller":"openfeature-provider-thread-2","instance":"b1"}
+{"seq":12,"point":"ShutdownReturned","arg":"21 true","instance":"b1"}
+{"seq":13,"point":"ShutdownDone","arg":"","instance":"b1"}
+{"seq":14,"point":"ApplySignal","arg":"ShutdownCompleted","instance":"b1"}
+{"seq":15,"point":"StatusWritten","arg":"NotReady","instance":"b1"}
+{"seq":16,"point":"UserBind","arg":"","domain":"u","provider":"users","providerInstance":"38f99119"}
+{"seq":17,"point":"ScopeClose","arg":"","instance":"b1"}
+{"seq":18,"point":"UserApiShutdown","arg":""}

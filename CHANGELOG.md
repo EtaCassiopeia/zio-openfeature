@@ -95,7 +95,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and the SDK's slot kept what the fallback last reported, and a fatal one failed every evaluation the healthy stack
   could have answered. The switch now has the wrapper's event lane emit the stack's state after everything the
   fallback reported, waits (at most 3 s) for the SDK to apply it, and sets the status from the slot as a swap does. A
-  switch from a fallback that reported nothing emits nothing new.
+  switch from a fallback that reported nothing emits nothing new, and the switch waits, within the
+  same bound, for the SDK to apply what the fallback reported just before it: neither a READY that was still on its way
+  nor a fatal ERROR handled late leaves the stack `Fatal`.
 - **An ERROR the previous provider reported before a failed swap's rollback no longer reaches it after the rollback's
   re-initialization** (#1140). The rollback registers the previous provider again, and the event, still on the way
   to the SDK, was written into the new registration after its re-initialization set READY, so the provider stayed

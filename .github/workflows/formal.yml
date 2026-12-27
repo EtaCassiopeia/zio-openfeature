@@ -155,6 +155,8 @@ permissions:
   contents: read
 
 env:
+  # As in ci.yml: a job that Maven Central rate-limits fails with an error that names the 429, not at its timeout.
+  COURSIER_MAX_THROTTLE_WAIT: 60s
   TLA_TOOLS_VERSION: v1.7.4
   TLA_TOOLS_SHA256: 936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
   # Trace validation reads the traces with the community modules' Json, which needs TLC 1.8. Upstream has no
@@ -234,6 +236,33 @@ jobs:
       - name: Check the lifecycle model's recovery properties
         working-directory: formal/lifecycle
         run: java -XX:+UseParallelGC -cp ../../tla2tools.jar tlc2.TLC -workers auto -config Liveness.cfg Lifecycle.tla
+      # Evaluation: Evaluator.gated's re-check against swaps, with one evaluation on small bounds (Evaluation.cfg).
+      - name: Check the lifecycle model with an evaluation
+        working-directory: formal/lifecycle
+        run: java -XX:+UseParallelGC -cp ../../tla2tools.jar tlc2.TLC -workers auto -deadlock -config Evaluation.cfg Lifecycle.tla
+      # The silent-death witness: with AllowDeath every invariant still holds, and the instance can report Ready while its
+      # provider has silently died. A change that makes that unreachable fails here, and the README must change with it.
+      # Then each optional branch must be reachable on its cfg.
+      - name: Check that a silently dead provider can be reported Ready, and every branch reached
+        working-directory: formal/lifecycle
+        run: python3 witness.py ../../tla2tools.jar
+
+  # The lifecycle model with faults and its optional branches. Beside model-checks, not in it: together they outgrow
+  # one job's limit.
+  model-faults:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+      - name: Download the TLA+ tools
+        run: |
+          scripts/fetch-asset.sh "https://github.com/tlaplus/tlaplus/releases/download/${TLA_TOOLS_VERSION}/tla2tools.jar" "${TLA_TOOLS_SHA256}" tla2tools.jar
       # Providers whose shutdown() throws or hangs (Shutdowns.cfg): every invariant, on the liveness bounds; and the
       # teardown still ends against a hung shutdown (ShutdownsLiveness.cfg).
       - name: Check the lifecycle model with providers whose shutdown throws or hangs
@@ -248,16 +277,22 @@ jobs:
         run: |
           java -XX:+UseParallelGC -cp ../../tla2tools.jar tlc2.TLC -workers auto -deadlock -config Branches.cfg Lifecycle.tla
           java -XX:+UseParallelGC -cp ../../tla2tools.jar tlc2.TLC -workers auto -deadlock -config Siblings.cfg Lifecycle.tla
-      # Evaluation: Evaluator.gated's re-check against swaps, with one evaluation on small bounds (Evaluation.cfg).
-      - name: Check the lifecycle model with an evaluation
-        working-directory: formal/lifecycle
-        run: java -XX:+UseParallelGC -cp ../../tla2tools.jar tlc2.TLC -workers auto -deadlock -config Evaluation.cfg Lifecycle.tla
-      # The silent-death witness: with AllowDeath every invariant still holds, and the instance can report Ready while its
-      # provider has silently died. A change that makes that unreachable fails here, and the README must change with it.
-      # Then each optional branch must be reachable on its cfg.
-      - name: Check that a silently dead provider can be reported Ready, and every branch reached
-        working-directory: formal/lifecycle
-        run: python3 witness.py ../../tla2tools.jar
+
+  # The two small models.
+  lane-acquire-checks:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+      - name: Download the TLA+ tools
+        run: |
+          scripts/fetch-asset.sh "https://github.com/tlaplus/tlaplus/releases/download/${TLA_TOOLS_VERSION}/tla2tools.jar" "${TLA_TOOLS_SHA256}" tla2tools.jar
       # The event lane (formal/lane): the checked-in translation must match the PlusCal, then ordering, deadlock freedom
       # and no dropped emission (Lane.cfg), the documented limits (witness.py) and the bugs the lane's design excludes
       # (mutants.py). A few minutes in all, so on every pull request.
@@ -326,7 +361,12 @@ jobs:
         with:
           java-version: '21'
           distribution: 'temurin'
-          cache: sbt
+      # Read-only: the Scala 3 test job of ci.yml saves it.
+      - name: Restore the sbt dependency cache
+        uses: ./.github/actions/sbt-cache
+        with:
+          scope: test-3.x
+          restore-only: 'true'
       - name: Set up sbt
         uses: sbt/setup-sbt@v1
       - name: Download the TLA+ tools and community modules
@@ -478,7 +518,12 @@ jobs:
         with:
           java-version: '21'
           distribution: 'temurin'
-          cache: sbt
+      # Read-only: the Scala 3 test job of ci.yml saves it.
+      - name: Restore the sbt dependency cache
+        uses: ./.github/actions/sbt-cache
+        with:
+          scope: test-3.x
+          restore-only: 'true'
       - name: Set up sbt
         uses: sbt/setup-sbt@v1
       - name: Download the TLA+ tools and community modules
@@ -551,7 +596,12 @@ jobs:
         with:
           java-version: '21'
           distribution: 'temurin'
-          cache: sbt
+      # Read-only: the Scala 3 test job of ci.yml saves it.
+      - name: Restore the sbt dependency cache
+        uses: ./.github/actions/sbt-cache
+        with:
+          scope: test-3.x
+          restore-only: 'true'
       - name: Set up sbt
         uses: sbt/setup-sbt@v1
       - name: Download the TLA+ tools and community modules
@@ -601,7 +651,12 @@ jobs:
         with:
           java-version: '21'
           distribution: 'temurin'
-          cache: sbt
+      # Read-only: the Scala 3 test job of ci.yml saves it.
+      - name: Restore the sbt dependency cache
+        uses: ./.github/actions/sbt-cache
+        with:
+          scope: test-3.x
+          restore-only: 'true'
       - name: Set up sbt
         uses: sbt/setup-sbt@v1
       - name: Download the TLA+ tools and community modules

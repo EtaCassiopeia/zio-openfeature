@@ -65,7 +65,7 @@ From lowest to highest; each level wins over the ones above it in the table:
 ```
 
 `globalContext` and `clientContext` read the current values back. A `withContext` inside another merges with the outer
-one.
+one. Joining a fiber does not bring its scoped context with it.
 
 The global and client contexts can change while evaluations run. Each evaluation and each `track` call reads the two
 together, once, so it gets a pair the instance held at one moment; a later change applies from the next call.
@@ -96,6 +96,9 @@ already holds elsewhere: log annotations, an MDC, a tracing baggage item.
   do this job: its addition always lands on top.
 - `current` returns a `UIO`, so a source cannot fail an evaluation; return `EvaluationContext.empty` for nothing.
 - It runs on every evaluation, so keep it cheap: read a `FiberRef` or thread local, never call a remote service.
+- Log annotations and your own `FiberRef`s follow ZIO's rule for joins: a fiber that joins another request's fiber can
+  take over its values, and a source that reads them then targets the wrong user. Wait with `await` instead, which
+  carries nothing over, or create your `FiberRef` with a `join` that keeps the first value.
 - `a ++ b` combines sources and `b` wins on a shared key; `ContextSource.empty` adds nothing.
 
 `FeatureFlags.fromAcquireAsync` takes it from its `FeatureFlagsConfig` too.

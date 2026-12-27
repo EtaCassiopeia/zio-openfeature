@@ -56,19 +56,25 @@ A [custom flag type](typed-flags.md) can be overridden with its value or with th
 
 With `cacheEvaluations = true` (the default), the first read of a key calls the provider and the next reads of that
 key in the block are served from the transaction with reason `Cached`, keeping the first read's variant and flag
-metadata. The block sees one value per flag even if the
-flag changes meanwhile.
+metadata. The block sees one value per flag and kind of read (`Boolean`, `String`, numbers, `Object`) even if the flag
+changes meanwhile.
 
 ```scala
 --8<-- "Transactions.scala:caching"
 ```
 
 ??? note "Caching details"
-    - The cache is keyed by flag key only: a second read with a different context gets the cached value.
+    - The cache is keyed by flag key and kind of read, not by context: a second read with a different context gets the
+      cached value.
+    - When two fibers read a key at the same time, both may call the provider. The first value recorded is served to
+      both, and the other read has reason `Cached`.
     - An answer that carries an error code (such as `FLAG_NOT_FOUND`) is recorded but never served from the cache.
     - A key read again as another type is served from the cache only when both reads are numeric and the cached value
       converts (an `Int` read as a `Long`). A value cached as a `String` is never served to a `Boolean` or numeric read,
-      nor the reverse: those go to the provider, which answers as it would outside a transaction.
+      nor the reverse: the first read of each kind goes to the provider, which answers as it would outside a
+      transaction, and its answer is cached for that kind. All numbers are one kind.
+    - A read whose type cannot use the value held for its kind goes to the provider every time, and its answer is not
+      cached: an `Int` read of a cached `2.5`, or a [custom type](typed-flags.md) that rejects the cached string.
 
 ## What a transaction returns
 
@@ -81,8 +87,12 @@ a cached re-read adds no second entry) and `overriddenFlags` (keys served from a
 those: counts, membership checks, `toValueMap`, `map`. A `FlagEvaluation` holds `key`, `value`, the full `resolution`,
 `wasOverridden` and a `timestamp`.
 
-A read that got an error code is recorded too, with your default as `value` and the error on `resolution`. So
-`toValueMap` can hold values no provider served: for an audit, check `resolution.errorCode`.
+`evaluatedFlags` holds one entry per key: the first answer without an error code, or the last error if there is none.
+Later answers for that key are not shown; to audit every read, use a [hook](hooks.md). With `cacheEvaluations = false`
+it is the last answer.
+
+An entry for a read that got an error code has your default as `value` and the error on `resolution`. So `toValueMap`
+can hold values no provider served: for an audit, check `resolution.errorCode`.
 
 ## Errors
 

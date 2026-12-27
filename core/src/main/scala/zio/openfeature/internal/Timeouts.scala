@@ -7,20 +7,32 @@ import zio._
   * ZIO's `timeoutFail` leaves its timer fiber sleeping until the timeout has passed when the caller is interrupted
   * meanwhile. A timed evaluation interrupted by its caller would leave one such fiber per call. A race interrupts both
   * sides when the caller is interrupted, so the timer goes with it.
+  *
+  * A race waits for the side it interrupts, and both sides start with the caller's runtime flags: in an uninterruptible
+  * region (a finalizer, an `acquire`) the caller would wait for the slower one, the whole timeout or a call that never
+  * returns. There the race runs interruptibly on a daemon fiber, which the caller joins. `.interruptible` alone is not
+  * enough: a finalizer of an interrupted fiber carries that interrupt, which would fire on entering the region and skip
+  * the effect.
   */
 private[openfeature] object Timeouts {
 
   /** `effect.timeoutFail(error)(d)`: the first of `effect`'s outcome and `error` after `d`, the other side interrupted.
     */
   def failAfter[R, E, A](effect: ZIO[R, E, A], d: Duration, error: => E)(implicit trace: Trace): ZIO[R, E, A] =
-    effect.raceFirst(ZIO.sleep(d) *> ZIO.fail(error))
+    race(effect, ZIO.sleep(d) *> ZIO.fail(error))
 
   /** `effect.timeout(d)`: `effect`'s value, or `None` once `d` has passed, the other side interrupted. An infinite `d`
     * races nothing.
     */
   def within[R, E, A](effect: ZIO[R, E, A], d: Duration)(implicit trace: Trace): ZIO[R, E, Option[A]] =
     if (d == Duration.Infinity) effect.map(Some(_))
-    else effect.map(Some(_): Option[A]).raceFirst(ZIO.sleep(d).as(None))
+    else race(effect.map(Some(_): Option[A]), ZIO.sleep(d).as(Option.empty[A]))
+
+  private def race[R, E, A](effect: ZIO[R, E, A], timer: ZIO[R, E, A])(implicit trace: Trace): ZIO[R, E, A] =
+    ZIO.checkInterruptible {
+      case InterruptStatus.Interruptible   => effect.raceFirst(timer)
+      case InterruptStatus.Uninterruptible => effect.raceFirst(timer).interruptible.forkDaemon.flatMap(_.join)
+    }
 
   /** Bounds `effect` inside a scope finalizer: `Some` of its value, or `None` once `bound` has passed (after running
     * `onTimeout`) or when it failed. A failure is not logged here: a caller that wants it logged taps `effect`, which

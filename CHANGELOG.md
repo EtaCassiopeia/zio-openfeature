@@ -277,6 +277,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   slot off such a provider while another domain slot still holds it, and the API then shuts down before the SDK has
   decided about it on its executor, the OpenFeature Java SDK (1.23.0) shuts it down a second time. Make its
   `shutdown()` safe to call twice. Providers the library wraps are unaffected (#1019).
+- **A circuit breaker made with `CircuitBreakerProvider.scoped` answers as soon as its delegate does.** Since 2.0.0
+  every call through it took the full `evaluationTimeout`, and a hung provider was not bounded. The same held in
+  uninterruptible regions, such as a finalizer or the `acquire` of a resource, for flag reads and `awaitReady`, and a
+  `fromAcquireAsync` layer built in one never timed out a hung `acquire`. The timeouts now hold there too; an abandoned
+  provider call counts against `maxAbandonedCalls` (#1166).
 - **A provider a slot serves is no longer shut down by another swap's queued shutdown, nor a provider you registered
   shut down twice.** The SDK queues the shutdown of the provider a swap replaces when the swap binds, keyed by that
   provider's registration. Two instances on one shared API swapping off one provider at once, the first swap then

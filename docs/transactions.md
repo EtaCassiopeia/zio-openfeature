@@ -111,7 +111,8 @@ as middleware around code that may open its own.
 ## Fibers
 
 A transaction belongs to the fiber that opened it and to the fibers it forks, which use its overrides and cache and
-record their reads in it. Other fibers are not affected.
+record their reads in it. Other fibers are not affected. Joining a fiber gives you its result, not its transaction: the
+joining fiber stays in its own, or in none.
 
 ```scala
 --8<-- "Transactions.scala:fibers"

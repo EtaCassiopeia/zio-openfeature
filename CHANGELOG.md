@@ -66,6 +66,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   close repeated the teardown, so a layer built on the API after the shutdown, as the docs advise, went `NotReady` for
   good, and a provider bound on it directly was shut down. An owner now tears its API down once, by its shutdown or its
   scope close, whichever comes first.
+- **Joining another request's fiber no longer takes over its transaction or scoped context** (#1159). A fiber that
+  joined a fiber forked in another request's transaction or `withContext` block was then evaluated with that request's
+  targeting and overrides, recorded its reads there, or stayed in a transaction that nothing ended. With a registry
+  client, joining a forked child after its `withContext` block had ended did the same. **Behaviour change:** `join` and
+  `inheritAll` no longer move a fiber into the joined fiber's transaction or context.
 - **A `CircuitBreakerProvider` no longer reports Ready while its circuit is open** (#1142). The breaker decided what
   to emit in one step and handed the emission to its ordered lane in another, so under a concurrent call or delegate
   event an emission decided earlier could reach the lane later: a READY decided on a closed circuit could land after

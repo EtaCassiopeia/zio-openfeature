@@ -56,6 +56,7 @@ lookup, status gate, call started, call forked, call returned, decoded, the swap
 | Provider status | the lifecycle state: one record and one pure transition | the instance |
 
 Scoped context and transactions are fiber-local, so concurrent requests never see each other's targeting or overrides.
+Joining a fiber does not carry them over.
 
 Why the lifecycle is built the way it is, what was tried before, and where it is going: the
 [lifecycle design record](design/lifecycle.md).

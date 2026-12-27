@@ -16,7 +16,7 @@ val riftJavaInterceptVersion = "0.3.7"
 // Test-only HTTP stubbing for the ofrep and optimizely provider suites. Declared once rather than per module:
 // the two had drifted apart before, and a WireMock bump is the single cheapest lever on this build's advisory
 // count — it drags in the jetty / httpclient5 / handlebars / commons-* stack that most test-scope alerts sit in.
-val wiremockVersion = "3.13.2"
+val wiremockVersion = "3.13.3"
 
 // The ofrep and optimizely specs take their WireMock servers from one helper, which binds the loopback address. It is
 // not in `test-support` because the other modules have no WireMock on their test classpath.
@@ -437,8 +437,7 @@ lazy val optimizely = (project in file("optimizely"))
     // ships jackson-databind at compile scope (#431). Jackson rather than gson because it is the family this build
     // already pins, scans and ships through `ofrep`, so a consumer of both modules resolves one JSON stack. A
     // consumer that also has gson gets gson (the SDK prefers it); `-Doptimizely.default_parser=` overrides either way.
-    // The pins also hold WireMock's test-only Jackson 2.20.1 (inside the `[2.19.0, 2.21.4)` window of
-    // GHSA-r7wm-3cxj-wff9 and siblings) at the patched family, the job they did alone before #431.
+    // The pins also keep WireMock's test-only Jackson on the same version as the rest of the build.
     libraryDependencies ++= jacksonPins,
     dependencyOverrides ++= jacksonPins,
     checkOptimizelyJsonParser := {

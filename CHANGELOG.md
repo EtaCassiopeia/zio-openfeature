@@ -280,6 +280,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ProviderInitializationFailed(ShutdownQueued)` and change nothing. A provider you registered yourself has no such
   signal; wait for its `shutdown()` before installing it again.
 
+### Security
+
+- **WireMock raised from 3.13.2 to 3.13.3** (#1154, test-only), closing Dependabot alert #74 (GHSA-72q8-9rgw-5g6j,
+  CVE-2026-71290). It brings Apache `httpclient5` 5.6.6; 5.5.1's async client did not enforce built-in hostname
+  verification. WireMock is on test classpaths only, so no published artifact was exposed.
+
 ## [2.2.1] — 2026-11-19
 
 ### Fixed

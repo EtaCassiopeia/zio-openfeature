@@ -138,6 +138,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   layer's release return, while that release still ran. The attempt's caller now does the release, before the next
   attempt, the outcome or the layer's release, and the attempt fails with `verify`'s or `acquire`'s own error
   (`docs/providers.md`).
+- **A transaction keeps one value per flag and kind of read** (#1156, #1157). Two fibers that read a key at the same
+  time could each be served their own provider answer, and a read of a key as another type replaced the value already
+  cached for it, so a later read could get a different one. The first value recorded now wins: the other read is served
+  it with reason `Cached`, and each kind of read (`Boolean`, `String`, numbers, `Object`) keeps its own. A read whose
+  type cannot use the value held for its kind, such as an `Int` read of `2.5`, asks the provider every time.
+  `TransactionResult` still holds one entry per key, now the first answer without an error code, so after a `Boolean`
+  and then a `String` read it shows the `Boolean`, and a later error-coded answer to another type is not shown. With
+  `cacheEvaluations = false` nothing changes (`docs/transactions.md`).
 - **A `fromAcquireAsync` layer whose build is interrupted, or fails, before the switch is bound shuts the first
   fallback down** (#1127). Nothing owned the first fallback between `fallback` returning it and the switch being bound
   in the API, so an interrupt there, or a build refused while the API's owner tore it down, left its `shutdown()` uncalled.

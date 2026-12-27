@@ -6,10 +6,27 @@ inputs:
   scope:
     description: Name of the job, or of the group of jobs that download the same things
     required: true
+  restore-only:
+    description: >-
+      Set to 'true' in a job that reads another job's cache, so it never saves an incomplete one under that job's key
+    default: 'false'
 runs:
   using: composite
   steps:
-    - uses: actions/cache@v6
+    - if: inputs.restore-only != 'true'
+      uses: actions/cache@v6
+      with:
+        path: |
+          ~/.cache/coursier
+          ~/.ivy2/cache
+          ~/.sbt
+          !~/.sbt/*.lock
+          !~/**/ivydata-*.properties
+        key: sbt-v1-${{ runner.os }}-${{ inputs.scope }}-${{ hashFiles('**/*.sbt', 'project/build.properties', 'project/**/*.scala') }}
+        restore-keys: |
+          sbt-v1-${{ runner.os }}-${{ inputs.scope }}-
+    - if: inputs.restore-only == 'true'
+      uses: actions/cache/restore@v6
       with:
         path: |
           ~/.cache/coursier

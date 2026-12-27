@@ -66,11 +66,20 @@ private[openfeature] object ApiInstances {
       })
     )(_ => teardown)
 
-  /** The refusal of a build that registers while the owner of its API is tearing that API down. */
-  def refusedWhileTornDown: IllegalStateException =
-    new IllegalStateException(
-      "this OpenFeatureAPI is being shut down by the instance that owns it; build again once that shutdown has returned"
-    )
+  /** The refusal of a build that registers while the owner of its API is tearing that API down, or that would bind its
+    * provider after such a teardown retired it.
+    */
+  final class RefusedWhileTornDown
+      extends IllegalStateException(
+        "this OpenFeatureAPI is being shut down by the instance that owns it; build again once that shutdown has " +
+          "returned"
+      )
+
+  /** Record on every instance on `api` that `api` was torn down: called by the owner that did it, once the API's
+    * shutdown has returned or was given up on, and inside its [[whileTearingDown]]. Builds are refused until that ends,
+    * so every instance there predates the teardown.
+    */
+  def markTornDown(api: OpenFeatureAPI): Unit = on(api).foreach(_.markApiTornDown())
 
   private def on(api: OpenFeatureAPI): List[FeatureFlagsLive] = synchronized {
     Option(instances.get(api)).fold(List.empty[FeatureFlagsLive])(_.keySet.asScala.toList)

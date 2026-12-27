@@ -61,9 +61,10 @@ private[openfeature] object FeatureFlagsFactories {
     * queued ahead of it) finishes first and a timed-out one records its orphan before `resolveAll`; it marks the
     * instance closed, so a later `setProvider` is refused. An instance that owns its API then tears it down, which
     * settles or interrupts a timed-out swap's pending initialization, and resolves the orphans; one that shares its API
-    * leaves the API, and every provider on it, to the API's owner. An owning build that was `refused` because another
-    * owner was tearing the API down bound nothing, and leaves the API to that owner too. An owner whose `shutdown` has
-    * already torn the API down only marks itself closed: what is on the API since then is not its own.
+    * leaves the API, and every provider on it, to the API's owner. An owning build that bound nothing, because it was
+    * `refused` over another owner's teardown or failed before it registered, leaves the API alone too. An owner whose
+    * API was already torn down, by its own `shutdown` or by another owner, only marks itself closed and resolves its
+    * orphans: what is on the API since then is not its own.
     */
   private def scopeFinalizer(
     ownsApi: Boolean,
@@ -76,7 +77,7 @@ private[openfeature] object FeatureFlagsFactories {
   ): UIO[Unit] =
     ZIO.suspendSucceed {
       // Read again at each step: a `shutdown` running at the same time may tear the API down in between.
-      def tearsDown   = ownsApi && !refused.get() && !Option(self.get()).exists(_.apiTornDown)
+      def tearsDown   = ownsApi && !refused.get() && Option(self.get()).exists(!_.apiTornDown)
       val apiShutdown =
         ProviderRegistration.boundedApiShutdown(api) *> orphans.resolveAll *> ApiInstances.releaseLeftBehind(api)
       def teardown =
@@ -87,7 +88,10 @@ private[openfeature] object FeatureFlagsFactories {
           swapLock.withPermit(
             ZIO.suspendSucceed(ZIO.foreachDiscard(Option(self.get()))(_.markClosed)) *>
               probe.at(LifecycleProbe.Point.ScopeClose) *>
-              ZIO.when(tearsDown)(apiShutdown *> ZIO.succeed(Option(self.get()).foreach(_.markApiTornDown()))).unit
+              ZIO.suspendSucceed {
+                if (tearsDown) apiShutdown *> ZIO.succeed(ApiInstances.markTornDown(api))
+                else ZIO.when(ownsApi)(orphans.resolveAll).unit
+              }
           )
       if (tearsDown) ApiInstances.whileTearingDown(api)(teardown) else teardown
     }
@@ -104,8 +108,13 @@ private[openfeature] object FeatureFlagsFactories {
     ZIO.suspendSucceed {
       self.set(ff)
       if (ApiInstances.registerUnlessTornDown(api, ff, domain)) ZIO.unit
-      else { refused.set(true); ZIO.fail(ApiInstances.refusedWhileTornDown) }
+      else { refused.set(true); ZIO.fail(new ApiInstances.RefusedWhileTornDown) }
     }
+
+  // Checked as the build binds, under the API's write lock: one retired since it registered would bind its provider on
+  // an API already torn down, where a later layer may be serving.
+  private def refuseRetired(ff: FeatureFlagsLive, refused: java.util.concurrent.atomic.AtomicBoolean): () => Unit =
+    () => if (ff.isShutDown) { refused.set(true); throw new ApiInstances.RefusedWhileTornDown }
 
   /** Warn when the slot this build binds already holds another provider: the SDK shuts that one down once the new one
     * is ready, under whichever instance was using it. Never fails the build.
@@ -316,9 +325,12 @@ private[openfeature] object FeatureFlagsFactories {
       // when `initialize()` throws, before the provider's own ERROR, or the SDK's, reaches the bridge.
       failedBuild = (failure: Throwable) =>
         ff.markInitFailed(fatal = failure.isInstanceOf[FatalError]) *> ff.stopEventBridge *> (failure match {
-          // Refused before it bound: the registration still initializing the provider decides its shutdown.
-          case _: ProviderRegistration.StillInitializing | _: ProviderRegistration.ShutdownQueued => ZIO.unit
-          case _                                                                                  =>
+          // Refused before it bound: the registration still initializing the provider decides its shutdown, or nothing
+          // was ever started.
+          case _: ProviderRegistration.StillInitializing | _: ProviderRegistration.ShutdownQueued |
+              _: ApiInstances.RefusedWhileTornDown =>
+            ZIO.unit
+          case _ =>
             ff.shutDownFailedRegistration(
               bound,
               "build (failed initialization)",
@@ -326,7 +338,7 @@ private[openfeature] object FeatureFlagsFactories {
             )
         })
       settled <- ProviderRegistration
-        .registerThenAwait(api, domain, bound, initTimeout, initDeadline)(
+        .registerThenAwait(api, domain, bound, initTimeout, initDeadline, refuseRetired(ff, refused))(
           probe.at(LifecycleProbe.Point.BuildBind(managed, domain, addShutdownFinalizer, async = false)) *>
             ZIO.unless(early)(ff.startEventBridge).unit
         )
@@ -519,7 +531,9 @@ private[openfeature] object FeatureFlagsFactories {
       // SDK's background executor and returns after cheap bookkeeping, so there is no blocking I/O to move off the
       // compute pool. (The sync `build` path uses `attemptBlocking` because `ProviderRegistration` blocks a thread
       // polling for the init outcome.)
-      _ <- ZIO.attempt(ProviderRegistration.bind(api, domain, bound)).tapError(_ => ff.stopEventBridge)
+      _ <- ZIO
+        .attempt(ProviderRegistration.bind(api, domain, bound, mayBind = refuseRetired(ff, refused)))
+        .tapError(_ => ff.stopEventBridge)
       _ <- probe.at(LifecycleProbe.Point.BuildBind(managed, domain, addShutdownFinalizer, async = true))
       _ <- ZIO.unless(early)(ff.startEventBridge)
       _ <- ff.reconcileRegistration(managed)

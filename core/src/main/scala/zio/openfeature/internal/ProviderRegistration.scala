@@ -315,7 +315,7 @@ private[openfeature] object ProviderRegistration {
     * A registration of the library's wrapper whose `initialize()` still runs while no slot of the API holds it fails
     * with [[StillInitializing]] and binds nothing (see [[bind]]). With `shareInFlight` false, so does one whose call
     * another slot shares: a swap needs that, since its previous provider is shut down once the SDK sees the new one
-    * initialized, and the SDK takes a call in flight elsewhere for that.
+    * initialized, and the SDK takes a call in flight elsewhere for that. `mayBind` is [[bind]]'s.
     */
   def register(
     api: OpenFeatureAPI,
@@ -324,7 +324,8 @@ private[openfeature] object ProviderRegistration {
     shareInFlight: Boolean = true,
     reclaimForeign: Boolean = false,
     claimant: AnyRef = null,
-    replacing: Option[ManagedProvider] = None
+    replacing: Option[ManagedProvider] = None,
+    mayBind: () => Unit = () => ()
   ): Task[Registration] =
     ZIO.attemptBlocking {
       val armed = bound.managed.map(_.arm())
@@ -344,7 +345,7 @@ private[openfeature] object ProviderRegistration {
       // does if that slot has moved off it by then. A rollback that binds it again meanwhile is refused.
       val shared = replaced.filterNot(owed.contains)
       shared.foreach { case (previous, call) => previous.noteSharedReplacement(call) }
-      try bind(api, domain, bound, reclaimForeign, claimant, armed)
+      try bind(api, domain, bound, reclaimForeign, claimant, armed, mayBind)
       catch {
         case e: Throwable =>
           owed.foreach { case (previous, call) => previous.withdrawSdkShutDown(call) }
@@ -382,6 +383,9 @@ private[openfeature] object ProviderRegistration {
     * `initialize()` again alongside the one running. A slot that holds it shares the running call instead, unless this
     * binding, or the one that handed the SDK that call, replaces a provider in its own slot (a swap's, a rollback's):
     * it is refused the same way, since the SDK would shut that provider down once the call ends, even when it fails.
+    *
+    * `mayBind` refuses the binding by throwing. It runs before the library's own checks, under the API's write lock
+    * when there is something to bind.
     */
   def bind(
     api: OpenFeatureAPI,
@@ -389,9 +393,11 @@ private[openfeature] object ProviderRegistration {
     bound: Bound,
     reclaimForeign: Boolean = false,
     claimant: AnyRef = null,
-    armed: Option[ManagedProvider.Armed] = None
+    armed: Option[ManagedProvider.Armed] = None,
+    mayBind: () => Unit = () => ()
   ): Unit =
-    if (!holdsAlready(api, domain, bound)) bindSlot(api, domain, bound, reclaimForeign, claimant, armed)
+    if (holdsAlready(api, domain, bound)) mayBind()
+    else bindSlot(api, domain, bound, reclaimForeign, claimant, armed, mayBind)
 
   private def bindSlot(
     api: OpenFeatureAPI,
@@ -399,9 +405,10 @@ private[openfeature] object ProviderRegistration {
     bound: Bound,
     reclaimForeign: Boolean,
     claimant: AnyRef,
-    armed: Option[ManagedProvider.Armed]
+    armed: Option[ManagedProvider.Armed],
+    mayBind: () => Unit
   ): Unit = {
-    val unqueued = () => refuseSwappedOff(api, bound.sdk, claimant)
+    val unqueued = () => { mayBind(); refuseSwappedOff(api, bound.sdk, claimant) }
     // Recorded under the API's lock as the last check passes, so a build on another slot sees it before this binding
     // lands; one that then throws leaves the record, which only makes a later binding there claim what it replaces.
     val record = () => ApiInstances.recordBinding(api, domain)
@@ -640,16 +647,17 @@ private[openfeature] object ProviderRegistration {
     registerThenAwait(api, domain, provider, timeout, deadline)(ZIO.unit)
 
   /** [[registerAndAwait]], running `afterRegister` once the slot binds `provider` and before the wait. The build uses
-    * it to attach its event bridge to a slot that already holds the new provider.
+    * it to attach its event bridge to a slot that already holds the new provider. `mayBind` is [[bind]]'s.
     */
   def registerThenAwait[R](
     api: OpenFeatureAPI,
     domain: Option[String],
     provider: Bound,
     timeout: Duration,
-    deadline: InitDeadline = InitDeadline.default
+    deadline: InitDeadline = InitDeadline.default,
+    mayBind: () => Unit = () => ()
   )(afterRegister: ZIO[R, Throwable, Unit]): ZIO[R, Throwable, Settled] =
-    register(api, domain, provider).flatMap(r => afterRegister *> r.settle(timeout, deadline))
+    register(api, domain, provider, mayBind = mayBind).flatMap(r => afterRegister *> r.settle(timeout, deadline))
 
   private def fromReused(state: ProviderState): Settled = state match {
     case ProviderState.READY => Settled.Ready

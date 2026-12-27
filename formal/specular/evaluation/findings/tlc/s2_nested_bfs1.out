@@ -1,0 +1,1978 @@
+TLC2 Version 2026.12.06.053005 (rev: ee917f6)
+Running breadth-first search Model-Checking with fp 25 and seed 2659805108797165033 with 4 workers on 10 cores with 2944MB heap and 2048MB offheap memory (Mac OS X 27.2.1 aarch64, Eclipse Adoptium 21.0.5 64bit, OffHeapDiskFPSet, DiskStateQueue).
+Parsing file spec/MC.tla
+Parsing file spec/base.tla
+Parsing file $TMPDIR/tlc-4024541962196723826/TLC.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file $TMPDIR/tlc-4024541962196723826/_TLCTrace.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file $TMPDIR/tlc-4024541962196723826/Naturals.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file $TMPDIR/tlc-4024541962196723826/Sequences.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file $TMPDIR/tlc-4024541962196723826/FiniteSets.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file spec/ZioFiberRefs.tla
+Parsing file $TMPDIR/tlc-4024541962196723826/TLCExt.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Parsing file $TMPDIR/tlc-4024541962196723826/Integers.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module ZioFiberRefs
+Semantic processing of module base
+Semantic processing of module TLC
+Semantic processing of module Integers
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module MC
+Linting of module ZioFiberRefs
+Linting of module base
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module MC
+Starting... (2026-12-22 06:21:33)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-22 06:21:33.
+Error: Invariant NoTxAfterBlock is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ clientHooks = <<>>
+/\ lateUses = {}
+/\ provVal = [k1 |-> "v1"]
+/\ cl = [ P |->
+      [ call |-> "None",
+        cpc |-> "None",
+        key |-> "-",
+        ty |-> "-",
+        entered |-> FALSE,
+        cmode |-> "none",
+        win |-> "None",
+        lState |-> "None",
+        lIntr |-> FALSE,
+        timer |-> "None",
+        dpc |-> "None",
+        dIntr |-> FALSE,
+        dUnint |-> FALSE,
+        out |-> "-",
+        hung |-> FALSE,
+        dExit |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        started |-> FALSE,
+        abDone |-> FALSE ],
+  A |->
+      [ call |-> "None",
+        cpc |-> "None",
+        key |-> "-",
+        ty |-> "-",
+        entered |-> FALSE,
+        cmode |-> "none",
+        win |-> "None",
+        lState |-> "None",
+        lIntr |-> FALSE,
+        timer |-> "None",
+        dpc |-> "None",
+        dIntr |-> FALSE,
+        dUnint |-> FALSE,
+        out |-> "-",
+        hung |-> FALSE,
+        dExit |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        started |-> FALSE,
+        abDone |-> FALSE ],
+  B |->
+      [ call |-> "None",
+        cpc |-> "None",
+        key |-> "-",
+        ty |-> "-",
+        entered |-> FALSE,
+        cmode |-> "none",
+        win |-> "None",
+        lState |-> "None",
+        lIntr |-> FALSE,
+        timer |-> "None",
+        dpc |-> "None",
+        dIntr |-> FALSE,
+        dUnint |-> FALSE,
+        out |-> "-",
+        hung |-> FALSE,
+        dExit |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        started |-> FALSE,
+        abDone |-> FALSE ] ]
+/\ ev = [ P |->
+      [ hooks |-> <<>>,
+        key |-> "-",
+        ty |-> "-",
+        tier |-> "-",
+        timed |-> FALSE,
+        unint |-> FALSE,
+        tx |-> "-",
+        pc |-> "Idle",
+        snapG |-> "-",
+        snapC |-> "-",
+        seenCtx |-> {},
+        tornCtx |-> FALSE,
+        scoped |-> "-",
+        snapApi |-> <<>>,
+        snapClient |-> <<>>,
+        seenHooks |-> {},
+        tornHooks |-> FALSE,
+        composed |-> FALSE,
+        nohooks |-> FALSE,
+        hi |-> 0,
+        ran |-> <<>>,
+        txMiss |-> FALSE,
+        eres |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        efail |-> "none",
+        answered |-> FALSE,
+        slot |-> "None",
+        route |-> "none",
+        cz |->
+            [ intr |-> FALSE,
+              err |-> "none",
+              ok |-> FALSE,
+              fail |-> FALSE,
+              die |-> FALSE ],
+        errStarted |-> FALSE,
+        stageEntered |-> FALSE,
+        intrPending |-> FALSE,
+        interrupted |-> FALSE,
+        bdefect |-> FALSE,
+        adefect |-> FALSE,
+        edefect |-> FALSE,
+        fdefect |-> FALSE,
+        fdetails |-> [kind |-> "unset", val |-> "-", code |-> "none"],
+        callStarted |-> FALSE,
+        entered |-> FALSE,
+        uout |-> "-",
+        uhung |-> FALSE,
+        callRes |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        passedRecheck |-> FALSE,
+        recorded |-> FALSE,
+        recVal |-> "-",
+        final |-> [kind |-> "none", val |-> "-", code |-> "none"] ],
+  A |->
+      [ hooks |-> <<>>,
+        key |-> "-",
+        ty |-> "-",
+        tier |-> "-",
+        timed |-> FALSE,
+        unint |-> FALSE,
+        tx |-> "-",
+        pc |-> "Idle",
+        snapG |-> "-",
+        snapC |-> "-",
+        seenCtx |-> {},
+        tornCtx |-> FALSE,
+        scoped |-> "-",
+        snapApi |-> <<>>,
+        snapClient |-> <<>>,
+        seenHooks |-> {},
+        tornHooks |-> FALSE,
+        composed |-> FALSE,
+        nohooks |-> FALSE,
+        hi |-> 0,
+        ran |-> <<>>,
+        txMiss |-> FALSE,
+        eres |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        efail |-> "none",
+        answered |-> FALSE,
+        slot |-> "None",
+        route |-> "none",
+        cz |->
+            [ intr |-> FALSE,
+              err |-> "none",
+              ok |-> FALSE,
+              fail |-> FALSE,
+              die |-> FALSE ],
+        errStarted |-> FALSE,
+        stageEntered |-> FALSE,
+        intrPending |-> FALSE,
+        interrupted |-> FALSE,
+        bdefect |-> FALSE,
+        adefect |-> FALSE,
+        edefect |-> FALSE,
+        fdefect |-> FALSE,
+        fdetails |-> [kind |-> "unset", val |-> "-", code |-> "none"],
+        callStarted |-> FALSE,
+        entered |-> FALSE,
+        uout |-> "-",
+        uhung |-> FALSE,
+        callRes |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        passedRecheck |-> FALSE,
+        recorded |-> FALSE,
+        recVal |-> "-",
+        final |-> [kind |-> "none", val |-> "-", code |-> "none"] ],
+  B |->
+      [ hooks |-> <<>>,
+        key |-> "-",
+        ty |-> "-",
+        tier |-> "-",
+        timed |-> FALSE,
+        unint |-> FALSE,
+        tx |-> "-",
+        pc |-> "Idle",
+        snapG |-> "-",
+        snapC |-> "-",
+        seenCtx |-> {},
+        tornCtx |-> FALSE,
+        scoped |-> "-",
+        snapApi |-> <<>>,
+        snapClient |-> <<>>,
+        seenHooks |-> {},
+        tornHooks |-> FALSE,
+        composed |-> FALSE,
+        nohooks |-> FALSE,
+        hi |-> 0,
+        ran |-> <<>>,
+        txMiss |-> FALSE,
+        eres |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        efail |-> "none",
+        answered |-> FALSE,
+        slot |-> "None",
+        route |-> "none",
+        cz |->
+            [ intr |-> FALSE,
+              err |-> "none",
+              ok |-> FALSE,
+              fail |-> FALSE,
+              die |-> FALSE ],
+        errStarted |-> FALSE,
+        stageEntered |-> FALSE,
+        intrPending |-> FALSE,
+        interrupted |-> FALSE,
+        bdefect |-> FALSE,
+        adefect |-> FALSE,
+        edefect |-> FALSE,
+        fdefect |-> FALSE,
+        fdetails |-> [kind |-> "unset", val |-> "-", code |-> "none"],
+        callStarted |-> FALSE,
+        entered |-> FALSE,
+        uout |-> "-",
+        uhung |-> FALSE,
+        callRes |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        passedRecheck |-> FALSE,
+        recorded |-> FALSE,
+        recVal |-> "-",
+        final |-> [kind |-> "none", val |-> "-", code |-> "none"] ] ]
+/\ apiHooks = <<>>
+/\ nestLog = {}
+/\ legitCtx = [P |-> {"e"}, A |-> {"e"}, B |-> {"e"}]
+/\ abandoned = 0
+/\ faults = [defect |-> 0, gate |-> 0, intr |-> 0, flag |-> 0, hang |-> 0]
+/\ legitTx = [P |-> {"None"}, A |-> {"None"}, B |-> {"None"}]
+/\ ctxRef = [P |-> <<>>, A |-> <<>>, B |-> <<>>]
+/\ servedLog = {}
+/\ pi = [P |-> 1, A |-> 1, B |-> 1]
+/\ result = [ T1 |->
+      [ k1 |->
+            [ ty |-> "-",
+              val |-> "-",
+              has |-> FALSE,
+              err |-> FALSE,
+              src |-> "-" ] ],
+  T2 |->
+      [ k1 |->
+            [ ty |-> "-",
+              val |-> "-",
+              has |-> FALSE,
+              err |-> FALSE,
+              src |-> "-" ] ] ]
+/\ globalCtx = "g0"
+/\ scopes = [P |-> <<>>, A |-> <<>>, B |-> <<>>]
+/\ cache = [ T1 |->
+      [ k1 |->
+            [ ty |-> "-",
+              val |-> "-",
+              has |-> FALSE,
+              err |-> FALSE,
+              src |-> "-" ] ],
+  T2 |->
+      [ k1 |->
+            [ ty |-> "-",
+              val |-> "-",
+              has |-> FALSE,
+              err |-> FALSE,
+              src |-> "-" ] ] ]
+/\ status = "Ready"
+/\ txRef = [P |-> <<>>, A |-> <<>>, B |-> <<>>]
+/\ blockState = [T1 |-> "unopened", T2 |-> "unopened"]
+/\ clientCtx = "c0"
+/\ recLog = {}
+/\ alive = [P |-> "running", A |-> "unborn", B |-> "unborn"]
+
+State 2: <CallerStep("P") line 258, col 5 to line 260, col 23 of module MC>
+/\ clientHooks = <<>>
+/\ lateUses = {}
+/\ provVal = [k1 |-> "v1"]
+/\ cl = [ P |->
+      [ call |-> "None",
+        cpc |-> "None",
+        key |-> "-",
+        ty |-> "-",
+        entered |-> FALSE,
+        cmode |-> "none",
+        win |-> "None",
+        lState |-> "None",
+        lIntr |-> FALSE,
+        timer |-> "None",
+        dpc |-> "None",
+        dIntr |-> FALSE,
+        dUnint |-> FALSE,
+        out |-> "-",
+        hung |-> FALSE,
+        dExit |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        started |-> FALSE,
+        abDone |-> FALSE ],
+  A |->
+      [ call |-> "None",
+        cpc |-> "None",
+        key |-> "-",
+        ty |-> "-",
+        entered |-> FALSE,
+        cmode |-> "none",
+        win |-> "None",
+        lState |-> "None",
+        lIntr |-> FALSE,
+        timer |-> "None",
+        dpc |-> "None",
+        dIntr |-> FALSE,
+        dUnint |-> FALSE,
+        out |-> "-",
+        hung |-> FALSE,
+        dExit |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        started |-> FALSE,
+        abDone |-> FALSE ],
+  B |->
+      [ call |-> "None",
+        cpc |-> "None",
+        key |-> "-",
+        ty |-> "-",
+        entered |-> FALSE,
+        cmode |-> "none",
+        win |-> "None",
+        lState |-> "None",
+        lIntr |-> FALSE,
+        timer |-> "None",
+        dpc |-> "None",
+        dIntr |-> FALSE,
+        dUnint |-> FALSE,
+        out |-> "-",
+        hung |-> FALSE,
+        dExit |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        started |-> FALSE,
+        abDone |-> FALSE ] ]
+/\ ev = [ P |->
+      [ hooks |-> <<>>,
+        key |-> "-",
+        ty |-> "-",
+        tier |-> "-",
+        timed |-> FALSE,
+        unint |-> FALSE,
+        tx |-> "-",
+        pc |-> "Idle",
+        snapG |-> "-",
+        snapC |-> "-",
+        seenCtx |-> {},
+        tornCtx |-> FALSE,
+        scoped |-> "-",
+        snapApi |-> <<>>,
+        snapClient |-> <<>>,
+        seenHooks |-> {},
+        tornHooks |-> FALSE,
+        composed |-> FALSE,
+        nohooks |-> FALSE,
+        hi |-> 0,
+        ran |-> <<>>,
+        txMiss |-> FALSE,
+        eres |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        efail |-> "none",
+        answered |-> FALSE,
+        slot |-> "None",
+        route |-> "none",
+        cz |->
+            [ intr |-> FALSE,
+              err |-> "none",
+              ok |-> FALSE,
+              fail |-> FALSE,
+              die |-> FALSE ],
+        errStarted |-> FALSE,
+        stageEntered |-> FALSE,
+        intrPending |-> FALSE,
+        interrupted |-> FALSE,
+        bdefect |-> FALSE,
+        adefect |-> FALSE,
+        edefect |-> FALSE,
+        fdefect |-> FALSE,
+        fdetails |-> [kind |-> "unset", val |-> "-", code |-> "none"],
+        callStarted |-> FALSE,
+        entered |-> FALSE,
+        uout |-> "-",
+        uhung |-> FALSE,
+        callRes |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        passedRecheck |-> FALSE,
+        recorded |-> FALSE,
+        recVal |-> "-",
+        final |-> [kind |-> "none", val |-> "-", code |-> "none"] ],
+  A |->
+      [ hooks |-> <<>>,
+        key |-> "-",
+        ty |-> "-",
+        tier |-> "-",
+        timed |-> FALSE,
+        unint |-> FALSE,
+        tx |-> "-",
+        pc |-> "Idle",
+        snapG |-> "-",
+        snapC |-> "-",
+        seenCtx |-> {},
+        tornCtx |-> FALSE,
+        scoped |-> "-",
+        snapApi |-> <<>>,
+        snapClient |-> <<>>,
+        seenHooks |-> {},
+        tornHooks |-> FALSE,
+        composed |-> FALSE,
+        nohooks |-> FALSE,
+        hi |-> 0,
+        ran |-> <<>>,
+        txMiss |-> FALSE,
+        eres |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        efail |-> "none",
+        answered |-> FALSE,
+        slot |-> "None",
+        route |-> "none",
+        cz |->
+            [ intr |-> FALSE,
+              err |-> "none",
+              ok |-> FALSE,
+              fail |-> FALSE,
+              die |-> FALSE ],
+        errStarted |-> FALSE,
+        stageEntered |-> FALSE,
+        intrPending |-> FALSE,
+        interrupted |-> FALSE,
+        bdefect |-> FALSE,
+        adefect |-> FALSE,
+        edefect |-> FALSE,
+        fdefect |-> FALSE,
+        fdetails |-> [kind |-> "unset", val |-> "-", code |-> "none"],
+        callStarted |-> FALSE,
+        entered |-> FALSE,
+        uout |-> "-",
+        uhung |-> FALSE,
+        callRes |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        passedRecheck |-> FALSE,
+        recorded |-> FALSE,
+        recVal |-> "-",
+        final |-> [kind |-> "none", val |-> "-", code |-> "none"] ],
+  B |->
+      [ hooks |-> <<>>,
+        key |-> "-",
+        ty |-> "-",
+        tier |-> "-",
+        timed |-> FALSE,
+        unint |-> FALSE,
+        tx |-> "-",
+        pc |-> "Idle",
+        snapG |-> "-",
+        snapC |-> "-",
+        seenCtx |-> {},
+        tornCtx |-> FALSE,
+        scoped |-> "-",
+        snapApi |-> <<>>,
+        snapClient |-> <<>>,
+        seenHooks |-> {},
+        tornHooks |-> FALSE,
+        composed |-> FALSE,
+        nohooks |-> FALSE,
+        hi |-> 0,
+        ran |-> <<>>,
+        txMiss |-> FALSE,
+        eres |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        efail |-> "none",
+        answered |-> FALSE,
+        slot |-> "None",
+        route |-> "none",
+        cz |->
+            [ intr |-> FALSE,
+              err |-> "none",
+              ok |-> FALSE,
+              fail |-> FALSE,
+              die |-> FALSE ],
+        errStarted |-> FALSE,
+        stageEntered |-> FALSE,
+        intrPending |-> FALSE,
+        interrupted |-> FALSE,
+        bdefect |-> FALSE,
+        adefect |-> FALSE,
+        edefect |-> FALSE,
+        fdefect |-> FALSE,
+        fdetails |-> [kind |-> "unset", val |-> "-", code |-> "none"],
+        callStarted |-> FALSE,
+        entered |-> FALSE,
+        uout |-> "-",
+        uhung |-> FALSE,
+        callRes |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        passedRecheck |-> FALSE,
+        recorded |-> FALSE,
+        recVal |-> "-",
+        final |-> [kind |-> "none", val |-> "-", code |-> "none"] ] ]
+/\ apiHooks = <<>>
+/\ nestLog = {}
+/\ legitCtx = [P |-> {"e"}, A |-> {"e"}, B |-> {"e"}]
+/\ abandoned = 0
+/\ faults = [defect |-> 0, gate |-> 0, intr |-> 0, flag |-> 0, hang |-> 0]
+/\ legitTx = [P |-> {"None", "T1"}, A |-> {"None"}, B |-> {"None"}]
+/\ ctxRef = [P |-> <<>>, A |-> <<>>, B |-> <<>>]
+/\ servedLog = {}
+/\ pi = [P |-> 2, A |-> 1, B |-> 1]
+/\ result = [ T1 |->
+      [ k1 |->
+            [ ty |-> "-",
+              val |-> "-",
+              has |-> FALSE,
+              err |-> FALSE,
+              src |-> "-" ] ],
+  T2 |->
+      [ k1 |->
+            [ ty |-> "-",
+              val |-> "-",
+              has |-> FALSE,
+              err |-> FALSE,
+              src |-> "-" ] ] ]
+/\ globalCtx = "g0"
+/\ scopes = [ P |->
+      <<[kind |-> "tx", tx |-> "T1", saved |-> "absent", legit |-> {"None"}]>>,
+  A |-> <<>>,
+  B |-> <<>> ]
+/\ cache = [ T1 |->
+      [ k1 |->
+            [ ty |-> "-",
+              val |-> "-",
+              has |-> FALSE,
+              err |-> FALSE,
+              src |-> "-" ] ],
+  T2 |->
+      [ k1 |->
+            [ ty |-> "-",
+              val |-> "-",
+              has |-> FALSE,
+              err |-> FALSE,
+              src |-> "-" ] ] ]
+/\ status = "Ready"
+/\ txRef = [P |-> <<[val |-> "T1", id |-> "P", ver |-> 0]>>, A |-> <<>>, B |-> <<>>]
+/\ blockState = [T1 |-> "open", T2 |-> "unopened"]
+/\ clientCtx = "c0"
+/\ recLog = {}
+/\ alive = [P |-> "running", A |-> "unborn", B |-> "unborn"]
+
+State 3: <CallerStep("P") line 258, col 5 to line 260, col 23 of module MC>
+/\ clientHooks = <<>>
+/\ lateUses = {}
+/\ provVal = [k1 |-> "v1"]
+/\ cl = [ P |->
+      [ call |-> "None",
+        cpc |-> "None",
+        key |-> "-",
+        ty |-> "-",
+        entered |-> FALSE,
+        cmode |-> "none",
+        win |-> "None",
+        lState |-> "None",
+        lIntr |-> FALSE,
+        timer |-> "None",
+        dpc |-> "None",
+        dIntr |-> FALSE,
+        dUnint |-> FALSE,
+        out |-> "-",
+        hung |-> FALSE,
+        dExit |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        started |-> FALSE,
+        abDone |-> FALSE ],
+  A |->
+      [ call |-> "None",
+        cpc |-> "None",
+        key |-> "-",
+        ty |-> "-",
+        entered |-> FALSE,
+        cmode |-> "none",
+        win |-> "None",
+        lState |-> "None",
+        lIntr |-> FALSE,
+        timer |-> "None",
+        dpc |-> "None",
+        dIntr |-> FALSE,
+        dUnint |-> FALSE,
+        out |-> "-",
+        hung |-> FALSE,
+        dExit |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        started |-> FALSE,
+        abDone |-> FALSE ],
+  B |->
+      [ call |-> "None",
+        cpc |-> "None",
+        key |-> "-",
+        ty |-> "-",
+        entered |-> FALSE,
+        cmode |-> "none",
+        win |-> "None",
+        lState |-> "None",
+        lIntr |-> FALSE,
+        timer |-> "None",
+        dpc |-> "None",
+        dIntr |-> FALSE,
+        dUnint |-> FALSE,
+        out |-> "-",
+        hung |-> FALSE,
+        dExit |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        started |-> FALSE,
+        abDone |-> FALSE ] ]
+/\ ev = [ P |->
+      [ hooks |-> <<>>,
+        key |-> "-",
+        ty |-> "-",
+        tier |-> "-",
+        timed |-> FALSE,
+        unint |-> FALSE,
+        tx |-> "-",
+        pc |-> "Idle",
+        snapG |-> "-",
+        snapC |-> "-",
+        seenCtx |-> {},
+        tornCtx |-> FALSE,
+        scoped |-> "-",
+        snapApi |-> <<>>,
+        snapClient |-> <<>>,
+        seenHooks |-> {},
+        tornHooks |-> FALSE,
+        composed |-> FALSE,
+        nohooks |-> FALSE,
+        hi |-> 0,
+        ran |-> <<>>,
+        txMiss |-> FALSE,
+        eres |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        efail |-> "none",
+        answered |-> FALSE,
+        slot |-> "None",
+        route |-> "none",
+        cz |->
+            [ intr |-> FALSE,
+              err |-> "none",
+              ok |-> FALSE,
+              fail |-> FALSE,
+              die |-> FALSE ],
+        errStarted |-> FALSE,
+        stageEntered |-> FALSE,
+        intrPending |-> FALSE,
+        interrupted |-> FALSE,
+        bdefect |-> FALSE,
+        adefect |-> FALSE,
+        edefect |-> FALSE,
+        fdefect |-> FALSE,
+        fdetails |-> [kind |-> "unset", val |-> "-", code |-> "none"],
+        callStarted |-> FALSE,
+        entered |-> FALSE,
+        uout |-> "-",
+        uhung |-> FALSE,
+        callRes |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        passedRecheck |-> FALSE,
+        recorded |-> FALSE,
+        recVal |-> "-",
+        final |-> [kind |-> "none", val |-> "-", code |-> "none"] ],
+  A |->
+      [ hooks |-> <<>>,
+        key |-> "-",
+        ty |-> "-",
+        tier |-> "-",
+        timed |-> FALSE,
+        unint |-> FALSE,
+        tx |-> "-",
+        pc |-> "Idle",
+        snapG |-> "-",
+        snapC |-> "-",
+        seenCtx |-> {},
+        tornCtx |-> FALSE,
+        scoped |-> "-",
+        snapApi |-> <<>>,
+        snapClient |-> <<>>,
+        seenHooks |-> {},
+        tornHooks |-> FALSE,
+        composed |-> FALSE,
+        nohooks |-> FALSE,
+        hi |-> 0,
+        ran |-> <<>>,
+        txMiss |-> FALSE,
+        eres |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        efail |-> "none",
+        answered |-> FALSE,
+        slot |-> "None",
+        route |-> "none",
+        cz |->
+            [ intr |-> FALSE,
+              err |-> "none",
+              ok |-> FALSE,
+              fail |-> FALSE,
+              die |-> FALSE ],
+        errStarted |-> FALSE,
+        stageEntered |-> FALSE,
+        intrPending |-> FALSE,
+        interrupted |-> FALSE,
+        bdefect |-> FALSE,
+        adefect |-> FALSE,
+        edefect |-> FALSE,
+        fdefect |-> FALSE,
+        fdetails |-> [kind |-> "unset", val |-> "-", code |-> "none"],
+        callStarted |-> FALSE,
+        entered |-> FALSE,
+        uout |-> "-",
+        uhung |-> FALSE,
+        callRes |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        passedRecheck |-> FALSE,
+        recorded |-> FALSE,
+        recVal |-> "-",
+        final |-> [kind |-> "none", val |-> "-", code |-> "none"] ],
+  B |->
+      [ hooks |-> <<>>,
+        key |-> "-",
+        ty |-> "-",
+        tier |-> "-",
+        timed |-> FALSE,
+        unint |-> FALSE,
+        tx |-> "-",
+        pc |-> "Idle",
+        snapG |-> "-",
+        snapC |-> "-",
+        seenCtx |-> {},
+        tornCtx |-> FALSE,
+        scoped |-> "-",
+        snapApi |-> <<>>,
+        snapClient |-> <<>>,
+        seenHooks |-> {},
+        tornHooks |-> FALSE,
+        composed |-> FALSE,
+        nohooks |-> FALSE,
+        hi |-> 0,
+        ran |-> <<>>,
+        txMiss |-> FALSE,
+        eres |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        efail |-> "none",
+        answered |-> FALSE,
+        slot |-> "None",
+        route |-> "none",
+        cz |->
+            [ intr |-> FALSE,
+              err |-> "none",
+              ok |-> FALSE,
+              fail |-> FALSE,
+              die |-> FALSE ],
+        errStarted |-> FALSE,
+        stageEntered |-> FALSE,
+        intrPending |-> FALSE,
+        interrupted |-> FALSE,
+        bdefect |-> FALSE,
+        adefect |-> FALSE,
+        edefect |-> FALSE,
+        fdefect |-> FALSE,
+        fdetails |-> [kind |-> "unset", val |-> "-", code |-> "none"],
+        callStarted |-> FALSE,
+        entered |-> FALSE,
+        uout |-> "-",
+        uhung |-> FALSE,
+        callRes |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        passedRecheck |-> FALSE,
+        recorded |-> FALSE,
+        recVal |-> "-",
+        final |-> [kind |-> "none", val |-> "-", code |-> "none"] ] ]
+/\ apiHooks = <<>>
+/\ nestLog = {}
+/\ legitCtx = [P |-> {"e"}, A |-> {"e"}, B |-> {"e"}]
+/\ abandoned = 0
+/\ faults = [defect |-> 0, gate |-> 0, intr |-> 0, flag |-> 0, hang |-> 0]
+/\ legitTx = [P |-> {"None", "T1"}, A |-> {"None", "T1"}, B |-> {"None"}]
+/\ ctxRef = [P |-> <<>>, A |-> <<>>, B |-> <<>>]
+/\ servedLog = {}
+/\ pi = [P |-> 3, A |-> 1, B |-> 1]
+/\ result = [ T1 |->
+      [ k1 |->
+            [ ty |-> "-",
+              val |-> "-",
+              has |-> FALSE,
+              err |-> FALSE,
+              src |-> "-" ] ],
+  T2 |->
+      [ k1 |->
+            [ ty |-> "-",
+              val |-> "-",
+              has |-> FALSE,
+              err |-> FALSE,
+              src |-> "-" ] ] ]
+/\ globalCtx = "g0"
+/\ scopes = [ P |->
+      <<[kind |-> "tx", tx |-> "T1", saved |-> "absent", legit |-> {"None"}]>>,
+  A |-> <<>>,
+  B |-> <<>> ]
+/\ cache = [ T1 |->
+      [ k1 |->
+            [ ty |-> "-",
+              val |-> "-",
+              has |-> FALSE,
+              err |-> FALSE,
+              src |-> "-" ] ],
+  T2 |->
+      [ k1 |->
+            [ ty |-> "-",
+              val |-> "-",
+              has |-> FALSE,
+              err |-> FALSE,
+              src |-> "-" ] ] ]
+/\ status = "Ready"
+/\ txRef = [ P |-> <<[val |-> "T1", id |-> "P", ver |-> 0]>>,
+  A |-> <<[val |-> "T1", id |-> "P", ver |-> 0]>>,
+  B |-> <<>> ]
+/\ blockState = [T1 |-> "open", T2 |-> "unopened"]
+/\ clientCtx = "c0"
+/\ recLog = {}
+/\ alive = [P |-> "running", A |-> "running", B |-> "unborn"]
+
+State 4: <CallerStep("P") line 258, col 5 to line 260, col 23 of module MC>
+/\ clientHooks = <<>>
+/\ lateUses = {}
+/\ provVal = [k1 |-> "v1"]
+/\ cl = [ P |->
+      [ call |-> "None",
+        cpc |-> "None",
+        key |-> "-",
+        ty |-> "-",
+        entered |-> FALSE,
+        cmode |-> "none",
+        win |-> "None",
+        lState |-> "None",
+        lIntr |-> FALSE,
+        timer |-> "None",
+        dpc |-> "None",
+        dIntr |-> FALSE,
+        dUnint |-> FALSE,
+        out |-> "-",
+        hung |-> FALSE,
+        dExit |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        started |-> FALSE,
+        abDone |-> FALSE ],
+  A |->
+      [ call |-> "None",
+        cpc |-> "None",
+        key |-> "-",
+        ty |-> "-",
+        entered |-> FALSE,
+        cmode |-> "none",
+        win |-> "None",
+        lState |-> "None",
+        lIntr |-> FALSE,
+        timer |-> "None",
+        dpc |-> "None",
+        dIntr |-> FALSE,
+        dUnint |-> FALSE,
+        out |-> "-",
+        hung |-> FALSE,
+        dExit |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        started |-> FALSE,
+        abDone |-> FALSE ],
+  B |->
+      [ call |-> "None",
+        cpc |-> "None",
+        key |-> "-",
+        ty |-> "-",
+        entered |-> FALSE,
+        cmode |-> "none",
+        win |-> "None",
+        lState |-> "None",
+        lIntr |-> FALSE,
+        timer |-> "None",
+        dpc |-> "None",
+        dIntr |-> FALSE,
+        dUnint |-> FALSE,
+        out |-> "-",
+        hung |-> FALSE,
+        dExit |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        started |-> FALSE,
+        abDone |-> FALSE ] ]
+/\ ev = [ P |->
+      [ hooks |-> <<>>,
+        key |-> "-",
+        ty |-> "-",
+        tier |-> "-",
+        timed |-> FALSE,
+        unint |-> FALSE,
+        tx |-> "-",
+        pc |-> "Idle",
+        snapG |-> "-",
+        snapC |-> "-",
+        seenCtx |-> {},
+        tornCtx |-> FALSE,
+        scoped |-> "-",
+        snapApi |-> <<>>,
+        snapClient |-> <<>>,
+        seenHooks |-> {},
+        tornHooks |-> FALSE,
+        composed |-> FALSE,
+        nohooks |-> FALSE,
+        hi |-> 0,
+        ran |-> <<>>,
+        txMiss |-> FALSE,
+        eres |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        efail |-> "none",
+        answered |-> FALSE,
+        slot |-> "None",
+        route |-> "none",
+        cz |->
+            [ intr |-> FALSE,
+              err |-> "none",
+              ok |-> FALSE,
+              fail |-> FALSE,
+              die |-> FALSE ],
+        errStarted |-> FALSE,
+        stageEntered |-> FALSE,
+        intrPending |-> FALSE,
+        interrupted |-> FALSE,
+        bdefect |-> FALSE,
+        adefect |-> FALSE,
+        edefect |-> FALSE,
+        fdefect |-> FALSE,
+        fdetails |-> [kind |-> "unset", val |-> "-", code |-> "none"],
+        callStarted |-> FALSE,
+        entered |-> FALSE,
+        uout |-> "-",
+        uhung |-> FALSE,
+        callRes |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        passedRecheck |-> FALSE,
+        recorded |-> FALSE,
+        recVal |-> "-",
+        final |-> [kind |-> "none", val |-> "-", code |-> "none"] ],
+  A |->
+      [ hooks |-> <<>>,
+        key |-> "-",
+        ty |-> "-",
+        tier |-> "-",
+        timed |-> FALSE,
+        unint |-> FALSE,
+        tx |-> "-",
+        pc |-> "Idle",
+        snapG |-> "-",
+        snapC |-> "-",
+        seenCtx |-> {},
+        tornCtx |-> FALSE,
+        scoped |-> "-",
+        snapApi |-> <<>>,
+        snapClient |-> <<>>,
+        seenHooks |-> {},
+        tornHooks |-> FALSE,
+        composed |-> FALSE,
+        nohooks |-> FALSE,
+        hi |-> 0,
+        ran |-> <<>>,
+        txMiss |-> FALSE,
+        eres |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        efail |-> "none",
+        answered |-> FALSE,
+        slot |-> "None",
+        route |-> "none",
+        cz |->
+            [ intr |-> FALSE,
+              err |-> "none",
+              ok |-> FALSE,
+              fail |-> FALSE,
+              die |-> FALSE ],
+        errStarted |-> FALSE,
+        stageEntered |-> FALSE,
+        intrPending |-> FALSE,
+        interrupted |-> FALSE,
+        bdefect |-> FALSE,
+        adefect |-> FALSE,
+        edefect |-> FALSE,
+        fdefect |-> FALSE,
+        fdetails |-> [kind |-> "unset", val |-> "-", code |-> "none"],
+        callStarted |-> FALSE,
+        entered |-> FALSE,
+        uout |-> "-",
+        uhung |-> FALSE,
+        callRes |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        passedRecheck |-> FALSE,
+        recorded |-> FALSE,
+        recVal |-> "-",
+        final |-> [kind |-> "none", val |-> "-", code |-> "none"] ],
+  B |->
+      [ hooks |-> <<>>,
+        key |-> "-",
+        ty |-> "-",
+        tier |-> "-",
+        timed |-> FALSE,
+        unint |-> FALSE,
+        tx |-> "-",
+        pc |-> "Idle",
+        snapG |-> "-",
+        snapC |-> "-",
+        seenCtx |-> {},
+        tornCtx |-> FALSE,
+        scoped |-> "-",
+        snapApi |-> <<>>,
+        snapClient |-> <<>>,
+        seenHooks |-> {},
+        tornHooks |-> FALSE,
+        composed |-> FALSE,
+        nohooks |-> FALSE,
+        hi |-> 0,
+        ran |-> <<>>,
+        txMiss |-> FALSE,
+        eres |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        efail |-> "none",
+        answered |-> FALSE,
+        slot |-> "None",
+        route |-> "none",
+        cz |->
+            [ intr |-> FALSE,
+              err |-> "none",
+              ok |-> FALSE,
+              fail |-> FALSE,
+              die |-> FALSE ],
+        errStarted |-> FALSE,
+        stageEntered |-> FALSE,
+        intrPending |-> FALSE,
+        interrupted |-> FALSE,
+        bdefect |-> FALSE,
+        adefect |-> FALSE,
+        edefect |-> FALSE,
+        fdefect |-> FALSE,
+        fdetails |-> [kind |-> "unset", val |-> "-", code |-> "none"],
+        callStarted |-> FALSE,
+        entered |-> FALSE,
+        uout |-> "-",
+        uhung |-> FALSE,
+        callRes |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        passedRecheck |-> FALSE,
+        recorded |-> FALSE,
+        recVal |-> "-",
+        final |-> [kind |-> "none", val |-> "-", code |-> "none"] ] ]
+/\ apiHooks = <<>>
+/\ nestLog = {}
+/\ legitCtx = [P |-> {"e"}, A |-> {"e"}, B |-> {"e"}]
+/\ abandoned = 0
+/\ faults = [defect |-> 0, gate |-> 0, intr |-> 0, flag |-> 0, hang |-> 0]
+/\ legitTx = [P |-> {"None", "T1"}, A |-> {"None", "T1"}, B |-> {"None", "T1"}]
+/\ ctxRef = [P |-> <<>>, A |-> <<>>, B |-> <<>>]
+/\ servedLog = {}
+/\ pi = [P |-> 4, A |-> 1, B |-> 1]
+/\ result = [ T1 |->
+      [ k1 |->
+            [ ty |-> "-",
+              val |-> "-",
+              has |-> FALSE,
+              err |-> FALSE,
+              src |-> "-" ] ],
+  T2 |->
+      [ k1 |->
+            [ ty |-> "-",
+              val |-> "-",
+              has |-> FALSE,
+              err |-> FALSE,
+              src |-> "-" ] ] ]
+/\ globalCtx = "g0"
+/\ scopes = [ P |->
+      <<[kind |-> "tx", tx |-> "T1", saved |-> "absent", legit |-> {"None"}]>>,
+  A |-> <<>>,
+  B |-> <<>> ]
+/\ cache = [ T1 |->
+      [ k1 |->
+            [ ty |-> "-",
+              val |-> "-",
+              has |-> FALSE,
+              err |-> FALSE,
+              src |-> "-" ] ],
+  T2 |->
+      [ k1 |->
+            [ ty |-> "-",
+              val |-> "-",
+              has |-> FALSE,
+              err |-> FALSE,
+              src |-> "-" ] ] ]
+/\ status = "Ready"
+/\ txRef = [ P |-> <<[val |-> "T1", id |-> "P", ver |-> 0]>>,
+  A |-> <<[val |-> "T1", id |-> "P", ver |-> 0]>>,
+  B |-> <<[val |-> "T1", id |-> "P", ver |-> 0]>> ]
+/\ blockState = [T1 |-> "open", T2 |-> "unopened"]
+/\ clientCtx = "c0"
+/\ recLog = {}
+/\ alive = [P |-> "running", A |-> "running", B |-> "running"]
+
+State 5: <CallerStep("P") line 258, col 5 to line 260, col 23 of module MC>
+/\ clientHooks = <<>>
+/\ lateUses = {}
+/\ provVal = [k1 |-> "v1"]
+/\ cl = [ P |->
+      [ call |-> "None",
+        cpc |-> "None",
+        key |-> "-",
+        ty |-> "-",
+        entered |-> FALSE,
+        cmode |-> "none",
+        win |-> "None",
+        lState |-> "None",
+        lIntr |-> FALSE,
+        timer |-> "None",
+        dpc |-> "None",
+        dIntr |-> FALSE,
+        dUnint |-> FALSE,
+        out |-> "-",
+        hung |-> FALSE,
+        dExit |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        started |-> FALSE,
+        abDone |-> FALSE ],
+  A |->
+      [ call |-> "None",
+        cpc |-> "None",
+        key |-> "-",
+        ty |-> "-",
+        entered |-> FALSE,
+        cmode |-> "none",
+        win |-> "None",
+        lState |-> "None",
+        lIntr |-> FALSE,
+        timer |-> "None",
+        dpc |-> "None",
+        dIntr |-> FALSE,
+        dUnint |-> FALSE,
+        out |-> "-",
+        hung |-> FALSE,
+        dExit |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        started |-> FALSE,
+        abDone |-> FALSE ],
+  B |->
+      [ call |-> "None",
+        cpc |-> "None",
+        key |-> "-",
+        ty |-> "-",
+        entered |-> FALSE,
+        cmode |-> "none",
+        win |-> "None",
+        lState |-> "None",
+        lIntr |-> FALSE,
+        timer |-> "None",
+        dpc |-> "None",
+        dIntr |-> FALSE,
+        dUnint |-> FALSE,
+        out |-> "-",
+        hung |-> FALSE,
+        dExit |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        started |-> FALSE,
+        abDone |-> FALSE ] ]
+/\ ev = [ P |->
+      [ hooks |-> <<>>,
+        key |-> "-",
+        ty |-> "-",
+        tier |-> "-",
+        timed |-> FALSE,
+        unint |-> FALSE,
+        tx |-> "-",
+        pc |-> "Idle",
+        snapG |-> "-",
+        snapC |-> "-",
+        seenCtx |-> {},
+        tornCtx |-> FALSE,
+        scoped |-> "-",
+        snapApi |-> <<>>,
+        snapClient |-> <<>>,
+        seenHooks |-> {},
+        tornHooks |-> FALSE,
+        composed |-> FALSE,
+        nohooks |-> FALSE,
+        hi |-> 0,
+        ran |-> <<>>,
+        txMiss |-> FALSE,
+        eres |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        efail |-> "none",
+        answered |-> FALSE,
+        slot |-> "None",
+        route |-> "none",
+        cz |->
+            [ intr |-> FALSE,
+              err |-> "none",
+              ok |-> FALSE,
+              fail |-> FALSE,
+              die |-> FALSE ],
+        errStarted |-> FALSE,
+        stageEntered |-> FALSE,
+        intrPending |-> FALSE,
+        interrupted |-> FALSE,
+        bdefect |-> FALSE,
+        adefect |-> FALSE,
+        edefect |-> FALSE,
+        fdefect |-> FALSE,
+        fdetails |-> [kind |-> "unset", val |-> "-", code |-> "none"],
+        callStarted |-> FALSE,
+        entered |-> FALSE,
+        uout |-> "-",
+        uhung |-> FALSE,
+        callRes |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        passedRecheck |-> FALSE,
+        recorded |-> FALSE,
+        recVal |-> "-",
+        final |-> [kind |-> "none", val |-> "-", code |-> "none"] ],
+  A |->
+      [ hooks |-> <<>>,
+        key |-> "-",
+        ty |-> "-",
+        tier |-> "-",
+        timed |-> FALSE,
+        unint |-> FALSE,
+        tx |-> "-",
+        pc |-> "Idle",
+        snapG |-> "-",
+        snapC |-> "-",
+        seenCtx |-> {},
+        tornCtx |-> FALSE,
+        scoped |-> "-",
+        snapApi |-> <<>>,
+        snapClient |-> <<>>,
+        seenHooks |-> {},
+        tornHooks |-> FALSE,
+        composed |-> FALSE,
+        nohooks |-> FALSE,
+        hi |-> 0,
+        ran |-> <<>>,
+        txMiss |-> FALSE,
+        eres |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        efail |-> "none",
+        answered |-> FALSE,
+        slot |-> "None",
+        route |-> "none",
+        cz |->
+            [ intr |-> FALSE,
+              err |-> "none",
+              ok |-> FALSE,
+              fail |-> FALSE,
+              die |-> FALSE ],
+        errStarted |-> FALSE,
+        stageEntered |-> FALSE,
+        intrPending |-> FALSE,
+        interrupted |-> FALSE,
+        bdefect |-> FALSE,
+        adefect |-> FALSE,
+        edefect |-> FALSE,
+        fdefect |-> FALSE,
+        fdetails |-> [kind |-> "unset", val |-> "-", code |-> "none"],
+        callStarted |-> FALSE,
+        entered |-> FALSE,
+        uout |-> "-",
+        uhung |-> FALSE,
+        callRes |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        passedRecheck |-> FALSE,
+        recorded |-> FALSE,
+        recVal |-> "-",
+        final |-> [kind |-> "none", val |-> "-", code |-> "none"] ],
+  B |->
+      [ hooks |-> <<>>,
+        key |-> "-",
+        ty |-> "-",
+        tier |-> "-",
+        timed |-> FALSE,
+        unint |-> FALSE,
+        tx |-> "-",
+        pc |-> "Idle",
+        snapG |-> "-",
+        snapC |-> "-",
+        seenCtx |-> {},
+        tornCtx |-> FALSE,
+        scoped |-> "-",
+        snapApi |-> <<>>,
+        snapClient |-> <<>>,
+        seenHooks |-> {},
+        tornHooks |-> FALSE,
+        composed |-> FALSE,
+        nohooks |-> FALSE,
+        hi |-> 0,
+        ran |-> <<>>,
+        txMiss |-> FALSE,
+        eres |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        efail |-> "none",
+        answered |-> FALSE,
+        slot |-> "None",
+        route |-> "none",
+        cz |->
+            [ intr |-> FALSE,
+              err |-> "none",
+              ok |-> FALSE,
+              fail |-> FALSE,
+              die |-> FALSE ],
+        errStarted |-> FALSE,
+        stageEntered |-> FALSE,
+        intrPending |-> FALSE,
+        interrupted |-> FALSE,
+        bdefect |-> FALSE,
+        adefect |-> FALSE,
+        edefect |-> FALSE,
+        fdefect |-> FALSE,
+        fdetails |-> [kind |-> "unset", val |-> "-", code |-> "none"],
+        callStarted |-> FALSE,
+        entered |-> FALSE,
+        uout |-> "-",
+        uhung |-> FALSE,
+        callRes |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        passedRecheck |-> FALSE,
+        recorded |-> FALSE,
+        recVal |-> "-",
+        final |-> [kind |-> "none", val |-> "-", code |-> "none"] ] ]
+/\ apiHooks = <<>>
+/\ nestLog = {}
+/\ legitCtx = [P |-> {"e"}, A |-> {"e"}, B |-> {"e"}]
+/\ abandoned = 0
+/\ faults = [defect |-> 0, gate |-> 0, intr |-> 0, flag |-> 0, hang |-> 0]
+/\ legitTx = [P |-> {"None"}, A |-> {"None", "T1"}, B |-> {"None", "T1"}]
+/\ ctxRef = [P |-> <<>>, A |-> <<>>, B |-> <<>>]
+/\ servedLog = {}
+/\ pi = [P |-> 4, A |-> 1, B |-> 1]
+/\ result = [ T1 |->
+      [ k1 |->
+            [ ty |-> "-",
+              val |-> "-",
+              has |-> FALSE,
+              err |-> FALSE,
+              src |-> "-" ] ],
+  T2 |->
+      [ k1 |->
+            [ ty |-> "-",
+              val |-> "-",
+              has |-> FALSE,
+              err |-> FALSE,
+              src |-> "-" ] ] ]
+/\ globalCtx = "g0"
+/\ scopes = [ P |->
+      << [ kind |-> "txRestored",
+           tx |-> "T1",
+           saved |-> "absent",
+           legit |-> {"None"} ] >>,
+  A |-> <<>>,
+  B |-> <<>> ]
+/\ cache = [ T1 |->
+      [ k1 |->
+            [ ty |-> "-",
+              val |-> "-",
+              has |-> FALSE,
+              err |-> FALSE,
+              src |-> "-" ] ],
+  T2 |->
+      [ k1 |->
+            [ ty |-> "-",
+              val |-> "-",
+              has |-> FALSE,
+              err |-> FALSE,
+              src |-> "-" ] ] ]
+/\ status = "Ready"
+/\ txRef = [ P |-> <<>>,
+  A |-> <<[val |-> "T1", id |-> "P", ver |-> 0]>>,
+  B |-> <<[val |-> "T1", id |-> "P", ver |-> 0]>> ]
+/\ blockState = [T1 |-> "open", T2 |-> "unopened"]
+/\ clientCtx = "c0"
+/\ recLog = {}
+/\ alive = [P |-> "running", A |-> "running", B |-> "running"]
+
+State 6: <CallerStep("P") line 258, col 5 to line 260, col 23 of module MC>
+/\ clientHooks = <<>>
+/\ lateUses = {}
+/\ provVal = [k1 |-> "v1"]
+/\ cl = [ P |->
+      [ call |-> "None",
+        cpc |-> "None",
+        key |-> "-",
+        ty |-> "-",
+        entered |-> FALSE,
+        cmode |-> "none",
+        win |-> "None",
+        lState |-> "None",
+        lIntr |-> FALSE,
+        timer |-> "None",
+        dpc |-> "None",
+        dIntr |-> FALSE,
+        dUnint |-> FALSE,
+        out |-> "-",
+        hung |-> FALSE,
+        dExit |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        started |-> FALSE,
+        abDone |-> FALSE ],
+  A |->
+      [ call |-> "None",
+        cpc |-> "None",
+        key |-> "-",
+        ty |-> "-",
+        entered |-> FALSE,
+        cmode |-> "none",
+        win |-> "None",
+        lState |-> "None",
+        lIntr |-> FALSE,
+        timer |-> "None",
+        dpc |-> "None",
+        dIntr |-> FALSE,
+        dUnint |-> FALSE,
+        out |-> "-",
+        hung |-> FALSE,
+        dExit |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        started |-> FALSE,
+        abDone |-> FALSE ],
+  B |->
+      [ call |-> "None",
+        cpc |-> "None",
+        key |-> "-",
+        ty |-> "-",
+        entered |-> FALSE,
+        cmode |-> "none",
+        win |-> "None",
+        lState |-> "None",
+        lIntr |-> FALSE,
+        timer |-> "None",
+        dpc |-> "None",
+        dIntr |-> FALSE,
+        dUnint |-> FALSE,
+        out |-> "-",
+        hung |-> FALSE,
+        dExit |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        started |-> FALSE,
+        abDone |-> FALSE ] ]
+/\ ev = [ P |->
+      [ hooks |-> <<>>,
+        key |-> "-",
+        ty |-> "-",
+        tier |-> "-",
+        timed |-> FALSE,
+        unint |-> FALSE,
+        tx |-> "-",
+        pc |-> "Idle",
+        snapG |-> "-",
+        snapC |-> "-",
+        seenCtx |-> {},
+        tornCtx |-> FALSE,
+        scoped |-> "-",
+        snapApi |-> <<>>,
+        snapClient |-> <<>>,
+        seenHooks |-> {},
+        tornHooks |-> FALSE,
+        composed |-> FALSE,
+        nohooks |-> FALSE,
+        hi |-> 0,
+        ran |-> <<>>,
+        txMiss |-> FALSE,
+        eres |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        efail |-> "none",
+        answered |-> FALSE,
+        slot |-> "None",
+        route |-> "none",
+        cz |->
+            [ intr |-> FALSE,
+              err |-> "none",
+              ok |-> FALSE,
+              fail |-> FALSE,
+              die |-> FALSE ],
+        errStarted |-> FALSE,
+        stageEntered |-> FALSE,
+        intrPending |-> FALSE,
+        interrupted |-> FALSE,
+        bdefect |-> FALSE,
+        adefect |-> FALSE,
+        edefect |-> FALSE,
+        fdefect |-> FALSE,
+        fdetails |-> [kind |-> "unset", val |-> "-", code |-> "none"],
+        callStarted |-> FALSE,
+        entered |-> FALSE,
+        uout |-> "-",
+        uhung |-> FALSE,
+        callRes |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        passedRecheck |-> FALSE,
+        recorded |-> FALSE,
+        recVal |-> "-",
+        final |-> [kind |-> "none", val |-> "-", code |-> "none"] ],
+  A |->
+      [ hooks |-> <<>>,
+        key |-> "-",
+        ty |-> "-",
+        tier |-> "-",
+        timed |-> FALSE,
+        unint |-> FALSE,
+        tx |-> "-",
+        pc |-> "Idle",
+        snapG |-> "-",
+        snapC |-> "-",
+        seenCtx |-> {},
+        tornCtx |-> FALSE,
+        scoped |-> "-",
+        snapApi |-> <<>>,
+        snapClient |-> <<>>,
+        seenHooks |-> {},
+        tornHooks |-> FALSE,
+        composed |-> FALSE,
+        nohooks |-> FALSE,
+        hi |-> 0,
+        ran |-> <<>>,
+        txMiss |-> FALSE,
+        eres |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        efail |-> "none",
+        answered |-> FALSE,
+        slot |-> "None",
+        route |-> "none",
+        cz |->
+            [ intr |-> FALSE,
+              err |-> "none",
+              ok |-> FALSE,
+              fail |-> FALSE,
+              die |-> FALSE ],
+        errStarted |-> FALSE,
+        stageEntered |-> FALSE,
+        intrPending |-> FALSE,
+        interrupted |-> FALSE,
+        bdefect |-> FALSE,
+        adefect |-> FALSE,
+        edefect |-> FALSE,
+        fdefect |-> FALSE,
+        fdetails |-> [kind |-> "unset", val |-> "-", code |-> "none"],
+        callStarted |-> FALSE,
+        entered |-> FALSE,
+        uout |-> "-",
+        uhung |-> FALSE,
+        callRes |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        passedRecheck |-> FALSE,
+        recorded |-> FALSE,
+        recVal |-> "-",
+        final |-> [kind |-> "none", val |-> "-", code |-> "none"] ],
+  B |->
+      [ hooks |-> <<>>,
+        key |-> "-",
+        ty |-> "-",
+        tier |-> "-",
+        timed |-> FALSE,
+        unint |-> FALSE,
+        tx |-> "-",
+        pc |-> "Idle",
+        snapG |-> "-",
+        snapC |-> "-",
+        seenCtx |-> {},
+        tornCtx |-> FALSE,
+        scoped |-> "-",
+        snapApi |-> <<>>,
+        snapClient |-> <<>>,
+        seenHooks |-> {},
+        tornHooks |-> FALSE,
+        composed |-> FALSE,
+        nohooks |-> FALSE,
+        hi |-> 0,
+        ran |-> <<>>,
+        txMiss |-> FALSE,
+        eres |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        efail |-> "none",
+        answered |-> FALSE,
+        slot |-> "None",
+        route |-> "none",
+        cz |->
+            [ intr |-> FALSE,
+              err |-> "none",
+              ok |-> FALSE,
+              fail |-> FALSE,
+              die |-> FALSE ],
+        errStarted |-> FALSE,
+        stageEntered |-> FALSE,
+        intrPending |-> FALSE,
+        interrupted |-> FALSE,
+        bdefect |-> FALSE,
+        adefect |-> FALSE,
+        edefect |-> FALSE,
+        fdefect |-> FALSE,
+        fdetails |-> [kind |-> "unset", val |-> "-", code |-> "none"],
+        callStarted |-> FALSE,
+        entered |-> FALSE,
+        uout |-> "-",
+        uhung |-> FALSE,
+        callRes |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        passedRecheck |-> FALSE,
+        recorded |-> FALSE,
+        recVal |-> "-",
+        final |-> [kind |-> "none", val |-> "-", code |-> "none"] ] ]
+/\ apiHooks = <<>>
+/\ nestLog = {}
+/\ legitCtx = [P |-> {"e"}, A |-> {"e"}, B |-> {"e"}]
+/\ abandoned = 0
+/\ faults = [defect |-> 0, gate |-> 0, intr |-> 0, flag |-> 0, hang |-> 0]
+/\ legitTx = [P |-> {"None"}, A |-> {"None", "T1"}, B |-> {"None", "T1"}]
+/\ ctxRef = [P |-> <<>>, A |-> <<>>, B |-> <<>>]
+/\ servedLog = {}
+/\ pi = [P |-> 5, A |-> 1, B |-> 1]
+/\ result = [ T1 |->
+      [ k1 |->
+            [ ty |-> "-",
+              val |-> "-",
+              has |-> FALSE,
+              err |-> FALSE,
+              src |-> "-" ] ],
+  T2 |->
+      [ k1 |->
+            [ ty |-> "-",
+              val |-> "-",
+              has |-> FALSE,
+              err |-> FALSE,
+              src |-> "-" ] ] ]
+/\ globalCtx = "g0"
+/\ scopes = [P |-> <<>>, A |-> <<>>, B |-> <<>>]
+/\ cache = [ T1 |->
+      [ k1 |->
+            [ ty |-> "-",
+              val |-> "-",
+              has |-> FALSE,
+              err |-> FALSE,
+              src |-> "-" ] ],
+  T2 |->
+      [ k1 |->
+            [ ty |-> "-",
+              val |-> "-",
+              has |-> FALSE,
+              err |-> FALSE,
+              src |-> "-" ] ] ]
+/\ status = "Ready"
+/\ txRef = [ P |-> <<>>,
+  A |-> <<[val |-> "T1", id |-> "P", ver |-> 0]>>,
+  B |-> <<[val |-> "T1", id |-> "P", ver |-> 0]>> ]
+/\ blockState = [T1 |-> "closed", T2 |-> "unopened"]
+/\ clientCtx = "c0"
+/\ recLog = {}
+/\ alive = [P |-> "running", A |-> "running", B |-> "running"]
+
+State 7: <CallerStep("A") line 258, col 5 to line 260, col 23 of module MC>
+/\ clientHooks = <<>>
+/\ lateUses = {[f |-> "A", tx |-> "T1", use |-> "nested"]}
+/\ provVal = [k1 |-> "v1"]
+/\ cl = [ P |->
+      [ call |-> "None",
+        cpc |-> "None",
+        key |-> "-",
+        ty |-> "-",
+        entered |-> FALSE,
+        cmode |-> "none",
+        win |-> "None",
+        lState |-> "None",
+        lIntr |-> FALSE,
+        timer |-> "None",
+        dpc |-> "None",
+        dIntr |-> FALSE,
+        dUnint |-> FALSE,
+        out |-> "-",
+        hung |-> FALSE,
+        dExit |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        started |-> FALSE,
+        abDone |-> FALSE ],
+  A |->
+      [ call |-> "None",
+        cpc |-> "None",
+        key |-> "-",
+        ty |-> "-",
+        entered |-> FALSE,
+        cmode |-> "none",
+        win |-> "None",
+        lState |-> "None",
+        lIntr |-> FALSE,
+        timer |-> "None",
+        dpc |-> "None",
+        dIntr |-> FALSE,
+        dUnint |-> FALSE,
+        out |-> "-",
+        hung |-> FALSE,
+        dExit |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        started |-> FALSE,
+        abDone |-> FALSE ],
+  B |->
+      [ call |-> "None",
+        cpc |-> "None",
+        key |-> "-",
+        ty |-> "-",
+        entered |-> FALSE,
+        cmode |-> "none",
+        win |-> "None",
+        lState |-> "None",
+        lIntr |-> FALSE,
+        timer |-> "None",
+        dpc |-> "None",
+        dIntr |-> FALSE,
+        dUnint |-> FALSE,
+        out |-> "-",
+        hung |-> FALSE,
+        dExit |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        started |-> FALSE,
+        abDone |-> FALSE ] ]
+/\ ev = [ P |->
+      [ hooks |-> <<>>,
+        key |-> "-",
+        ty |-> "-",
+        tier |-> "-",
+        timed |-> FALSE,
+        unint |-> FALSE,
+        tx |-> "-",
+        pc |-> "Idle",
+        snapG |-> "-",
+        snapC |-> "-",
+        seenCtx |-> {},
+        tornCtx |-> FALSE,
+        scoped |-> "-",
+        snapApi |-> <<>>,
+        snapClient |-> <<>>,
+        seenHooks |-> {},
+        tornHooks |-> FALSE,
+        composed |-> FALSE,
+        nohooks |-> FALSE,
+        hi |-> 0,
+        ran |-> <<>>,
+        txMiss |-> FALSE,
+        eres |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        efail |-> "none",
+        answered |-> FALSE,
+        slot |-> "None",
+        route |-> "none",
+        cz |->
+            [ intr |-> FALSE,
+              err |-> "none",
+              ok |-> FALSE,
+              fail |-> FALSE,
+              die |-> FALSE ],
+        errStarted |-> FALSE,
+        stageEntered |-> FALSE,
+        intrPending |-> FALSE,
+        interrupted |-> FALSE,
+        bdefect |-> FALSE,
+        adefect |-> FALSE,
+        edefect |-> FALSE,
+        fdefect |-> FALSE,
+        fdetails |-> [kind |-> "unset", val |-> "-", code |-> "none"],
+        callStarted |-> FALSE,
+        entered |-> FALSE,
+        uout |-> "-",
+        uhung |-> FALSE,
+        callRes |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        passedRecheck |-> FALSE,
+        recorded |-> FALSE,
+        recVal |-> "-",
+        final |-> [kind |-> "none", val |-> "-", code |-> "none"] ],
+  A |->
+      [ hooks |-> <<>>,
+        key |-> "-",
+        ty |-> "-",
+        tier |-> "-",
+        timed |-> FALSE,
+        unint |-> FALSE,
+        tx |-> "-",
+        pc |-> "Idle",
+        snapG |-> "-",
+        snapC |-> "-",
+        seenCtx |-> {},
+        tornCtx |-> FALSE,
+        scoped |-> "-",
+        snapApi |-> <<>>,
+        snapClient |-> <<>>,
+        seenHooks |-> {},
+        tornHooks |-> FALSE,
+        composed |-> FALSE,
+        nohooks |-> FALSE,
+        hi |-> 0,
+        ran |-> <<>>,
+        txMiss |-> FALSE,
+        eres |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        efail |-> "none",
+        answered |-> FALSE,
+        slot |-> "None",
+        route |-> "none",
+        cz |->
+            [ intr |-> FALSE,
+              err |-> "none",
+              ok |-> FALSE,
+              fail |-> FALSE,
+              die |-> FALSE ],
+        errStarted |-> FALSE,
+        stageEntered |-> FALSE,
+        intrPending |-> FALSE,
+        interrupted |-> FALSE,
+        bdefect |-> FALSE,
+        adefect |-> FALSE,
+        edefect |-> FALSE,
+        fdefect |-> FALSE,
+        fdetails |-> [kind |-> "unset", val |-> "-", code |-> "none"],
+        callStarted |-> FALSE,
+        entered |-> FALSE,
+        uout |-> "-",
+        uhung |-> FALSE,
+        callRes |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        passedRecheck |-> FALSE,
+        recorded |-> FALSE,
+        recVal |-> "-",
+        final |-> [kind |-> "none", val |-> "-", code |-> "none"] ],
+  B |->
+      [ hooks |-> <<>>,
+        key |-> "-",
+        ty |-> "-",
+        tier |-> "-",
+        timed |-> FALSE,
+        unint |-> FALSE,
+        tx |-> "-",
+        pc |-> "Idle",
+        snapG |-> "-",
+        snapC |-> "-",
+        seenCtx |-> {},
+        tornCtx |-> FALSE,
+        scoped |-> "-",
+        snapApi |-> <<>>,
+        snapClient |-> <<>>,
+        seenHooks |-> {},
+        tornHooks |-> FALSE,
+        composed |-> FALSE,
+        nohooks |-> FALSE,
+        hi |-> 0,
+        ran |-> <<>>,
+        txMiss |-> FALSE,
+        eres |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        efail |-> "none",
+        answered |-> FALSE,
+        slot |-> "None",
+        route |-> "none",
+        cz |->
+            [ intr |-> FALSE,
+              err |-> "none",
+              ok |-> FALSE,
+              fail |-> FALSE,
+              die |-> FALSE ],
+        errStarted |-> FALSE,
+        stageEntered |-> FALSE,
+        intrPending |-> FALSE,
+        interrupted |-> FALSE,
+        bdefect |-> FALSE,
+        adefect |-> FALSE,
+        edefect |-> FALSE,
+        fdefect |-> FALSE,
+        fdetails |-> [kind |-> "unset", val |-> "-", code |-> "none"],
+        callStarted |-> FALSE,
+        entered |-> FALSE,
+        uout |-> "-",
+        uhung |-> FALSE,
+        callRes |->
+            [kind |-> "none", val |-> "-", err |-> "none", code |-> "none"],
+        passedRecheck |-> FALSE,
+        recorded |-> FALSE,
+        recVal |-> "-",
+        final |-> [kind |-> "none", val |-> "-", code |-> "none"] ] ]
+/\ apiHooks = <<>>
+/\ nestLog = { [ f |-> "A",
+    tx |-> "T1",
+    pol |-> "Reuse",
+    legit |-> TRUE,
+    open |-> FALSE,
+    outcome |-> "reused" ] }
+/\ legitCtx = [P |-> {"e"}, A |-> {"e"}, B |-> {"e"}]
+/\ abandoned = 0
+/\ faults = [defect |-> 0, gate |-> 0, intr |-> 0, flag |-> 0, hang |-> 0]
+/\ legitTx = [P |-> {"None"}, A |-> {"None", "T1"}, B |-> {"None", "T1"}]
+/\ ctxRef = [P |-> <<>>, A |-> <<>>, B |-> <<>>]
+/\ servedLog = {}
+/\ pi = [P |-> 5, A |-> 2, B |-> 1]
+/\ result = [ T1 |->
+      [ k1 |->
+            [ ty |-> "-",
+              val |-> "-",
+              has |-> FALSE,
+              err |-> FALSE,
+              src |-> "-" ] ],
+  T2 |->
+      [ k1 |->
+            [ ty |-> "-",
+              val |-> "-",
+              has |-> FALSE,
+              err |-> FALSE,
+              src |-> "-" ] ] ]
+/\ globalCtx = "g0"
+/\ scopes = [ P |-> <<>>,
+  A |->
+      << [ kind |-> "reuse",
+           tx |-> "T1",
+           saved |-> "noop",
+           legit |-> {"None", "T1"} ] >>,
+  B |-> <<>> ]
+/\ cache = [ T1 |->
+      [ k1 |->
+            [ ty |-> "-",
+              val |-> "-",
+              has |-> FALSE,
+              err |-> FALSE,
+              src |-> "-" ] ],
+  T2 |->
+      [ k1 |->
+            [ ty |-> "-",
+              val |-> "-",
+              has |-> FALSE,
+              err |-> FALSE,
+              src |-> "-" ] ] ]
+/\ status = "Ready"
+/\ txRef = [ P |-> <<>>,
+  A |-> <<[val |-> "T1", id |-> "P", ver |-> 0]>>,
+  B |-> <<[val |-> "T1", id |-> "P", ver |-> 0]>> ]
+/\ blockState = [T1 |-> "closed", T2 |-> "unopened"]
+/\ clientCtx = "c0"
+/\ recLog = {}
+/\ alive = [P |-> "running", A |-> "running", B |-> "running"]
+
+51 states generated, 37 distinct states found, 12 states left on queue.
+The depth of the complete state graph search is 8.
+Checkpointing of run $METADIR/26-12-22-06-21-33.194
+Checkpointing completed at (2026-12-22 06:21:33)
+Finished in 00s at (2026-12-22 06:21:33)
+Trace exploration spec path: ./MC_TTrace_1797938493.tla

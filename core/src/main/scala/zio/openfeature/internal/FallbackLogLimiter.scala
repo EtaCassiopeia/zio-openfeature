@@ -21,7 +21,7 @@ final private[openfeature] class FallbackLogLimiter private (
   entries: Ref[Map[String, FallbackLogLimiter.Entry]],
   maxKeys: Int
 ) {
-  import FallbackLogLimiter.{DefectSuffix, Entry, OverflowKey, RejectionKey}
+  import FallbackLogLimiter.{DefectSuffix, Entry, HookDefectSuffix, OverflowKey, RejectionKey}
 
   // Lines that report a bug or an operational fault rather than a served default: `Off` (which governs served-default
   // lines only) is downgraded to `Default`, so they stay bounded but are never silenced.
@@ -89,6 +89,19 @@ final private[openfeature] class FallbackLogLimiter private (
     }
   }
 
+  /** The line for a defect absorbed from a hook's `stage`, in its own bucket per key and stage. Like an absorbed
+    * evaluation defect it reports a bug, so `Off` bounds it rather than silencing it.
+    */
+  def logHookDefect(key: String, stage: String, cause: Cause[Nothing]): UIO[Unit] =
+    admit(boundedPolicy, key + HookDefectSuffix + stage).flatMap {
+      case None    => ZIO.unit
+      case Some(n) =>
+        ZIO.logWarningCause(
+          s"A hook's $stage died while evaluating '$key'; the evaluation's outcome is unchanged${suffix(n)}",
+          cause
+        )
+    }
+
   /** The abandoned-call cap's rejection warning, in one bucket shared by every key: a hung provider rejects every timed
     * evaluation, so a per-key bucket would still storm the log. Like a defect it is an operational signal, not a
     * served-default line, so `Off` bounds it at [[FallbackLogging.Default]]'s window rather than silencing it.
@@ -115,9 +128,10 @@ private[openfeature] object FallbackLogLimiter {
     s"Total evaluation of '$key' absorbed a defect; serving the default"
 
   // NUL cannot appear in a flag key, so neither reserved name can collide with a real one.
-  private val DefectSuffix = "\u0000defect"
-  private val OverflowKey  = "\u0000overflow"
-  private val RejectionKey = "\u0000rejection"
+  private val DefectSuffix     = "\u0000defect"
+  private val HookDefectSuffix = "\u0000hook-"
+  private val OverflowKey      = "\u0000overflow"
+  private val RejectionKey     = "\u0000rejection"
 
   def make(policy: FallbackLogging, maxKeys: Int = MaxTrackedKeys): UIO[FallbackLogLimiter] =
     Ref.make(Map.empty[String, Entry]).map(new FallbackLogLimiter(policy, _, maxKeys))

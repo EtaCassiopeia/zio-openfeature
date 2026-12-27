@@ -127,9 +127,13 @@ object HookHints {
   * evaluation. This is an intentional deviation from spec §4.4.6 (which aborts evaluation when a before/after hook
   * errors): a misbehaving observer (logging, metrics, audit) should never take flag evaluation down with it. Handle
   * failures inside the hook (`.catchAll`, `.ignoreLogged`, retries) — anything a stage must not crash on has to be
-  * dealt with there, because there is no error channel for the pipeline to react to. Defects (`die`) in a hook will
-  * still propagate and fail the evaluation fiber, so wrap genuinely untrusted code in `ZIO.attempt(...).ignoreLogged`
-  * or similar.
+  * dealt with there, because there is no error channel for the pipeline to react to. What a defect (`die`) does depends
+  * on the stage:
+  *
+  *   - `before` and `after`: the defect skips the rest of the stage and ends the evaluation, so wrap genuinely
+  *     untrusted code in `ZIO.attempt(...).ignoreLogged` or similar.
+  *   - `error` and `finallyAfter`: the other hooks still run the stage, the defect is logged at a bounded rate, and the
+  *     evaluation keeps its own outcome (spec §4.4.3/§4.4.4). Interruption still propagates.
   *
   * '''Error stage and error-code resolutions''' (spec §4.3.6/§4.4.6): the `error` stage runs both when an evaluation
   * fails through the typed error channel (`ProviderNotReady`/`ProviderFatal`) and when it returns a `FlagResolution`
@@ -187,6 +191,9 @@ object FeatureHook {
     * and shared, and even when the same hook instance appears twice. The per-hook data lives inside the `hookData` of
     * the context the composite receives, so callers that invoke a composite's stages directly must pass the same
     * `ctx.hookData` to every stage of one evaluation, as the evaluation pipeline does.
+    *
+    * A defect in `before` or `after` skips the hooks still to run. In `error` and `finallyAfter` every hook runs, and
+    * the composite then fails with their combined causes, in run order.
     */
   def compose(hooks: List[FeatureHook]): FeatureHook = new FeatureHook {
     private val indexed = hooks.zipWithIndex
@@ -205,6 +212,14 @@ object FeatureHook {
       indexed.collect { case (hook, i) if hook.supportedFlagTypes.contains(ctx.flagType) => (hook, data(i)) }
     }
 
+    // Suspended, so that a stage which throws before it returns an effect does not end the loop either
+    private def runEvery(ctx: HookContext)(stage: (FeatureHook, HookContext) => UIO[Unit]): UIO[Unit] =
+      ZIO
+        .foldLeft(applicable(ctx).reverse)(Cause.empty: Cause[Nothing]) { case (failed, (hook, data)) =>
+          ZIO.suspendSucceed(stage(hook, ctx.copy(hookData = data))).foldCause(failed ++ _, _ => failed)
+        }
+        .flatMap(failed => if (failed.isEmpty) ZIO.unit else ZIO.refailCause(failed))
+
     override def before(ctx: HookContext, hints: HookHints): UIO[Option[EvaluationContext]] =
       ZIO
         .foldLeft(applicable(ctx))((ctx.evaluationContext, false)) { case ((currentCtx, modified), (hook, data)) =>
@@ -221,14 +236,10 @@ object FeatureHook {
       }
 
     override def error(ctx: HookContext, err: FeatureFlagError, hints: HookHints): UIO[Unit] =
-      ZIO.foreachDiscard(applicable(ctx).reverse) { case (hook, data) =>
-        hook.error(ctx.copy(hookData = data), err, hints)
-      }
+      runEvery(ctx)((hook, hookCtx) => hook.error(hookCtx, err, hints))
 
     override def finallyAfter(ctx: HookContext, details: Option[FlagResolution[_]], hints: HookHints): UIO[Unit] =
-      ZIO.foreachDiscard(applicable(ctx).reverse) { case (hook, data) =>
-        hook.finallyAfter(ctx.copy(hookData = data), details, hints)
-      }
+      runEvery(ctx)((hook, hookCtx) => hook.finallyAfter(hookCtx, details, hints))
   }
 
   /** A hook that logs flag evaluations. `after` logs at Info; for per-stage levels use [[structuredLogging]]. */

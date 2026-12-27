@@ -15,12 +15,12 @@ import zio.test.TestAspect.{withLiveClock, sequential}
 
 /** Documents and verifies the hook-defect contract.
   *
-  * Per the FeatureHook scaladoc (Hook.scala §Error semantics): "Defects (`die`) in a hook will still propagate and fail
-  * the evaluation fiber, so wrap genuinely untrusted code in `ZIO.attempt(...).ignoreLogged` or similar."
+  * Per the FeatureHook scaladoc (Hook.scala §Error semantics), a defect (`die`) in `before` or `after` ends the
+  * evaluation, so genuinely untrusted code belongs in `ZIO.attempt(...).ignoreLogged` or similar. A defect in `error`
+  * or `finallyAfter` is logged instead, which `HookStageCompletionSpec` covers.
   *
-  * These tests confirm that contract: a hook throwing a RuntimeException surfaces as a ZIO defect at the evaluation
-  * call site, callers can absorb it via `.sandbox`/`.catchAllCause`, and a safe hook in the same chain still runs to
-  * completion.
+  * These tests confirm the first half: a hook throwing a RuntimeException in `before` surfaces as a ZIO defect at the
+  * evaluation call site, and callers can absorb it via `.sandbox`/`.catchAllCause`.
   */
 object HookDefectSpec extends ZIOSpecDefault {
 

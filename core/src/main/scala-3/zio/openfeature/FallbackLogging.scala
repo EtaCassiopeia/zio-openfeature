@@ -4,8 +4,7 @@ import zio.Duration
 import zio.durationInt
 
 /** How the total tier (`*OrDefault` / `resolveOrDefault`) logs a served-default fallback — the built-in warn line that
-  * names the flag, why it degraded, and the value served. Hooks and metrics see every evaluation regardless; only this
-  * log line is governed here.
+  * names the flag, why it degraded, and the value served. Hooks and metrics see every evaluation regardless.
   *
   *   - [[FallbackLogging.Off]] — no served-default line at all.
   *   - [[FallbackLogging.Always]] — every fallback is logged (a provider outage on a hot flag is a log storm).
@@ -16,6 +15,9 @@ import zio.durationInt
   * An absorbed *defect* is a bug, not outage noise: its line has its own per-key bucket under `Throttled` — and under
   * `Off`, at `Default`'s window — and is never silenced; this breadcrumb is the only place a swallowed bug surfaces
   * from the value-only `*OrDefault` variants.
+  *
+  * The policy also bounds the line for a defect in a hook's `error` or `finallyAfter`, which both tiers absorb: one
+  * bucket per flag key and stage, and never silenced either.
   *
   * Spec §1.4.11 says client operations SHOULD NOT write log messages; the default deviates deliberately — the throttle
   * bounds the volume the spec worries about, and a silently served default is the signal most worth having. `Off` is

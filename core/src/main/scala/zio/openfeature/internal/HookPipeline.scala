@@ -12,6 +12,7 @@ final private[openfeature] class HookPipeline(
   providerNameRef: java.util.concurrent.atomic.AtomicReference[ProviderName],
   domain: Option[String],
   version: Option[String],
+  logHookDefect: (String, String, Cause[Nothing]) => UIO[Unit],
   probe: EvaluationProbe = EvaluationProbe.none
 ) {
 
@@ -47,6 +48,13 @@ final private[openfeature] class HookPipeline(
         else runHookPipeline(hookCtx, allHooks, context, initialHints, evaluate, FlagType[A].typeName)
     } yield result
 
+  // A defect in an observing stage is logged and leaves the evaluation's outcome alone (spec §4.4.3/§4.4.4); a pure
+  // interruption is not a defect and still propagates.
+  private def absorbDefect(key: String, stage: String)(run: UIO[Unit]): UIO[Unit] =
+    run.catchAllCause { cause =>
+      if (cause.isInterruptedOnly) ZIO.refailCause(cause) else logHookDefect(key, stage, cause)
+    }
+
   private def runHookPipeline[A](
     hookCtx: HookContext,
     hooks: List[FeatureHook],
@@ -57,6 +65,9 @@ final private[openfeature] class HookPipeline(
     typeName: String
   ): IO[EvaluationError, FlagResolution[A]] = {
     val composedHook = FeatureHook.compose(hooks)
+
+    def runError(ctx: HookContext, error: FeatureFlagError, hints: HookHints): UIO[Unit] =
+      absorbDefect(ctx.flagKey, "error")(composedHook.error(ctx, error, hints))
 
     // `finallyAfter` must run on EVERY exit — including an interruption of `before` itself — so it is attached as one
     // outer `onExit` wrapping the whole pipeline (an `onExit` nested inside the foldCauseZIO branches would be skipped
@@ -70,13 +81,12 @@ final private[openfeature] class HookPipeline(
         .foldCauseZIO(
           // `before` is a UIO, so a non-success cause is a Die or an Interrupt. Only a Die is abnormal execution that
           // runs the `error` stage (spec §4.3.8/§4.4.7) — a pure interruption (timeout / scope-close) is a cancellation,
-          // not a hook failure, so it must not be reported to `error`. The original cause is always preserved: even if
-          // the `error` stage itself defects, its cause is combined with (never replaces) `beforeCause`.
+          // not a hook failure, so it must not be reported to `error`. The original cause is always preserved: a defect
+          // of the `error` stage is only logged, and an interruption of it is combined with `beforeCause`.
           beforeCause =>
             beforeCause.dieOption match {
               case Some(defect) =>
-                composedHook
-                  .error(hookCtx, FeatureFlagError.ProviderError(defect), initialHints)
+                runError(hookCtx, FeatureFlagError.ProviderError(defect), initialHints)
                   .foldCauseZIO(
                     errCause => ZIO.refailCause(beforeCause ++ errCause),
                     _ => ZIO.refailCause(beforeCause)
@@ -94,13 +104,14 @@ final private[openfeature] class HookPipeline(
                     (err match {
                       // A value that does not decode is the one failure that comes after the provider answered, so
                       // `finallyAfter` gets the evaluation details: the same error resolution the total tier serves.
-                      // Every other failure (not ready, timeout, a throw) means no answer, and stays `None`.
+                      // Every other failure (not ready, timeout, a throwable the SDK does not catch) means no answer,
+                      // and stays `None`.
                       case mismatch: FeatureFlagError.TypeMismatch =>
                         val served = FlagResolution
                           .error(hookCtx.flagKey, hookCtx.defaultValue, ErrorCode.TypeMismatch, mismatch.message)
                         finallyCtxRef.set((stageCtx, hints, Some(served)))
                       case _ => ZIO.unit
-                    }) *> probe.at(EvaluationProbe.Point.ErrorHooks) *> composedHook.error(stageCtx, err, hints),
+                    }) *> probe.at(EvaluationProbe.Point.ErrorHooks) *> runError(stageCtx, err, hints),
                   // A returned resolution can still be *abnormal* execution — it carries an error code (FLAG_NOT_FOUND,
                   // TYPE_MISMATCH, ...) that the Java SDK surfaces as a default value plus a code rather than a throw.
                   // Per spec §4.3.6/§4.4.6 that is the `error` stage's domain, NOT `after`: run `error` for an
@@ -108,7 +119,7 @@ final private[openfeature] class HookPipeline(
                   res =>
                     res.errorCode match {
                       case Some(code) =>
-                        probe.at(EvaluationProbe.Point.ErrorHooks) *> composedHook.error(
+                        probe.at(EvaluationProbe.Point.ErrorHooks) *> runError(
                           stageCtx,
                           Evaluator
                             .errorFromResolution(res.flagKey, code, res.errorMessage, expected = typeName),
@@ -127,8 +138,7 @@ final private[openfeature] class HookPipeline(
                                   FlagResolution
                                     .error(res.flagKey, hookCtx.defaultValue, ErrorCode.General, defect.toString)
                                 finallyCtxRef.set((stageCtx, hints, Some(abnormal))) *>
-                                  composedHook
-                                    .error(stageCtx, FeatureFlagError.ProviderError(defect), hints)
+                                  runError(stageCtx, FeatureFlagError.ProviderError(defect), hints)
                                     .foldCauseZIO(
                                       errCause => ZIO.refailCause(afterCause ++ errCause),
                                       _ => ZIO.refailCause(afterCause)
@@ -143,7 +153,8 @@ final private[openfeature] class HookPipeline(
         .onExit { exit =>
           finallyCtxRef.get.flatMap { case (ctx, hints, abnormal) =>
             val details: Option[FlagResolution[_]] = exit.foldExit(_ => abnormal, res => Some(res))
-            probe.at(EvaluationProbe.Point.FinallyAfter) *> composedHook.finallyAfter(ctx, details, hints)
+            probe.at(EvaluationProbe.Point.FinallyAfter) *>
+              absorbDefect(ctx.flagKey, "finallyAfter")(composedHook.finallyAfter(ctx, details, hints))
           }
         }
     }

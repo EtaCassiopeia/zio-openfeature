@@ -91,8 +91,9 @@ final private[openfeature] class FeatureFlagsLive(
   // swap, shutdown and status.
   private val eventBridge = new EventBridge(client, initialProvider, providerNameRef, state, onReady, swapLock, probe)
 
-  private val hookPipeline = new HookPipeline(state, providerNameRef, domain, version, evaluationProbe)
-  private val evaluator    = new Evaluator(
+  private val hookPipeline =
+    new HookPipeline(state, providerNameRef, domain, version, fallbackLogLimiter.logHookDefect, evaluationProbe)
+  private val evaluator = new Evaluator(
     client,
     state,
     contextSource,

@@ -58,6 +58,21 @@ final private[openfeature] class OrderedEmitter(emit: (ProviderEvent, ProviderEv
       catch { case _: RejectedExecutionException => () } // closed between the read and the submit
     }
 
+  /** Run `task` once the SDK has applied (or dropped) every emission enqueued before now: on the lane behind them, or
+    * at once when nothing was ever enqueued or the lane has closed. Emits nothing.
+    */
+  def afterEnqueued(task: () => Unit): Unit = {
+    val running = synchronized(state) match {
+      case State.Running(ex) => Some(ex)
+      case _                 => None
+    }
+    val behind = running.exists { ex =>
+      try { ex.execute(() => task()); true }
+      catch { case _: RejectedExecutionException => false } // closed between the read and the submit
+    }
+    if (!behind) task()
+  }
+
   /** Run the emissions already enqueued, waiting up to the SDK's own emitter bound, then stop the lane. Idempotent. */
   def close(): Unit = {
     val toStop = synchronized {

@@ -416,6 +416,39 @@ object ManagedProviderSpec extends ZIOSpecDefault {
         _        <- ZIO.attemptBlocking(switch.shutdown())
       } yield assertTrue(switched.announced.isEmpty, switched.delivered.isDone)
     } @@ TestAspect.withLiveClock,
+    test("a switch that announces nothing still waits for the slot to apply what the replaced provider reported") {
+      val first    = new Delegate
+      val switch   = ManagedProvider.switchable(first)
+      val seen     = new CopyOnWriteArrayList[ProviderEvent]()
+      val applying = new CountDownLatch(1)
+      val apply    = new CountDownLatch(1)
+      // The slot's own listener, held inside the READY: the slot still reads the STALE before it.
+      EventProviderAccess.attach(
+        switch,
+        (e, _) => {
+          if (e == ProviderEvent.PROVIDER_READY) { applying.countDown(); val _ = apply.await(10, TimeUnit.SECONDS) }
+          seen.add(e); ()
+        }
+      )
+      (for {
+        _        <- initOn(switch, None).flatMap(_.join)
+        _        <- ZIO.attemptBlocking(first.emitAndWait(ProviderEvent.PROVIDER_STALE))
+        _        <- ZIO.attempt(first.emit(ProviderEvent.PROVIDER_READY, ProviderEventDetails.builder().build()))
+        held     <- ZIO.attemptBlocking(applying.await(5, TimeUnit.SECONDS))
+        switched <- ZIO.attempt(switch.switchTo(new Delegate))
+        early = switched.delivered.isDone
+        _       <- ZIO.succeed(apply.countDown())
+        applied <- ZIO.fromCompletableFuture(switched.delivered.thenApply[AnyRef](_ => null)).timeout(5.seconds)
+        atEnd = seen.toArray.toList
+        _ <- ZIO.attemptBlocking(switch.shutdown())
+      } yield assertTrue(
+        held,
+        switched.announced.isEmpty,
+        !early,
+        applied.isDefined,
+        atEnd == List(ProviderEvent.PROVIDER_STALE, ProviderEvent.PROVIDER_READY)
+      )).ensuring(ZIO.succeed(apply.countDown()))
+    } @@ TestAspect.withLiveClock,
     test("a switch to a provider that reads STALE announces STALE, not READY") {
       val next = new Delegate {
         @scala.annotation.nowarn("msg=deprecated")

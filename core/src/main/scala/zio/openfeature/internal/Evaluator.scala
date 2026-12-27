@@ -63,15 +63,14 @@ final private[openfeature] class Evaluator(
   // Both evaluation and `track` route through here, so the source applies to both.
   private[openfeature] def effectiveContext(invocation: EvaluationContext): UIO[EvaluationContext] =
     for {
-      global      <- state.globalContextRef.get
-      clientCtx   <- state.clientContextRef.get
+      levels      <- state.contextLevels.get
       ambient     <- contextSource.current
       fiberLocal  <- state.fiberContextRef.get
       transaction <- state.transactionRef.get
       txContext = transaction.map(_.context).getOrElse(EvaluationContext.empty)
-    } yield global
+    } yield levels.global
       .merge(txContext)
-      .merge(clientCtx)
+      .merge(levels.client)
       .merge(ambient)
       .merge(fiberLocal)
       .merge(invocation)

@@ -223,6 +223,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   down, a `setProvider` with it that landed in the last step of that settle was refused with "cannot be installed
   again until ... finishes initializing", though nothing was left to wait for. The settle now drops its record before
   it stops being waitable (#1057).
+- **A provider call that starts while its caller is being interrupted is counted against `maxAbandonedCalls`.** The
+  caller gave up in two steps, and a call that started between them ran uncounted, so one more hung call than the cap
+  allows could run. The caller now gives up in one step (#1165).
 - **A failed swap no longer leaves its provider running when a sibling's failed build on it was garbage-collected
   first.** When a swap and another client's build shared one `initialize()` that threw, the build left the shutdown to
   the swap, and the swap decided by the instances it could still see. Once the build's instance had been collected, the

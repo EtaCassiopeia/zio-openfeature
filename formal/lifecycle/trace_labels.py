@@ -252,20 +252,30 @@ def _rollback_timeouts(records, begin):
     OrphanRecorded records that are part of them). A rollback that bound again (RollbackBind), and then, in the same
     swap, an OrphanRecorded (an owner watches the failed provider against the restored registration), or the swap's
     SwapReconcile with no RollbackSucceeded, RollbackRefused or InitOutcome of the restored provider in between (a
-    non-owner records no orphan)."""
+    non-owner records no orphan). The restored provider's initialize() runs on another thread, so its InitOutcome may
+    also be recorded before the RollbackBind; its instance tells it apart there from the late outcome of an earlier
+    hung provider."""
     rollbacks, orphans = set(), set()
     swap = None
+    installed = records[begin].get("providerInstance")
     for k in range(begin + 1, len(records)):
         r = records[k]
         point, arg = r["point"], r.get("arg", "")
         if point == "SwapStart":
-            swap = {"rollback": None, "bind": False, "orphan": False, "settled": False, "prev": None}
+            swap = {"rollback": None, "bind": False, "orphan": False, "settled": False,
+                    "new": r.get("providerInstance"), "prev": installed}
         elif swap is None:
             continue
+        elif point == "SdkBind":
+            installed = swap["new"]
         elif point == "SwapRollback" and swap["rollback"] is None:
             swap["rollback"] = k
         elif point == "RollbackBind" and swap["rollback"] is not None:
             swap["bind"] = True
+            installed = swap["prev"]
+        elif (point == "InitOutcome" and swap["rollback"] is not None and swap["prev"] is not None
+              and r.get("providerInstance") == swap["prev"]):
+            swap["settled"] = True
         elif swap["bind"] and (point == "RollbackRefused" or (point == "ApplySignal"
                                                              and arg.startswith("RollbackSucceeded"))):
             swap["settled"] = True

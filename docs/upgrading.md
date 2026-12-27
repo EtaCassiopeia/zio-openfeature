@@ -438,6 +438,7 @@ a 1 second evaluation timeout, a 30 second init timeout and 256 abandoned calls.
 | In a transaction, a cached `String` is not served to a `Boolean` or numeric read of the same key: the provider answers. A cached read keeps the first read's variant and flag metadata. | Blocks reading one key as two types, and hooks keyed on the variant. | [Caching](transactions.md#caching) |
 | Optimizely: `shutdown()` during `initialize()` ends the wait at once, and a later `initialize()` of that instance fails with "was shut down". | Code that shuts a provider down and re-installs the same instance: build a new one. | [Optimizely](optimizely.md) |
 | Case-insensitive matching uses `Locale.ROOT`. | Only under a Turkish or Azeri default locale, where `EnvVarProvider` keys, reasons and error classification change. | [Environment variables](extras.md#environment-variable-provider) |
+| **Since 2.2.2:** `Fiber.join` and `inheritAll` no longer move a fiber into the joined fiber's transaction or `withContext` context. | Code that joined a fiber, or called `inheritAll`, to pick up its transaction or context: open the block around the code that needs it instead. | [Fibers](transactions.md#fibers) |
 
 The [CHANGELOG](https://github.com/EtaCassiopeia/zio-openfeature/blob/main/CHANGELOG.md) has every fix, including the
 ones that only remove a race.

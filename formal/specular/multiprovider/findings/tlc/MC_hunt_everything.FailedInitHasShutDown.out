@@ -1,0 +1,1379 @@
+MC_hunt_everything.cfg, switched off because each has a run of its own: NoOldShutdownOnNewCycle, NoAttachmentAfterShutdown, NoInitAfterShutdown, MemberStatusFollowsEvents, ShutdownReturnsAfterMembers, NotReadyAfterShutdown, AttachmentHeldOrReleased
+TLC2 Version 2026.12.06.053005 (rev: ee917f6)
+Running breadth-first search Model-Checking with fp 119 and seed 94086305623999748 with 4 workers on 10 cores with 3358MB heap and 1000MB offheap memory (Mac OS X 27.2.1 aarch64, Eclipse Adoptium 21.0.5 64bit, OffHeapDiskFPSet, DiskStateQueue).
+Parsing file spec/MC.tla
+Parsing file spec/base.tla
+Parsing file $TMPDIR/tlc-16323982205047215076/_TLCTrace.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file $TMPDIR/tlc-16323982205047215076/Naturals.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file $TMPDIR/tlc-16323982205047215076/Sequences.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file $TMPDIR/tlc-16323982205047215076/FiniteSets.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file $TMPDIR/tlc-16323982205047215076/TLC.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file $TMPDIR/tlc-16323982205047215076/TLCExt.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Parsing file $TMPDIR/tlc-16323982205047215076/Integers.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module base
+Semantic processing of module Integers
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module MC
+Linting of module base
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module MC
+Starting... (2026-12-27 06:06:33)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-27 06:06:33.
+Progress(22) at 2026-12-27 06:06:36: 520,958 states generated (520,958 s/min), 155,608 distinct states found (155,608 ds/min), 59,721 states left on queue.
+Error: Invariant FailedInitHasShutDown is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ overtaken = FALSE
+/\ shutEnded = {}
+/\ cycle = 0
+/\ captured = [e1 |-> "none"]
+/\ stack = [e1 |-> <<>>]
+/\ shutCycle = [owner |-> 0, own |-> 0]
+/\ shutEntered = {}
+/\ chainQueue = {}
+/\ initPc = "idle"
+/\ evalMeta = [e1 |-> "none"]
+/\ memberQueue = {}
+/\ fc = [ shutdown |-> 0,
+  initFail |-> 0,
+  initInterrupt |-> 0,
+  shutFail |-> 0,
+  shutInterrupt |-> 0,
+  release |-> 0 ]
+/\ orphans = {}
+/\ shutPc = [owner |-> "idle", own |-> "idle"]
+/\ viol = {}
+/\ evalPc = [e1 |-> "idle"]
+/\ chainState = "NOT_READY"
+/\ channel = <<0, 0>>
+/\ lastReported = <<"NOT_READY", "NOT_READY">>
+/\ shutCalled = FALSE
+/\ ownerStatus = "NOT_READY"
+/\ initOut = "none"
+/\ running = FALSE
+/\ begun = {}
+/\ initAt = 0
+/\ attachedTo = <<FALSE, FALSE>>
+/\ shutDown = FALSE
+/\ thr = [ owner |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>>,
+  own |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>> ]
+/\ result = [e1 |-> [kind |-> "none", at |-> 0]]
+/\ failed = [owner |-> {}, own |-> {}]
+/\ shutAt = [owner |-> 0, own |-> 0]
+/\ applying = {}
+/\ refused = {}
+/\ childStates = <<"NOT_READY", "NOT_READY">>
+/\ sent = <<0, 0>>
+/\ task = <<"none", "none">>
+/\ up = <<FALSE, FALSE>>
+/\ answers = [e1 |-> <<>>]
+/\ attachedNow = {}
+/\ interrupted = [owner |-> FALSE, own |-> FALSE]
+
+State 2: <MCInitCall line 43, col 5 to line 47, col 19 of module MC>
+/\ overtaken = FALSE
+/\ shutEnded = {}
+/\ cycle = 1
+/\ captured = [e1 |-> "none"]
+/\ stack = [e1 |-> <<>>]
+/\ shutCycle = [owner |-> 0, own |-> 0]
+/\ shutEntered = {}
+/\ chainQueue = {}
+/\ initPc = "called"
+/\ evalMeta = [e1 |-> "none"]
+/\ memberQueue = {}
+/\ fc = [ shutdown |-> 0,
+  initFail |-> 0,
+  initInterrupt |-> 0,
+  shutFail |-> 0,
+  shutInterrupt |-> 0,
+  release |-> 0 ]
+/\ orphans = {}
+/\ shutPc = [owner |-> "idle", own |-> "idle"]
+/\ viol = {}
+/\ evalPc = [e1 |-> "idle"]
+/\ chainState = "NOT_READY"
+/\ channel = <<0, 0>>
+/\ lastReported = <<"NOT_READY", "NOT_READY">>
+/\ shutCalled = FALSE
+/\ ownerStatus = "NOT_READY"
+/\ initOut = "none"
+/\ running = FALSE
+/\ begun = {}
+/\ initAt = 0
+/\ attachedTo = <<FALSE, FALSE>>
+/\ shutDown = FALSE
+/\ thr = [ owner |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>>,
+  own |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>> ]
+/\ result = [e1 |-> [kind |-> "none", at |-> 0]]
+/\ failed = [owner |-> {}, own |-> {}]
+/\ shutAt = [owner |-> 0, own |-> 0]
+/\ applying = {}
+/\ refused = {}
+/\ childStates = <<"NOT_READY", "NOT_READY">>
+/\ sent = <<0, 0>>
+/\ task = <<"none", "none">>
+/\ up = <<FALSE, FALSE>>
+/\ answers = [e1 |-> <<>>]
+/\ attachedNow = {}
+/\ interrupted = [owner |-> FALSE, own |-> FALSE]
+
+State 3: <MCShutCall("owner") line 61, col 5 to line 64, col 36 of module MC>
+/\ overtaken = FALSE
+/\ shutEnded = {}
+/\ cycle = 1
+/\ captured = [e1 |-> "none"]
+/\ stack = [e1 |-> <<>>]
+/\ shutCycle = [owner |-> 1, own |-> 0]
+/\ shutEntered = {}
+/\ chainQueue = {}
+/\ initPc = "called"
+/\ evalMeta = [e1 |-> "none"]
+/\ memberQueue = {}
+/\ fc = [ shutdown |-> 1,
+  initFail |-> 0,
+  initInterrupt |-> 0,
+  shutFail |-> 0,
+  shutInterrupt |-> 0,
+  release |-> 0 ]
+/\ orphans = {}
+/\ shutPc = [owner |-> "flag", own |-> "idle"]
+/\ viol = {}
+/\ evalPc = [e1 |-> "idle"]
+/\ chainState = "NOT_READY"
+/\ channel = <<0, 0>>
+/\ lastReported = <<"NOT_READY", "NOT_READY">>
+/\ shutCalled = TRUE
+/\ ownerStatus = "NOT_READY"
+/\ initOut = "none"
+/\ running = FALSE
+/\ begun = {}
+/\ initAt = 0
+/\ attachedTo = <<FALSE, FALSE>>
+/\ shutDown = FALSE
+/\ thr = [ owner |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>>,
+  own |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>> ]
+/\ result = [e1 |-> [kind |-> "none", at |-> 0]]
+/\ failed = [owner |-> {}, own |-> {}]
+/\ shutAt = [owner |-> 0, own |-> 0]
+/\ applying = {}
+/\ refused = {}
+/\ childStates = <<"NOT_READY", "NOT_READY">>
+/\ sent = <<0, 0>>
+/\ task = <<"none", "none">>
+/\ up = <<FALSE, FALSE>>
+/\ answers = [e1 |-> <<>>]
+/\ attachedNow = {}
+/\ interrupted = [owner |-> FALSE, own |-> FALSE]
+
+State 4: <MCInitReset line 84, col 28 to line 84, col 64 of module MC>
+/\ overtaken = FALSE
+/\ shutEnded = {}
+/\ cycle = 1
+/\ captured = [e1 |-> "none"]
+/\ stack = [e1 |-> <<>>]
+/\ shutCycle = [owner |-> 1, own |-> 0]
+/\ shutEntered = {}
+/\ chainQueue = {}
+/\ initPc = "clear"
+/\ evalMeta = [e1 |-> "none"]
+/\ memberQueue = {}
+/\ fc = [ shutdown |-> 1,
+  initFail |-> 0,
+  initInterrupt |-> 0,
+  shutFail |-> 0,
+  shutInterrupt |-> 0,
+  release |-> 0 ]
+/\ orphans = {}
+/\ shutPc = [owner |-> "flag", own |-> "idle"]
+/\ viol = {}
+/\ evalPc = [e1 |-> "idle"]
+/\ chainState = "NOT_READY"
+/\ channel = <<0, 0>>
+/\ lastReported = <<"NOT_READY", "NOT_READY">>
+/\ shutCalled = TRUE
+/\ ownerStatus = "NOT_READY"
+/\ initOut = "none"
+/\ running = FALSE
+/\ begun = {}
+/\ initAt = 0
+/\ attachedTo = <<FALSE, FALSE>>
+/\ shutDown = FALSE
+/\ thr = [ owner |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>>,
+  own |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>> ]
+/\ result = [e1 |-> [kind |-> "none", at |-> 0]]
+/\ failed = [owner |-> {}, own |-> {}]
+/\ shutAt = [owner |-> 0, own |-> 0]
+/\ applying = {}
+/\ refused = {}
+/\ childStates = <<"NOT_READY", "NOT_READY">>
+/\ sent = <<0, 0>>
+/\ task = <<"none", "none">>
+/\ up = <<FALSE, FALSE>>
+/\ answers = [e1 |-> <<>>]
+/\ attachedNow = {}
+/\ interrupted = [owner |-> FALSE, own |-> FALSE]
+
+State 5: <MCInitClear line 85, col 28 to line 85, col 64 of module MC>
+/\ overtaken = FALSE
+/\ shutEnded = {}
+/\ cycle = 1
+/\ captured = [e1 |-> "none"]
+/\ stack = [e1 |-> <<>>]
+/\ shutCycle = [owner |-> 1, own |-> 0]
+/\ shutEntered = {}
+/\ chainQueue = {}
+/\ initPc = "attach"
+/\ evalMeta = [e1 |-> "none"]
+/\ memberQueue = {}
+/\ fc = [ shutdown |-> 1,
+  initFail |-> 0,
+  initInterrupt |-> 0,
+  shutFail |-> 0,
+  shutInterrupt |-> 0,
+  release |-> 0 ]
+/\ orphans = {}
+/\ shutPc = [owner |-> "flag", own |-> "idle"]
+/\ viol = {}
+/\ evalPc = [e1 |-> "idle"]
+/\ chainState = "NOT_READY"
+/\ channel = <<0, 0>>
+/\ lastReported = <<"NOT_READY", "NOT_READY">>
+/\ shutCalled = TRUE
+/\ ownerStatus = "NOT_READY"
+/\ initOut = "none"
+/\ running = FALSE
+/\ begun = {}
+/\ initAt = 1
+/\ attachedTo = <<FALSE, FALSE>>
+/\ shutDown = FALSE
+/\ thr = [ owner |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>>,
+  own |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>> ]
+/\ result = [e1 |-> [kind |-> "none", at |-> 0]]
+/\ failed = [owner |-> {}, own |-> {}]
+/\ shutAt = [owner |-> 0, own |-> 0]
+/\ applying = {}
+/\ refused = {}
+/\ childStates = <<"NOT_READY", "NOT_READY">>
+/\ sent = <<0, 0>>
+/\ task = <<"none", "none">>
+/\ up = <<FALSE, FALSE>>
+/\ answers = [e1 |-> <<>>]
+/\ attachedNow = {}
+/\ interrupted = [owner |-> FALSE, own |-> FALSE]
+
+State 6: <MCInitAttach line 87, col 28 to line 87, col 64 of module MC>
+/\ overtaken = FALSE
+/\ shutEnded = {}
+/\ cycle = 1
+/\ captured = [e1 |-> "none"]
+/\ stack = [e1 |-> <<>>]
+/\ shutCycle = [owner |-> 1, own |-> 0]
+/\ shutEntered = {}
+/\ chainQueue = {}
+/\ initPc = "record"
+/\ evalMeta = [e1 |-> "none"]
+/\ memberQueue = {}
+/\ fc = [ shutdown |-> 1,
+  initFail |-> 0,
+  initInterrupt |-> 0,
+  shutFail |-> 0,
+  shutInterrupt |-> 0,
+  release |-> 0 ]
+/\ orphans = {}
+/\ shutPc = [owner |-> "flag", own |-> "idle"]
+/\ viol = {}
+/\ evalPc = [e1 |-> "idle"]
+/\ chainState = "NOT_READY"
+/\ channel = <<1, 0>>
+/\ lastReported = <<"NOT_READY", "NOT_READY">>
+/\ shutCalled = TRUE
+/\ ownerStatus = "NOT_READY"
+/\ initOut = "none"
+/\ running = FALSE
+/\ begun = {}
+/\ initAt = 1
+/\ attachedTo = <<FALSE, FALSE>>
+/\ shutDown = FALSE
+/\ thr = [ owner |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>>,
+  own |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>> ]
+/\ result = [e1 |-> [kind |-> "none", at |-> 0]]
+/\ failed = [owner |-> {}, own |-> {}]
+/\ shutAt = [owner |-> 0, own |-> 0]
+/\ applying = {}
+/\ refused = {}
+/\ childStates = <<"NOT_READY", "NOT_READY">>
+/\ sent = <<0, 0>>
+/\ task = <<"none", "none">>
+/\ up = <<FALSE, FALSE>>
+/\ answers = [e1 |-> <<>>]
+/\ attachedNow = {}
+/\ interrupted = [owner |-> FALSE, own |-> FALSE]
+
+State 7: <MCShutFlag("owner") line 107, col 28 to line 107, col 64 of module MC>
+/\ overtaken = FALSE
+/\ shutEnded = {}
+/\ cycle = 1
+/\ captured = [e1 |-> "none"]
+/\ stack = [e1 |-> <<>>]
+/\ shutCycle = [owner |-> 1, own |-> 0]
+/\ shutEntered = {}
+/\ chainQueue = {}
+/\ initPc = "record"
+/\ evalMeta = [e1 |-> "none"]
+/\ memberQueue = {}
+/\ fc = [ shutdown |-> 1,
+  initFail |-> 0,
+  initInterrupt |-> 0,
+  shutFail |-> 0,
+  shutInterrupt |-> 0,
+  release |-> 0 ]
+/\ orphans = {}
+/\ shutPc = [owner |-> "clear", own |-> "idle"]
+/\ viol = {}
+/\ evalPc = [e1 |-> "idle"]
+/\ chainState = "NOT_READY"
+/\ channel = <<1, 0>>
+/\ lastReported = <<"NOT_READY", "NOT_READY">>
+/\ shutCalled = TRUE
+/\ ownerStatus = "NOT_READY"
+/\ initOut = "none"
+/\ running = FALSE
+/\ begun = {}
+/\ initAt = 1
+/\ attachedTo = <<FALSE, FALSE>>
+/\ shutDown = TRUE
+/\ thr = [ owner |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>>,
+  own |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>> ]
+/\ result = [e1 |-> [kind |-> "none", at |-> 0]]
+/\ failed = [owner |-> {}, own |-> {}]
+/\ shutAt = [owner |-> 0, own |-> 0]
+/\ applying = {}
+/\ refused = {}
+/\ childStates = <<"NOT_READY", "NOT_READY">>
+/\ sent = <<0, 0>>
+/\ task = <<"none", "none">>
+/\ up = <<FALSE, FALSE>>
+/\ answers = [e1 |-> <<>>]
+/\ attachedNow = {}
+/\ interrupted = [owner |-> FALSE, own |-> FALSE]
+
+State 8: <MCShutClear("owner") line 109, col 28 to line 109, col 64 of module MC>
+/\ overtaken = FALSE
+/\ shutEnded = {}
+/\ cycle = 1
+/\ captured = [e1 |-> "none"]
+/\ stack = [e1 |-> <<>>]
+/\ shutCycle = [owner |-> 1, own |-> 0]
+/\ shutEntered = {}
+/\ chainQueue = {}
+/\ initPc = "record"
+/\ evalMeta = [e1 |-> "none"]
+/\ memberQueue = {}
+/\ fc = [ shutdown |-> 1,
+  initFail |-> 0,
+  initInterrupt |-> 0,
+  shutFail |-> 0,
+  shutInterrupt |-> 0,
+  release |-> 0 ]
+/\ orphans = {}
+/\ shutPc = [owner |-> "detach", own |-> "idle"]
+/\ viol = {}
+/\ evalPc = [e1 |-> "idle"]
+/\ chainState = "NOT_READY"
+/\ channel = <<1, 0>>
+/\ lastReported = <<"NOT_READY", "NOT_READY">>
+/\ shutCalled = TRUE
+/\ ownerStatus = "NOT_READY"
+/\ initOut = "none"
+/\ running = FALSE
+/\ begun = {}
+/\ initAt = 1
+/\ attachedTo = <<FALSE, FALSE>>
+/\ shutDown = TRUE
+/\ thr = [ owner |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>>,
+  own |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>> ]
+/\ result = [e1 |-> [kind |-> "none", at |-> 0]]
+/\ failed = [owner |-> {}, own |-> {}]
+/\ shutAt = [owner |-> 1, own |-> 0]
+/\ applying = {}
+/\ refused = {}
+/\ childStates = <<"NOT_READY", "NOT_READY">>
+/\ sent = <<0, 0>>
+/\ task = <<"none", "none">>
+/\ up = <<FALSE, FALSE>>
+/\ answers = [e1 |-> <<>>]
+/\ attachedNow = {}
+/\ interrupted = [owner |-> FALSE, own |-> FALSE]
+
+State 9: <MCShutSkip("owner") line 111, col 28 to line 111, col 64 of module MC>
+/\ overtaken = FALSE
+/\ shutEnded = {}
+/\ cycle = 1
+/\ captured = [e1 |-> "none"]
+/\ stack = [e1 |-> <<>>]
+/\ shutCycle = [owner |-> 1, own |-> 0]
+/\ shutEntered = {}
+/\ chainQueue = {}
+/\ initPc = "record"
+/\ evalMeta = [e1 |-> "none"]
+/\ memberQueue = {}
+/\ fc = [ shutdown |-> 1,
+  initFail |-> 0,
+  initInterrupt |-> 0,
+  shutFail |-> 0,
+  shutInterrupt |-> 0,
+  release |-> 0 ]
+/\ orphans = {}
+/\ shutPc = [owner |-> "detach", own |-> "idle"]
+/\ viol = {}
+/\ evalPc = [e1 |-> "idle"]
+/\ chainState = "NOT_READY"
+/\ channel = <<1, 0>>
+/\ lastReported = <<"NOT_READY", "NOT_READY">>
+/\ shutCalled = TRUE
+/\ ownerStatus = "NOT_READY"
+/\ initOut = "none"
+/\ running = FALSE
+/\ begun = {}
+/\ initAt = 1
+/\ attachedTo = <<FALSE, FALSE>>
+/\ shutDown = TRUE
+/\ thr = [ owner |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>>,
+  own |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>> ]
+/\ result = [e1 |-> [kind |-> "none", at |-> 0]]
+/\ failed = [owner |-> {}, own |-> {}]
+/\ shutAt = [owner |-> 2, own |-> 0]
+/\ applying = {}
+/\ refused = {}
+/\ childStates = <<"NOT_READY", "NOT_READY">>
+/\ sent = <<0, 0>>
+/\ task = <<"none", "none">>
+/\ up = <<FALSE, FALSE>>
+/\ answers = [e1 |-> <<>>]
+/\ attachedNow = {}
+/\ interrupted = [owner |-> FALSE, own |-> FALSE]
+
+State 10: <MCInitRecord line 90, col 28 to line 90, col 64 of module MC>
+/\ overtaken = FALSE
+/\ shutEnded = {}
+/\ cycle = 1
+/\ captured = [e1 |-> "none"]
+/\ stack = [e1 |-> <<>>]
+/\ shutCycle = [owner |-> 1, own |-> 0]
+/\ shutEntered = {}
+/\ chainQueue = {}
+/\ initPc = "attach"
+/\ evalMeta = [e1 |-> "none"]
+/\ memberQueue = {}
+/\ fc = [ shutdown |-> 1,
+  initFail |-> 0,
+  initInterrupt |-> 0,
+  shutFail |-> 0,
+  shutInterrupt |-> 0,
+  release |-> 0 ]
+/\ orphans = {}
+/\ shutPc = [owner |-> "detach", own |-> "idle"]
+/\ viol = {}
+/\ evalPc = [e1 |-> "idle"]
+/\ chainState = "NOT_READY"
+/\ channel = <<1, 0>>
+/\ lastReported = <<"NOT_READY", "NOT_READY">>
+/\ shutCalled = TRUE
+/\ ownerStatus = "NOT_READY"
+/\ initOut = "none"
+/\ running = FALSE
+/\ begun = {}
+/\ initAt = 2
+/\ attachedTo = <<TRUE, FALSE>>
+/\ shutDown = TRUE
+/\ thr = [ owner |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>>,
+  own |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>> ]
+/\ result = [e1 |-> [kind |-> "none", at |-> 0]]
+/\ failed = [owner |-> {}, own |-> {}]
+/\ shutAt = [owner |-> 2, own |-> 0]
+/\ applying = {}
+/\ refused = {}
+/\ childStates = <<"NOT_READY", "NOT_READY">>
+/\ sent = <<0, 0>>
+/\ task = <<"none", "none">>
+/\ up = <<FALSE, FALSE>>
+/\ answers = [e1 |-> <<>>]
+/\ attachedNow = {1}
+/\ interrupted = [owner |-> FALSE, own |-> FALSE]
+
+State 11: <MCInitAttach line 87, col 28 to line 87, col 64 of module MC>
+/\ overtaken = FALSE
+/\ shutEnded = {}
+/\ cycle = 1
+/\ captured = [e1 |-> "none"]
+/\ stack = [e1 |-> <<>>]
+/\ shutCycle = [owner |-> 1, own |-> 0]
+/\ shutEntered = {}
+/\ chainQueue = {}
+/\ initPc = "record"
+/\ evalMeta = [e1 |-> "none"]
+/\ memberQueue = {}
+/\ fc = [ shutdown |-> 1,
+  initFail |-> 0,
+  initInterrupt |-> 0,
+  shutFail |-> 0,
+  shutInterrupt |-> 0,
+  release |-> 0 ]
+/\ orphans = {}
+/\ shutPc = [owner |-> "detach", own |-> "idle"]
+/\ viol = {}
+/\ evalPc = [e1 |-> "idle"]
+/\ chainState = "NOT_READY"
+/\ channel = <<1, 2>>
+/\ lastReported = <<"NOT_READY", "NOT_READY">>
+/\ shutCalled = TRUE
+/\ ownerStatus = "NOT_READY"
+/\ initOut = "none"
+/\ running = FALSE
+/\ begun = {}
+/\ initAt = 2
+/\ attachedTo = <<TRUE, FALSE>>
+/\ shutDown = TRUE
+/\ thr = [ owner |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>>,
+  own |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>> ]
+/\ result = [e1 |-> [kind |-> "none", at |-> 0]]
+/\ failed = [owner |-> {}, own |-> {}]
+/\ shutAt = [owner |-> 2, own |-> 0]
+/\ applying = {}
+/\ refused = {}
+/\ childStates = <<"NOT_READY", "NOT_READY">>
+/\ sent = <<0, 0>>
+/\ task = <<"none", "none">>
+/\ up = <<FALSE, FALSE>>
+/\ answers = [e1 |-> <<>>]
+/\ attachedNow = {1}
+/\ interrupted = [owner |-> FALSE, own |-> FALSE]
+
+State 12: <MCShutSkip("owner") line 111, col 28 to line 111, col 64 of module MC>
+/\ overtaken = FALSE
+/\ shutEnded = {}
+/\ cycle = 1
+/\ captured = [e1 |-> "none"]
+/\ stack = [e1 |-> <<>>]
+/\ shutCycle = [owner |-> 1, own |-> 0]
+/\ shutEntered = {}
+/\ chainQueue = {}
+/\ initPc = "record"
+/\ evalMeta = [e1 |-> "none"]
+/\ memberQueue = {}
+/\ fc = [ shutdown |-> 1,
+  initFail |-> 0,
+  initInterrupt |-> 0,
+  shutFail |-> 0,
+  shutInterrupt |-> 0,
+  release |-> 0 ]
+/\ orphans = {}
+/\ shutPc = [owner |-> "start", own |-> "idle"]
+/\ viol = {}
+/\ evalPc = [e1 |-> "idle"]
+/\ chainState = "NOT_READY"
+/\ channel = <<1, 2>>
+/\ lastReported = <<"NOT_READY", "NOT_READY">>
+/\ shutCalled = TRUE
+/\ ownerStatus = "NOT_READY"
+/\ initOut = "none"
+/\ running = FALSE
+/\ begun = {}
+/\ initAt = 2
+/\ attachedTo = <<TRUE, FALSE>>
+/\ shutDown = TRUE
+/\ thr = [ owner |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>>,
+  own |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>> ]
+/\ result = [e1 |-> [kind |-> "none", at |-> 0]]
+/\ failed = [owner |-> {}, own |-> {}]
+/\ shutAt = [owner |-> 0, own |-> 0]
+/\ applying = {}
+/\ refused = {}
+/\ childStates = <<"NOT_READY", "NOT_READY">>
+/\ sent = <<0, 0>>
+/\ task = <<"none", "none">>
+/\ up = <<FALSE, FALSE>>
+/\ answers = [e1 |-> <<>>]
+/\ attachedNow = {1}
+/\ interrupted = [owner |-> FALSE, own |-> FALSE]
+
+State 13: <MCInitRecord line 90, col 28 to line 90, col 64 of module MC>
+/\ overtaken = FALSE
+/\ shutEnded = {}
+/\ cycle = 1
+/\ captured = [e1 |-> "none"]
+/\ stack = [e1 |-> <<>>]
+/\ shutCycle = [owner |-> 1, own |-> 0]
+/\ shutEntered = {}
+/\ chainQueue = {}
+/\ initPc = "start"
+/\ evalMeta = [e1 |-> "none"]
+/\ memberQueue = {}
+/\ fc = [ shutdown |-> 1,
+  initFail |-> 0,
+  initInterrupt |-> 0,
+  shutFail |-> 0,
+  shutInterrupt |-> 0,
+  release |-> 0 ]
+/\ orphans = {}
+/\ shutPc = [owner |-> "start", own |-> "idle"]
+/\ viol = {}
+/\ evalPc = [e1 |-> "idle"]
+/\ chainState = "NOT_READY"
+/\ channel = <<1, 2>>
+/\ lastReported = <<"NOT_READY", "NOT_READY">>
+/\ shutCalled = TRUE
+/\ ownerStatus = "NOT_READY"
+/\ initOut = "none"
+/\ running = FALSE
+/\ begun = {}
+/\ initAt = 0
+/\ attachedTo = <<TRUE, TRUE>>
+/\ shutDown = TRUE
+/\ thr = [ owner |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>>,
+  own |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>> ]
+/\ result = [e1 |-> [kind |-> "none", at |-> 0]]
+/\ failed = [owner |-> {}, own |-> {}]
+/\ shutAt = [owner |-> 0, own |-> 0]
+/\ applying = {}
+/\ refused = {}
+/\ childStates = <<"NOT_READY", "NOT_READY">>
+/\ sent = <<0, 0>>
+/\ task = <<"none", "none">>
+/\ up = <<FALSE, FALSE>>
+/\ answers = [e1 |-> <<>>]
+/\ attachedNow = {1, 2}
+/\ interrupted = [owner |-> FALSE, own |-> FALSE]
+
+State 14: <MCInitPoolStart line 94, col 28 to line 94, col 64 of module MC>
+/\ overtaken = FALSE
+/\ shutEnded = {}
+/\ cycle = 1
+/\ captured = [e1 |-> "none"]
+/\ stack = [e1 |-> <<>>]
+/\ shutCycle = [owner |-> 1, own |-> 0]
+/\ shutEntered = {}
+/\ chainQueue = {}
+/\ initPc = "await"
+/\ evalMeta = [e1 |-> "none"]
+/\ memberQueue = {}
+/\ fc = [ shutdown |-> 1,
+  initFail |-> 0,
+  initInterrupt |-> 0,
+  shutFail |-> 0,
+  shutInterrupt |-> 0,
+  release |-> 0 ]
+/\ orphans = {}
+/\ shutPc = [owner |-> "start", own |-> "idle"]
+/\ viol = {}
+/\ evalPc = [e1 |-> "idle"]
+/\ chainState = "NOT_READY"
+/\ channel = <<1, 2>>
+/\ lastReported = <<"NOT_READY", "NOT_READY">>
+/\ shutCalled = TRUE
+/\ ownerStatus = "NOT_READY"
+/\ initOut = "none"
+/\ running = FALSE
+/\ begun = {}
+/\ initAt = 0
+/\ attachedTo = <<TRUE, TRUE>>
+/\ shutDown = TRUE
+/\ thr = [ owner |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>>,
+  own |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>> ]
+/\ result = [e1 |-> [kind |-> "none", at |-> 0]]
+/\ failed = [owner |-> {}, own |-> {}]
+/\ shutAt = [owner |-> 0, own |-> 0]
+/\ applying = {}
+/\ refused = {}
+/\ childStates = <<"NOT_READY", "NOT_READY">>
+/\ sent = <<0, 0>>
+/\ task = <<"queued", "queued">>
+/\ up = <<FALSE, FALSE>>
+/\ answers = [e1 |-> <<>>]
+/\ attachedNow = {1, 2}
+/\ interrupted = [owner |-> FALSE, own |-> FALSE]
+
+State 15: <MCMemberInitEnter(1) line 102, col 28 to line 102, col 64 of module MC>
+/\ overtaken = FALSE
+/\ shutEnded = {}
+/\ cycle = 1
+/\ captured = [e1 |-> "none"]
+/\ stack = [e1 |-> <<>>]
+/\ shutCycle = [owner |-> 1, own |-> 0]
+/\ shutEntered = {}
+/\ chainQueue = {}
+/\ initPc = "await"
+/\ evalMeta = [e1 |-> "none"]
+/\ memberQueue = {}
+/\ fc = [ shutdown |-> 1,
+  initFail |-> 0,
+  initInterrupt |-> 0,
+  shutFail |-> 0,
+  shutInterrupt |-> 0,
+  release |-> 0 ]
+/\ orphans = {}
+/\ shutPc = [owner |-> "start", own |-> "idle"]
+/\ viol = {}
+/\ evalPc = [e1 |-> "idle"]
+/\ chainState = "NOT_READY"
+/\ channel = <<1, 2>>
+/\ lastReported = <<"NOT_READY", "NOT_READY">>
+/\ shutCalled = TRUE
+/\ ownerStatus = "NOT_READY"
+/\ initOut = "none"
+/\ running = FALSE
+/\ begun = {1}
+/\ initAt = 0
+/\ attachedTo = <<TRUE, TRUE>>
+/\ shutDown = TRUE
+/\ thr = [ owner |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>>,
+  own |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>> ]
+/\ result = [e1 |-> [kind |-> "none", at |-> 0]]
+/\ failed = [owner |-> {}, own |-> {}]
+/\ shutAt = [owner |-> 0, own |-> 0]
+/\ applying = {}
+/\ refused = {}
+/\ childStates = <<"NOT_READY", "NOT_READY">>
+/\ sent = <<0, 0>>
+/\ task = <<"running", "queued">>
+/\ up = <<FALSE, FALSE>>
+/\ answers = [e1 |-> <<>>]
+/\ attachedNow = {1, 2}
+/\ interrupted = [owner |-> FALSE, own |-> FALSE]
+
+State 16: <MCMemberInitThrow(1) line 74, col 28 to line 74, col 81 of module MC>
+/\ overtaken = FALSE
+/\ shutEnded = {}
+/\ cycle = 1
+/\ captured = [e1 |-> "none"]
+/\ stack = [e1 |-> <<>>]
+/\ shutCycle = [owner |-> 1, own |-> 0]
+/\ shutEntered = {}
+/\ chainQueue = {}
+/\ initPc = "await"
+/\ evalMeta = [e1 |-> "none"]
+/\ memberQueue = {}
+/\ fc = [ shutdown |-> 1,
+  initFail |-> 1,
+  initInterrupt |-> 0,
+  shutFail |-> 0,
+  shutInterrupt |-> 0,
+  release |-> 0 ]
+/\ orphans = {}
+/\ shutPc = [owner |-> "start", own |-> "idle"]
+/\ viol = {}
+/\ evalPc = [e1 |-> "idle"]
+/\ chainState = "NOT_READY"
+/\ channel = <<1, 2>>
+/\ lastReported = <<"NOT_READY", "NOT_READY">>
+/\ shutCalled = TRUE
+/\ ownerStatus = "NOT_READY"
+/\ initOut = "none"
+/\ running = FALSE
+/\ begun = {1}
+/\ initAt = 0
+/\ attachedTo = <<TRUE, TRUE>>
+/\ shutDown = TRUE
+/\ thr = [ owner |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>>,
+  own |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>> ]
+/\ result = [e1 |-> [kind |-> "none", at |-> 0]]
+/\ failed = [owner |-> {}, own |-> {}]
+/\ shutAt = [owner |-> 0, own |-> 0]
+/\ applying = {}
+/\ refused = {}
+/\ childStates = <<"NOT_READY", "NOT_READY">>
+/\ sent = <<0, 0>>
+/\ task = <<"failed", "queued">>
+/\ up = <<FALSE, FALSE>>
+/\ answers = [e1 |-> <<>>]
+/\ attachedNow = {1, 2}
+/\ interrupted = [owner |-> FALSE, own |-> FALSE]
+
+State 17: <MCMemberInitEnter(2) line 102, col 28 to line 102, col 64 of module MC>
+/\ overtaken = FALSE
+/\ shutEnded = {}
+/\ cycle = 1
+/\ captured = [e1 |-> "none"]
+/\ stack = [e1 |-> <<>>]
+/\ shutCycle = [owner |-> 1, own |-> 0]
+/\ shutEntered = {}
+/\ chainQueue = {}
+/\ initPc = "await"
+/\ evalMeta = [e1 |-> "none"]
+/\ memberQueue = {}
+/\ fc = [ shutdown |-> 1,
+  initFail |-> 1,
+  initInterrupt |-> 0,
+  shutFail |-> 0,
+  shutInterrupt |-> 0,
+  release |-> 0 ]
+/\ orphans = {}
+/\ shutPc = [owner |-> "start", own |-> "idle"]
+/\ viol = {}
+/\ evalPc = [e1 |-> "idle"]
+/\ chainState = "NOT_READY"
+/\ channel = <<1, 2>>
+/\ lastReported = <<"NOT_READY", "NOT_READY">>
+/\ shutCalled = TRUE
+/\ ownerStatus = "NOT_READY"
+/\ initOut = "none"
+/\ running = FALSE
+/\ begun = {1, 2}
+/\ initAt = 0
+/\ attachedTo = <<TRUE, TRUE>>
+/\ shutDown = TRUE
+/\ thr = [ owner |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>>,
+  own |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>> ]
+/\ result = [e1 |-> [kind |-> "none", at |-> 0]]
+/\ failed = [owner |-> {}, own |-> {}]
+/\ shutAt = [owner |-> 0, own |-> 0]
+/\ applying = {}
+/\ refused = {}
+/\ childStates = <<"NOT_READY", "NOT_READY">>
+/\ sent = <<0, 0>>
+/\ task = <<"failed", "running">>
+/\ up = <<FALSE, FALSE>>
+/\ answers = [e1 |-> <<>>]
+/\ attachedNow = {1, 2}
+/\ interrupted = [owner |-> FALSE, own |-> FALSE]
+
+State 18: <MCMemberInitReturn(2) line 103, col 28 to line 103, col 64 of module MC>
+/\ overtaken = FALSE
+/\ shutEnded = {}
+/\ cycle = 1
+/\ captured = [e1 |-> "none"]
+/\ stack = [e1 |-> <<>>]
+/\ shutCycle = [owner |-> 1, own |-> 0]
+/\ shutEntered = {}
+/\ chainQueue = {}
+/\ initPc = "await"
+/\ evalMeta = [e1 |-> "none"]
+/\ memberQueue = {}
+/\ fc = [ shutdown |-> 1,
+  initFail |-> 1,
+  initInterrupt |-> 0,
+  shutFail |-> 0,
+  shutInterrupt |-> 0,
+  release |-> 0 ]
+/\ orphans = {}
+/\ shutPc = [owner |-> "start", own |-> "idle"]
+/\ viol = {}
+/\ evalPc = [e1 |-> "idle"]
+/\ chainState = "NOT_READY"
+/\ channel = <<1, 2>>
+/\ lastReported = <<"NOT_READY", "READY">>
+/\ shutCalled = TRUE
+/\ ownerStatus = "NOT_READY"
+/\ initOut = "none"
+/\ running = FALSE
+/\ begun = {1, 2}
+/\ initAt = 0
+/\ attachedTo = <<TRUE, TRUE>>
+/\ shutDown = TRUE
+/\ thr = [ owner |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>>,
+  own |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>> ]
+/\ result = [e1 |-> [kind |-> "none", at |-> 0]]
+/\ failed = [owner |-> {}, own |-> {}]
+/\ shutAt = [owner |-> 0, own |-> 0]
+/\ applying = {}
+/\ refused = {}
+/\ childStates = <<"NOT_READY", "NOT_READY">>
+/\ sent = <<0, 0>>
+/\ task = <<"failed", "ok">>
+/\ up = <<FALSE, TRUE>>
+/\ answers = [e1 |-> <<>>]
+/\ attachedNow = {1, 2}
+/\ interrupted = [owner |-> FALSE, own |-> FALSE]
+
+State 19: <MCInitSomeFailed line 96, col 28 to line 96, col 64 of module MC>
+/\ overtaken = FALSE
+/\ shutEnded = {}
+/\ cycle = 1
+/\ captured = [e1 |-> "none"]
+/\ stack = [e1 |-> <<>>]
+/\ shutCycle = [owner |-> 1, own |-> 1]
+/\ shutEntered = {}
+/\ chainQueue = {}
+/\ initPc = "ownShut"
+/\ evalMeta = [e1 |-> "none"]
+/\ memberQueue = {}
+/\ fc = [ shutdown |-> 1,
+  initFail |-> 1,
+  initInterrupt |-> 0,
+  shutFail |-> 0,
+  shutInterrupt |-> 0,
+  release |-> 0 ]
+/\ orphans = {}
+/\ shutPc = [owner |-> "start", own |-> "flag"]
+/\ viol = {}
+/\ evalPc = [e1 |-> "idle"]
+/\ chainState = "NOT_READY"
+/\ channel = <<1, 2>>
+/\ lastReported = <<"NOT_READY", "READY">>
+/\ shutCalled = TRUE
+/\ ownerStatus = "NOT_READY"
+/\ initOut = "none"
+/\ running = FALSE
+/\ begun = {1, 2}
+/\ initAt = 0
+/\ attachedTo = <<TRUE, TRUE>>
+/\ shutDown = TRUE
+/\ thr = [ owner |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>>,
+  own |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>> ]
+/\ result = [e1 |-> [kind |-> "none", at |-> 0]]
+/\ failed = [owner |-> {}, own |-> {}]
+/\ shutAt = [owner |-> 0, own |-> 0]
+/\ applying = {}
+/\ refused = {}
+/\ childStates = <<"NOT_READY", "NOT_READY">>
+/\ sent = <<0, 0>>
+/\ task = <<"none", "none">>
+/\ up = <<FALSE, TRUE>>
+/\ answers = [e1 |-> <<>>]
+/\ attachedNow = {1, 2}
+/\ interrupted = [owner |-> FALSE, own |-> FALSE]
+
+State 20: <MCShutStart("owner") line 113, col 28 to line 113, col 64 of module MC>
+/\ overtaken = FALSE
+/\ shutEnded = {}
+/\ cycle = 1
+/\ captured = [e1 |-> "none"]
+/\ stack = [e1 |-> <<>>]
+/\ shutCycle = [owner |-> 1, own |-> 1]
+/\ shutEntered = {}
+/\ chainQueue = {}
+/\ initPc = "ownShut"
+/\ evalMeta = [e1 |-> "none"]
+/\ memberQueue = {}
+/\ fc = [ shutdown |-> 1,
+  initFail |-> 1,
+  initInterrupt |-> 0,
+  shutFail |-> 0,
+  shutInterrupt |-> 0,
+  release |-> 0 ]
+/\ orphans = {}
+/\ shutPc = [owner |-> "start", own |-> "flag"]
+/\ viol = {}
+/\ evalPc = [e1 |-> "idle"]
+/\ chainState = "NOT_READY"
+/\ channel = <<1, 2>>
+/\ lastReported = <<"NOT_READY", "READY">>
+/\ shutCalled = TRUE
+/\ ownerStatus = "NOT_READY"
+/\ initOut = "none"
+/\ running = FALSE
+/\ begun = {1, 2}
+/\ initAt = 0
+/\ attachedTo = <<TRUE, TRUE>>
+/\ shutDown = TRUE
+/\ thr = [ owner |-> <<[st |-> "started", at |-> 1], [st |-> "none", at |-> 0]>>,
+  own |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>> ]
+/\ result = [e1 |-> [kind |-> "none", at |-> 0]]
+/\ failed = [owner |-> {}, own |-> {}]
+/\ shutAt = [owner |-> 0, own |-> 0]
+/\ applying = {}
+/\ refused = {}
+/\ childStates = <<"NOT_READY", "NOT_READY">>
+/\ sent = <<0, 0>>
+/\ task = <<"none", "none">>
+/\ up = <<FALSE, TRUE>>
+/\ answers = [e1 |-> <<>>]
+/\ attachedNow = {1, 2}
+/\ interrupted = [owner |-> FALSE, own |-> FALSE]
+
+State 21: <MCShutStart("owner") line 113, col 28 to line 113, col 64 of module MC>
+/\ overtaken = FALSE
+/\ shutEnded = {}
+/\ cycle = 1
+/\ captured = [e1 |-> "none"]
+/\ stack = [e1 |-> <<>>]
+/\ shutCycle = [owner |-> 1, own |-> 1]
+/\ shutEntered = {}
+/\ chainQueue = {}
+/\ initPc = "ownShut"
+/\ evalMeta = [e1 |-> "none"]
+/\ memberQueue = {}
+/\ fc = [ shutdown |-> 1,
+  initFail |-> 1,
+  initInterrupt |-> 0,
+  shutFail |-> 0,
+  shutInterrupt |-> 0,
+  release |-> 0 ]
+/\ orphans = {}
+/\ shutPc = [owner |-> "join", own |-> "flag"]
+/\ viol = {}
+/\ evalPc = [e1 |-> "idle"]
+/\ chainState = "NOT_READY"
+/\ channel = <<1, 2>>
+/\ lastReported = <<"NOT_READY", "READY">>
+/\ shutCalled = TRUE
+/\ ownerStatus = "NOT_READY"
+/\ initOut = "none"
+/\ running = FALSE
+/\ begun = {1, 2}
+/\ initAt = 0
+/\ attachedTo = <<TRUE, TRUE>>
+/\ shutDown = TRUE
+/\ thr = [ owner |-> <<[st |-> "started", at |-> 1], [st |-> "started", at |-> 2]>>,
+  own |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>> ]
+/\ result = [e1 |-> [kind |-> "none", at |-> 0]]
+/\ failed = [owner |-> {}, own |-> {}]
+/\ shutAt = [owner |-> 0, own |-> 0]
+/\ applying = {}
+/\ refused = {}
+/\ childStates = <<"NOT_READY", "NOT_READY">>
+/\ sent = <<0, 0>>
+/\ task = <<"none", "none">>
+/\ up = <<FALSE, TRUE>>
+/\ answers = [e1 |-> <<>>]
+/\ attachedNow = {1, 2}
+/\ interrupted = [owner |-> FALSE, own |-> FALSE]
+
+State 22: <MCShutAbsorbed("own") line 108, col 28 to line 108, col 64 of module MC>
+/\ overtaken = FALSE
+/\ shutEnded = {}
+/\ cycle = 1
+/\ captured = [e1 |-> "none"]
+/\ stack = [e1 |-> <<>>]
+/\ shutCycle = [owner |-> 1, own |-> 1]
+/\ shutEntered = {}
+/\ chainQueue = {}
+/\ initPc = "throw"
+/\ evalMeta = [e1 |-> "none"]
+/\ memberQueue = {}
+/\ fc = [ shutdown |-> 1,
+  initFail |-> 1,
+  initInterrupt |-> 0,
+  shutFail |-> 0,
+  shutInterrupt |-> 0,
+  release |-> 0 ]
+/\ orphans = {}
+/\ shutPc = [owner |-> "join", own |-> "idle"]
+/\ viol = {}
+/\ evalPc = [e1 |-> "idle"]
+/\ chainState = "NOT_READY"
+/\ channel = <<1, 2>>
+/\ lastReported = <<"NOT_READY", "READY">>
+/\ shutCalled = TRUE
+/\ ownerStatus = "NOT_READY"
+/\ initOut = "none"
+/\ running = FALSE
+/\ begun = {1, 2}
+/\ initAt = 0
+/\ attachedTo = <<TRUE, TRUE>>
+/\ shutDown = TRUE
+/\ thr = [ owner |-> <<[st |-> "started", at |-> 1], [st |-> "started", at |-> 2]>>,
+  own |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>> ]
+/\ result = [e1 |-> [kind |-> "none", at |-> 0]]
+/\ failed = [owner |-> {}, own |-> {}]
+/\ shutAt = [owner |-> 0, own |-> 0]
+/\ applying = {}
+/\ refused = {}
+/\ childStates = <<"NOT_READY", "NOT_READY">>
+/\ sent = <<0, 0>>
+/\ task = <<"none", "none">>
+/\ up = <<FALSE, TRUE>>
+/\ answers = [e1 |-> <<>>]
+/\ attachedNow = {1, 2}
+/\ interrupted = [owner |-> FALSE, own |-> FALSE]
+
+State 23: <MCInitThrow line 100, col 28 to line 100, col 64 of module MC>
+/\ overtaken = FALSE
+/\ shutEnded = {}
+/\ cycle = 1
+/\ captured = [e1 |-> "none"]
+/\ stack = [e1 |-> <<>>]
+/\ shutCycle = [owner |-> 1, own |-> 1]
+/\ shutEntered = {}
+/\ chainQueue = {}
+/\ initPc = "idle"
+/\ evalMeta = [e1 |-> "none"]
+/\ memberQueue = {}
+/\ fc = [ shutdown |-> 1,
+  initFail |-> 1,
+  initInterrupt |-> 0,
+  shutFail |-> 0,
+  shutInterrupt |-> 0,
+  release |-> 0 ]
+/\ orphans = {}
+/\ shutPc = [owner |-> "join", own |-> "idle"]
+/\ viol = {}
+/\ evalPc = [e1 |-> "idle"]
+/\ chainState = "NOT_READY"
+/\ channel = <<1, 2>>
+/\ lastReported = <<"NOT_READY", "READY">>
+/\ shutCalled = TRUE
+/\ ownerStatus = "NOT_READY"
+/\ initOut = "threw"
+/\ running = FALSE
+/\ begun = {1, 2}
+/\ initAt = 0
+/\ attachedTo = <<TRUE, TRUE>>
+/\ shutDown = TRUE
+/\ thr = [ owner |-> <<[st |-> "started", at |-> 1], [st |-> "started", at |-> 2]>>,
+  own |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>> ]
+/\ result = [e1 |-> [kind |-> "none", at |-> 0]]
+/\ failed = [owner |-> {}, own |-> {}]
+/\ shutAt = [owner |-> 0, own |-> 0]
+/\ applying = {}
+/\ refused = {}
+/\ childStates = <<"NOT_READY", "NOT_READY">>
+/\ sent = <<0, 0>>
+/\ task = <<"none", "none">>
+/\ up = <<FALSE, TRUE>>
+/\ answers = [e1 |-> <<>>]
+/\ attachedNow = {}
+/\ interrupted = [owner |-> FALSE, own |-> FALSE]
+
+State 24: <MCMemberShutEnter("owner",1) line 115, col 28 to line 115, col 64 of module MC>
+/\ overtaken = FALSE
+/\ shutEnded = {}
+/\ cycle = 1
+/\ captured = [e1 |-> "none"]
+/\ stack = [e1 |-> <<>>]
+/\ shutCycle = [owner |-> 1, own |-> 1]
+/\ shutEntered = {<<1, 1>>}
+/\ chainQueue = {}
+/\ initPc = "idle"
+/\ evalMeta = [e1 |-> "none"]
+/\ memberQueue = {}
+/\ fc = [ shutdown |-> 1,
+  initFail |-> 1,
+  initInterrupt |-> 0,
+  shutFail |-> 0,
+  shutInterrupt |-> 0,
+  release |-> 0 ]
+/\ orphans = {}
+/\ shutPc = [owner |-> "join", own |-> "idle"]
+/\ viol = {}
+/\ evalPc = [e1 |-> "idle"]
+/\ chainState = "NOT_READY"
+/\ channel = <<1, 2>>
+/\ lastReported = <<"NOT_READY", "READY">>
+/\ shutCalled = TRUE
+/\ ownerStatus = "NOT_READY"
+/\ initOut = "threw"
+/\ running = FALSE
+/\ begun = {1, 2}
+/\ initAt = 0
+/\ attachedTo = <<TRUE, TRUE>>
+/\ shutDown = TRUE
+/\ thr = [ owner |-> <<[st |-> "in", at |-> 1], [st |-> "started", at |-> 2]>>,
+  own |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>> ]
+/\ result = [e1 |-> [kind |-> "none", at |-> 0]]
+/\ failed = [owner |-> {}, own |-> {}]
+/\ shutAt = [owner |-> 0, own |-> 0]
+/\ applying = {}
+/\ refused = {}
+/\ childStates = <<"NOT_READY", "NOT_READY">>
+/\ sent = <<0, 0>>
+/\ task = <<"none", "none">>
+/\ up = <<FALSE, TRUE>>
+/\ answers = [e1 |-> <<>>]
+/\ attachedNow = {}
+/\ interrupted = [owner |-> FALSE, own |-> FALSE]
+
+State 25: <MCMemberShutReturn("owner",1) line 116, col 29 to line 116, col 66 of module MC>
+/\ overtaken = FALSE
+/\ shutEnded = {<<1, 1>>}
+/\ cycle = 1
+/\ captured = [e1 |-> "none"]
+/\ stack = [e1 |-> <<>>]
+/\ shutCycle = [owner |-> 1, own |-> 1]
+/\ shutEntered = {<<1, 1>>}
+/\ chainQueue = {}
+/\ initPc = "idle"
+/\ evalMeta = [e1 |-> "none"]
+/\ memberQueue = {}
+/\ fc = [ shutdown |-> 1,
+  initFail |-> 1,
+  initInterrupt |-> 0,
+  shutFail |-> 0,
+  shutInterrupt |-> 0,
+  release |-> 0 ]
+/\ orphans = {}
+/\ shutPc = [owner |-> "join", own |-> "idle"]
+/\ viol = {}
+/\ evalPc = [e1 |-> "idle"]
+/\ chainState = "NOT_READY"
+/\ channel = <<1, 2>>
+/\ lastReported = <<"NOT_READY", "READY">>
+/\ shutCalled = TRUE
+/\ ownerStatus = "NOT_READY"
+/\ initOut = "threw"
+/\ running = FALSE
+/\ begun = {1, 2}
+/\ initAt = 0
+/\ attachedTo = <<TRUE, TRUE>>
+/\ shutDown = TRUE
+/\ thr = [ owner |-> <<[st |-> "ended", at |-> 0], [st |-> "started", at |-> 2]>>,
+  own |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>> ]
+/\ result = [e1 |-> [kind |-> "none", at |-> 0]]
+/\ failed = [owner |-> {}, own |-> {}]
+/\ shutAt = [owner |-> 0, own |-> 0]
+/\ applying = {}
+/\ refused = {}
+/\ childStates = <<"NOT_READY", "NOT_READY">>
+/\ sent = <<0, 0>>
+/\ task = <<"none", "none">>
+/\ up = <<FALSE, TRUE>>
+/\ answers = [e1 |-> <<>>]
+/\ attachedNow = {}
+/\ interrupted = [owner |-> FALSE, own |-> FALSE]
+
+State 26: <MCMemberShutEnter("owner",2) line 115, col 28 to line 115, col 64 of module MC>
+/\ overtaken = FALSE
+/\ shutEnded = {<<1, 1>>}
+/\ cycle = 1
+/\ captured = [e1 |-> "none"]
+/\ stack = [e1 |-> <<>>]
+/\ shutCycle = [owner |-> 1, own |-> 1]
+/\ shutEntered = {<<1, 1>>, <<1, 2>>}
+/\ chainQueue = {}
+/\ initPc = "idle"
+/\ evalMeta = [e1 |-> "none"]
+/\ memberQueue = {}
+/\ fc = [ shutdown |-> 1,
+  initFail |-> 1,
+  initInterrupt |-> 0,
+  shutFail |-> 0,
+  shutInterrupt |-> 0,
+  release |-> 0 ]
+/\ orphans = {}
+/\ shutPc = [owner |-> "join", own |-> "idle"]
+/\ viol = {}
+/\ evalPc = [e1 |-> "idle"]
+/\ chainState = "NOT_READY"
+/\ channel = <<1, 2>>
+/\ lastReported = <<"NOT_READY", "READY">>
+/\ shutCalled = TRUE
+/\ ownerStatus = "NOT_READY"
+/\ initOut = "threw"
+/\ running = FALSE
+/\ begun = {1, 2}
+/\ initAt = 0
+/\ attachedTo = <<TRUE, TRUE>>
+/\ shutDown = TRUE
+/\ thr = [ owner |-> <<[st |-> "ended", at |-> 0], [st |-> "in", at |-> 2]>>,
+  own |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>> ]
+/\ result = [e1 |-> [kind |-> "none", at |-> 0]]
+/\ failed = [owner |-> {}, own |-> {}]
+/\ shutAt = [owner |-> 0, own |-> 0]
+/\ applying = {}
+/\ refused = {}
+/\ childStates = <<"NOT_READY", "NOT_READY">>
+/\ sent = <<0, 0>>
+/\ task = <<"none", "none">>
+/\ up = <<FALSE, TRUE>>
+/\ answers = [e1 |-> <<>>]
+/\ attachedNow = {}
+/\ interrupted = [owner |-> FALSE, own |-> FALSE]
+
+State 27: <MCMemberShutReturn("owner",2) line 116, col 29 to line 116, col 66 of module MC>
+/\ overtaken = FALSE
+/\ shutEnded = {<<1, 1>>, <<1, 2>>}
+/\ cycle = 1
+/\ captured = [e1 |-> "none"]
+/\ stack = [e1 |-> <<>>]
+/\ shutCycle = [owner |-> 1, own |-> 1]
+/\ shutEntered = {<<1, 1>>, <<1, 2>>}
+/\ chainQueue = {}
+/\ initPc = "idle"
+/\ evalMeta = [e1 |-> "none"]
+/\ memberQueue = {}
+/\ fc = [ shutdown |-> 1,
+  initFail |-> 1,
+  initInterrupt |-> 0,
+  shutFail |-> 0,
+  shutInterrupt |-> 0,
+  release |-> 0 ]
+/\ orphans = {}
+/\ shutPc = [owner |-> "join", own |-> "idle"]
+/\ viol = {}
+/\ evalPc = [e1 |-> "idle"]
+/\ chainState = "NOT_READY"
+/\ channel = <<1, 2>>
+/\ lastReported = <<"NOT_READY", "READY">>
+/\ shutCalled = TRUE
+/\ ownerStatus = "NOT_READY"
+/\ initOut = "threw"
+/\ running = FALSE
+/\ begun = {1, 2}
+/\ initAt = 0
+/\ attachedTo = <<TRUE, TRUE>>
+/\ shutDown = TRUE
+/\ thr = [ owner |-> <<[st |-> "ended", at |-> 0], [st |-> "ended", at |-> 0]>>,
+  own |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>> ]
+/\ result = [e1 |-> [kind |-> "none", at |-> 0]]
+/\ failed = [owner |-> {}, own |-> {}]
+/\ shutAt = [owner |-> 0, own |-> 0]
+/\ applying = {}
+/\ refused = {}
+/\ childStates = <<"NOT_READY", "NOT_READY">>
+/\ sent = <<0, 0>>
+/\ task = <<"none", "none">>
+/\ up = <<FALSE, FALSE>>
+/\ answers = [e1 |-> <<>>]
+/\ attachedNow = {}
+/\ interrupted = [owner |-> FALSE, own |-> FALSE]
+
+State 28: <MCShutReturn("owner") line 114, col 28 to line 114, col 64 of module MC>
+/\ overtaken = TRUE
+/\ shutEnded = {<<1, 1>>, <<1, 2>>}
+/\ cycle = 1
+/\ captured = [e1 |-> "none"]
+/\ stack = [e1 |-> <<>>]
+/\ shutCycle = [owner |-> 1, own |-> 1]
+/\ shutEntered = {<<1, 1>>, <<1, 2>>}
+/\ chainQueue = {}
+/\ initPc = "idle"
+/\ evalMeta = [e1 |-> "none"]
+/\ memberQueue = {}
+/\ fc = [ shutdown |-> 1,
+  initFail |-> 1,
+  initInterrupt |-> 0,
+  shutFail |-> 0,
+  shutInterrupt |-> 0,
+  release |-> 0 ]
+/\ orphans = {}
+/\ shutPc = [owner |-> "idle", own |-> "idle"]
+/\ viol = {}
+/\ evalPc = [e1 |-> "idle"]
+/\ chainState = "NOT_READY"
+/\ channel = <<1, 2>>
+/\ lastReported = <<"NOT_READY", "READY">>
+/\ shutCalled = TRUE
+/\ ownerStatus = "NOT_READY"
+/\ initOut = "threw"
+/\ running = FALSE
+/\ begun = {1, 2}
+/\ initAt = 0
+/\ attachedTo = <<TRUE, TRUE>>
+/\ shutDown = TRUE
+/\ thr = [ owner |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>>,
+  own |-> <<[st |-> "none", at |-> 0], [st |-> "none", at |-> 0]>> ]
+/\ result = [e1 |-> [kind |-> "none", at |-> 0]]
+/\ failed = [owner |-> {}, own |-> {}]
+/\ shutAt = [owner |-> 0, own |-> 0]
+/\ applying = {}
+/\ refused = {}
+/\ childStates = <<"NOT_READY", "NOT_READY">>
+/\ sent = <<0, 0>>
+/\ task = <<"none", "none">>
+/\ up = <<FALSE, FALSE>>
+/\ answers = [e1 |-> <<>>]
+/\ attachedNow = {}
+/\ interrupted = [owner |-> FALSE, own |-> FALSE]
+
+5783344 states generated, 1545504 distinct states found, 489542 states left on queue.
+The depth of the complete state graph search is 28.
+Finished in 28s at (2026-12-27 06:07:01)
+Trace exploration spec path: ./MC_TTrace_1798369592.tla

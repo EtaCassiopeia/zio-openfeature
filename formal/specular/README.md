@@ -1,8 +1,9 @@
 # Specular runs
 
 Output kept from the [Specular](https://github.com/specular-org/Specular) runs under #1078. Each run starts from a
-guidance file and, except for `evaluation`, a checked model in `formal/<model>/`. It extends that model or writes a
-fresh one, records traces from the code, hunts for violations and confirms each finding against the library.
+guidance file and, except for `evaluation` and `multiprovider`, a checked model in `formal/<model>/`. It extends that
+model or writes a fresh one, records traces from the code, hunts for violations and confirms each finding against the
+library.
 
 `formal/<model>/` stays the single source of truth for each model. Nothing here is a second model, nothing here runs
 in CI, and there is no `code-paths` file, so `check_paths.py` and `model_or_reason.py` ignore this directory.
@@ -19,8 +20,9 @@ guidance/<model>.md          the guidance file a run used
 
 Permanent: `guidance/`, `<model>/findings/`, the harness scripts, and the instructions below.
 
-Temporary, until the run is ported into `formal/<model>` (`acquire`, `lane` and `evaluation`: a porting issue under
-#1078; `evaluation` has no `formal/` model yet, so its port writes `formal/evaluation` by hand).
+Temporary, until the run is ported into `formal/<model>` (`acquire`, `lane`, `evaluation` and `multiprovider`: a
+porting issue under #1078; `evaluation` and `multiprovider` have no `formal/` model yet, so their ports write
+`formal/evaluation` and `formal/multiprovider` by hand).
 `lifecycle` (#1103) and `registry` (#1113) are ported, so their `spec/` and `harness/src/` are gone and their scenarios
 are `LifecycleBranchesSpec` in testkit and `RegistryBranchesSpec` in core. Their harness scripts need both, so rerun
 them from a checkout of `eefde76b` (`lifecycle`) or `4e204652` (`registry`):
@@ -28,7 +30,8 @@ them from a checkout of `eefde76b` (`lifecycle`) or `4e204652` (`registry`):
 - `<model>/spec/` is the extension Specular generated on top of `formal/<model>`. It is held only as the input for the
   port, and the port's PR deletes it. After that, a rerun uses `--byom formal/<model>`. It holds generated files only;
   the supplied modules it extends are read from `formal/<model>/`, except the supplied modules a run widened in its own
-  copies, which are kept. `evaluation/spec/` is the exception: a whole fresh model that reads nothing from `formal/`.
+  copies, which are kept. `evaluation/spec/` and `multiprovider/spec/` are the exceptions: each is a whole fresh model
+  that reads nothing from `formal/`.
 - `<model>/harness/src/` holds the scenario specs the harness records. Their long-term home is `testkit`, as recorded
   suites of `formal/<model>`; the copies here are not compiled by the build, and `apply.sh` copies them in for a run.
 
@@ -39,6 +42,7 @@ them from a checkout of `eefde76b` (`lifecycle`) or `4e204652` (`registry`):
 | `acquire` | `zof-acquire-1` (#1081), source `15b2e35` | [7 reproduced](acquire/findings/README.md), #1124-#1130 |
 | `lane` | `zof-lane-1` (#1081), source `ed72250` | [10 reproduced](lane/findings/README.md), #1134-#1142 |
 | `evaluation` | `zof-evaluation-1` (#1082), source `91bf199` | [14 reproduced](evaluation/findings/README.md), #1156-#1169 |
+| `multiprovider` | `zof-multiprovider-1` (#1083), source `eefde76` | [19 reproduced](multiprovider/findings/README.md), #1184-#1187, #1189-#1195 |
 
 ## Running Specular
 

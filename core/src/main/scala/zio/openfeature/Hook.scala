@@ -2,6 +2,8 @@ package zio.openfeature
 
 import zio._
 
+import scala.util.control.NonFatal
+
 /** A type-safe key for storing and retrieving values from HookData and HookHints.
   *
   * Using TypedKey instead of raw String keys ensures that the type of the value is tracked at compile time, avoiding
@@ -150,7 +152,10 @@ object HookHints {
 trait FeatureHook {
 
   /** The set of flag value types this hook supports. Hooks are only invoked for evaluations whose flag type is in this
-    * set. By default all types are supported, matching the Java SDK's `Hook.supportsFlagValueType()` (spec 4.4.2.1).
+    * set. By default all types are supported, matching the Java SDK's `Hook.supportsFlagValueType()`.
+    *
+    * Asked once per evaluation, before the hook's first stage, and the answer holds for all its stages; a later change
+    * applies from the next evaluation. An exception thrown here counts as a defect in `before`.
     */
   def supportedFlagTypes: Set[FlagValueType] = FlagValueType.allTypes
 
@@ -190,27 +195,42 @@ object FeatureHook {
     * Each inner hook gets its own [[HookData]] per evaluation (spec 4.3.2), even when the composite is registered once
     * and shared, and even when the same hook instance appears twice. The per-hook data lives inside the `hookData` of
     * the context the composite receives, so callers that invoke a composite's stages directly must pass the same
-    * `ctx.hookData` to every stage of one evaluation, as the evaluation pipeline does.
+    * `ctx.hookData` to every stage of one evaluation, as the evaluation pipeline does. Which hooks run is kept there
+    * too: the first stage called asks each hook for its `supportedFlagTypes`, and the later stages use that choice.
     *
     * A defect in `before` or `after` skips the hooks still to run. In `error` and `finallyAfter` every hook runs, and
     * the composite then fails with their combined causes, in run order.
     */
-  def compose(hooks: List[FeatureHook]): FeatureHook = new FeatureHook {
-    private val indexed = hooks.zipWithIndex
+  def compose(hooks: List[FeatureHook]): FeatureHook = composed(supporting(hooks, _))
 
-    // One HookData per position (not per hook instance, so duplicates stay apart), created on first use in this
-    // evaluation and stored in the HookData this composite was given for it.
-    // The key is unique to this composite, so two composites handed the same HookData never read each other's slots.
-    private val slotsKey = TypedKey[Vector[HookData]](s"zio.openfeature.compose.slots.${composeIds.incrementAndGet()}")
+  /** [[compose]] for hooks already picked with [[supporting]]: they are not asked for their types again. */
+  private[openfeature] def composeSelected(hooks: List[FeatureHook]): FeatureHook = composed(_ => hooks)
 
-    private def slots(ctx: HookContext): Vector[HookData] =
-      ctx.hookData.getOrElseUpdate(slotsKey, Vector.fill(hooks.size)(HookData.empty))
-
-    // Filter hooks to those that support the given flag type (spec 4.4.2.1), keeping each one's position
-    private def applicable(ctx: HookContext): List[(FeatureHook, HookData)] = {
-      val data = slots(ctx)
-      indexed.collect { case (hook, i) if hook.supportedFlagTypes.contains(ctx.flagType) => (hook, data(i)) }
+  /** The hooks that run for `flagType`, each asked once. One whose `supportedFlagTypes` throws stays in, as a hook that
+    * dies with that defect in `before` and does nothing in the later stages.
+    */
+  private[openfeature] def supporting(hooks: List[FeatureHook], flagType: FlagValueType): List[FeatureHook] =
+    hooks.flatMap { hook =>
+      try
+        if (hook.supportedFlagTypes.contains(flagType)) hook :: Nil else Nil
+      catch {
+        case NonFatal(defect) => dyingInBefore(defect) :: Nil
+      }
     }
+
+  private def dyingInBefore(defect: Throwable): FeatureHook = new FeatureHook {
+    override def before(ctx: HookContext, hints: HookHints): UIO[Option[EvaluationContext]] = ZIO.die(defect)
+  }
+
+  private def composed(select: FlagValueType => List[FeatureHook]): FeatureHook = new FeatureHook {
+    // The key is unique to this composite, so two composites handed the same HookData never read each other's hooks.
+    private val selectedKey =
+      TypedKey[List[(FeatureHook, HookData)]](s"zio.openfeature.compose.selected.${composeIds.incrementAndGet()}")
+
+    // The hooks that run in this evaluation, each with its own HookData (a hook listed twice gets two). Decided by the
+    // first stage that asks and kept in the HookData this composite was given, so every stage runs the same hooks.
+    private def applicable(ctx: HookContext): List[(FeatureHook, HookData)] =
+      ctx.hookData.getOrElseUpdate(selectedKey, select(ctx.flagType).map((_, HookData.empty)))
 
     // Suspended, so that a stage which throws before it returns an effect does not end the loop either
     private def runEvery(ctx: HookContext)(stage: (FeatureHook, HookContext) => UIO[Unit]): UIO[Unit] =

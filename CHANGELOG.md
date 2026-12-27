@@ -260,6 +260,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   died with a defect rather than failing with a `GeneralError`. `DeferredProvider` also no longer replaces its
   delegate's initialization error with a failure of the `shutdown()` that cleans the delegate up: it rethrows the
   initialization error, with the shutdown failure attached as suppressed (#985).
+- **A hook whose `supportedFlagTypes` changes during an evaluation no longer runs `before` without `finallyAfter`, or
+  the reverse** (#1167). The set was asked again at every stage; each hook is now asked once per evaluation, before its
+  first stage. A `supportedFlagTypes` that throws now counts as a defect in that hook's `before`: the hooks ahead of it
+  run `before`, and the others get `error` and `finallyAfter`. Registered directly it used to stop every stage of every
+  hook. Inside a composite it stopped every stage of that composite's hooks, and the hooks ahead of the composite ran
+  `before` but not their later stages.
 - **A provider whose last registration ended without a successful replacement can be bound again.** Building a new
   instance on the provider a closed instance used, swapping back to a provider whose registry build was replaced by
   another failure, or binding one a user's own binding replaced all failed with `IllegalStateException: Provider ...

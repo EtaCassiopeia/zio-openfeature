@@ -29,9 +29,9 @@ final private[openfeature] class HookPipeline(
       pName <- ZIO.succeed(providerNameRef.get().render)
       flagType = FlagValueType.fromFlagType[A]
       // Order per spec §4.4.1: API -> Client -> Invocation. Provider hooks run inside the Java SDK call.
-      // Pre-filtering by flag type (spec 4.4.2.1) lets evaluations with no applicable hooks skip the
-      // pipeline entirely; the composed hook's own per-stage filter then has nothing left to drop.
-      allHooks   = (tiers.api ++ tiers.client ++ extraHooks).filter(_.supportedFlagTypes.contains(flagType))
+      // The hooks are picked by flag type here, once, so that an evaluation with no applicable hook skips the pipeline
+      // and every stage runs the same ones.
+      allHooks   = FeatureHook.supporting(tiers.api ++ tiers.client ++ extraHooks, flagType)
       metadata   = ProviderMetadata(pName)
       clientMeta = ClientMetadata(domain, version)
       hookCtx    = HookContext(
@@ -63,7 +63,7 @@ final private[openfeature] class HookPipeline(
     // The type the caller asked for, which a `TypeMismatch` names: `hookCtx.flagType` is the resolver's wire type.
     typeName: String
   ): IO[EvaluationError, FlagResolution[A]] = {
-    val composedHook = FeatureHook.compose(hooks)
+    val composedHook = FeatureHook.composeSelected(hooks)
 
     def runError(ctx: HookContext, error: FeatureFlagError, hints: HookHints): UIO[Unit] =
       absorbDefect(ctx.flagKey, "error")(composedHook.error(ctx, error, hints))

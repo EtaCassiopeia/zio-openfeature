@@ -153,5 +153,26 @@ class ActionCoverage(unittest.TestCase):
         self.assertLessEqual(set(validate.UNREACHABLE) | set(validate.UNCREDITED), validate.model_actions())
 
 
+class RollbackOutcome(unittest.TestCase):
+    """The rollback's initialize() may record its outcome just before the rollback's bind is recorded."""
+
+    def steps(self, provider_instance):
+        records = trace_labels.read(os.path.join(here, "traces", "accept", "rollback-wait-times-out.ndjson"))
+        bind = next(i for i, r in enumerate(records) if r["point"] == "RollbackBind")
+        outcome = {"seq": records[bind]["seq"] - 0.5, "point": "InitOutcome", "arg": "false",
+                   "providerInstance": provider_instance}
+        changed = records[:bind] + [outcome] + records[bind:]
+        begin = next(i for i, r in enumerate(changed) if r["point"] == "Begin")
+        return changed, trace_labels._rollback_timeouts(changed, begin)[0]
+
+    def test_the_restored_providers_outcome_before_the_bind_settles_the_rollback(self):
+        _, timeouts = self.steps("1a018b1b")
+        self.assertEqual(timeouts, set())
+
+    def test_another_providers_outcome_before_the_bind_leaves_the_rollback_timed_out(self):
+        records, timeouts = self.steps("0ther")
+        self.assertEqual([records[k]["point"] for k in timeouts], ["SwapRollback"])
+
+
 if __name__ == "__main__":
     unittest.main()

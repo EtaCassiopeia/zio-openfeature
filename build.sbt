@@ -1,4 +1,5 @@
 import net.nmoncho.sbt.dependencycheck.settings._
+import com.typesafe.tools.mima.core.{Problem, ProblemFilters}
 import tastymima.intf.ProblemMatcher
 
 val scala213Version = "2.13.18"
@@ -307,10 +308,13 @@ lazy val core = (project in file("core"))
     // The lifecycle replay (LifecycleReplaySpec) reads the model's behaviours from this property; the forked test JVM
     // does not inherit the build JVM's properties, so it is passed on.
     Test / javaOptions ++= sys.props.get("zof.lifecycle.behaviours").map("-Dzof.lifecycle.behaviours=" + _).toList,
+    // FeatureFlagsState is under `internal` and only the library can use one, so its fields may change shape.
+    mimaBinaryIssueFilters += ProblemFilters.exclude[Problem]("zio.openfeature.internal.FeatureFlagsState.*"),
     // A registration's wait for initialize() is armed through an InitDeadline, so a test can time a swap
     // out when it chooses; production passes the default, the JDK timer it always used.
     tastyMiMaConfig ~= (_.withMoreProblemFilters(
       java.util.Arrays.asList(
+        ProblemMatcher.make("zio.openfeature.internal.FeatureFlagsState.*"),
         ProblemMatcher.make("zio.openfeature.internal.FeatureFlagsFactories.build"),
         ProblemMatcher.make("zio.openfeature.internal.ProviderRegistration.registerAndAwait"),
         ProblemMatcher.make("zio.openfeature.internal.ProviderRegistration.registerThenAwait"),

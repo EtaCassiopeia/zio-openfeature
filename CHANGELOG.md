@@ -205,6 +205,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   initialized it again alongside the running `shutdown()`, and reported `Ready` on a provider that call then closed.
   The rollback now waits up to three seconds for the call, as swaps and builds do, and if it still runs leaves the
   failed provider installed with status `Error` until a later `setProvider` succeeds.
+- **An evaluation that overlaps a change of both hook levels no longer runs a combination that was never registered**
+  (#1160). The ZIO API and client hooks were read one after the other, so a change of the API level and then of the
+  client level could give the old API hooks with the new client hooks: a hook registered throughout was skipped, or a
+  moved one ran twice. Both levels are now read together, once per evaluation (`docs/hooks.md`).
+- **An evaluation or a `track` call that overlaps a change of both context levels no longer merges a global and a client
+  context that were never set together** (#1161). The two were read one after the other, so `setGlobalContext` followed
+  by `setClientContext` could give the old global context with the new client context. Both are now read together
+  (`docs/context.md`).
 - **Vendored upstream's new `@spec-4.3.10` gherkin scenario** into both conformance runners, ahead of the spec tag that
   will carry it: context a `before` hook returns is visible to the `after`, `error` and `finally` hooks. The library
   already did this; the runners gain the scenario's two steps (#1056).

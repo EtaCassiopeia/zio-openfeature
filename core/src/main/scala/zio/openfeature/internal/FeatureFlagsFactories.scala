@@ -170,7 +170,7 @@ private[openfeature] object FeatureFlagsFactories {
       providerName <- if (unreadableNameIsUnknown) read.orElseSucceed(ProviderName.Pending) else read
       baseState    <- FeatureFlagsState.make
       state = statusRef.fold(baseState)(ref => baseState.copy(statusRef = ref))
-      _                  <- state.hooksRef.set(initialHooks)
+      _                  <- state.hookTiers.update(_.copy(client = initialHooks))
       fallbackLogLimiter <- FallbackLogLimiter.make(fallbackLogging)
       ff = new FeatureFlagsLive(
         client,

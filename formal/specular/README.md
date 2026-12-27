@@ -19,8 +19,9 @@ guidance/<model>.md          the guidance file a run used
 
 Permanent: `guidance/`, `<model>/findings/`, the harness scripts, and the instructions below.
 
-Temporary, until the run is ported into `formal/<model>` (for `lifecycle`, #1103; for `registry`, `acquire` and
-`lane`, a porting issue under #1078):
+Temporary, until the run is ported into `formal/<model>` (`registry`, `acquire` and `lane`: a porting issue under
+#1078). `lifecycle` is ported (#1103), so its `spec/` and `harness/src/` are gone and its scenarios are
+`LifecycleBranchesSpec` in testkit. Its harness scripts need both, so rerun them from a checkout of `eefde76b`:
 
 - `<model>/spec/` is the extension Specular generated on top of `formal/<model>`. It is held only as the input for the
   port, and the port's PR deletes it. After that, a rerun uses `--byom formal/<model>`. It holds generated files only;
@@ -83,13 +84,13 @@ From the repository root, with JDK 21, sbt and python3, and `TLA_JARS` naming th
 
 ```sh
 export TLA_JARS=/path/to/Specular/lib
-bash formal/specular/lifecycle/harness/apply.sh   # copy harness/src/*.scala into testkit's test sources
-SUITES=zio.openfeature.testkit.LifecycleScenarioTraceSpec bash formal/specular/lifecycle/harness/run.sh
-bash formal/specular/lifecycle/harness/clean.sh   # remove the copies; the worktree is clean again
+bash formal/specular/registry/harness/apply.sh   # copy harness/src/*.scala into the test sources
+SUITES=zio.openfeature.RegistryScenarioTraceSpec bash formal/specular/registry/harness/run.sh
+bash formal/specular/registry/harness/clean.sh   # remove the copies; the worktree is clean again
 ```
 
 `run.sh` calls `apply.sh` itself, records the suites with `ZOF_TRACE=1`, converts each run to labels, validates every
-labels file with `spec/Trace.tla`, and writes everything to `lifecycle/out/` (`traces/raw/`, `traces/`, `validation/`,
+labels file with `spec/Trace.tla`, and writes everything to `registry/out/` (`traces/raw/`, `traces/`, `validation/`,
 `trace-coverage.md`). Without `SUITES` it records every suite that records traces, as the run did. `ZOF_SOURCE`
 points the scripts at another source tree. The script exits with the test run's status; `validation/summary.tsv` has
 one verdict per trace.
@@ -97,13 +98,13 @@ one verdict per trace.
 ## Model-checking a kept model
 
 TLC needs the supplied modules from `formal/<model>`; pass that directory as `TLA-Library`. From
-`formal/specular/lifecycle/spec`:
+`formal/specular/registry/spec`:
 
 ```sh
-java -XX:+UseParallelGC -DTLA-Library=../../../lifecycle \
+java -XX:+UseParallelGC -DTLA-Library=../../../registry \
   -cp "$TLA_JARS/tla2tools.jar:$TLA_JARS/CommunityModules-deps.jar" \
-  tlc2.TLC -workers auto -metadir "$(mktemp -d)" -noGenerateSpecTE -config MC.cfg MC.tla
+  tlc2.TLC -workers auto -deadlock -metadir "$(mktemp -d)" -noGenerateSpecTE -config cont/MC_r1_cont.cfg MC.tla
 ```
 
-`MC.cfg` reproduces the run's result: no error, 877,076 distinct states. `lifecycle/spec/README.md` lists the hunt
-configs.
+`cont/MC_r1_cont.cfg` reproduces the run's result: no error, 673,682 distinct states. `registry/spec/README.md` lists
+the hunt configs.

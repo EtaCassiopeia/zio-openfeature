@@ -2,6 +2,9 @@
 
 How traces are produced, where each point is, and how to change what they capture.
 
+The model is ported into `formal/lifecycle` and the scenarios into `LifecycleBranchesSpec` (testkit), so `spec/` and
+`harness/src/`, which this guide and the scripts use, are deleted. Run them from a checkout of `eefde76b`.
+
 ## What is instrumented, and what is not
 
 No main code is changed. The target already records every lifecycle step through `LifecycleProbe` (main code,

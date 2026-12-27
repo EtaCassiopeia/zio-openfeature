@@ -1339,13 +1339,6 @@ final private[openfeature] class FeatureFlagsLive(
 
 private[openfeature] object FeatureFlagsLive {
 
-  // Per-call states for the abandoned-call cap, see `withTimeout`.
-  private[openfeature] val CallRunning    = 0
-  private[openfeature] val CallDone       = 1
-  private[openfeature] val CallAbandoned  = 2
-  private[openfeature] val CallNotStarted = 3
-  private[openfeature] val CallSkipped    = 4
-
   /** What the end-state check reads of a wrapper the instance registered. */
   /** What the end-state check reads of a wrapper. The name is the provider's own metadata, read only for a wrapper the
     * check reports, so a live instance's check never calls into the provider.

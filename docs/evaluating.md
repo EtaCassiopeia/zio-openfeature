@@ -161,6 +161,9 @@ Set instance-wide defaults on the `FeatureFlagsConfig` (all fields are in the [c
     provider; slots free as calls return. Untimed evaluations are never rejected. For a remote provider, consider the
     [circuit breaker](extras.md#circuit-breaker-provider) too.
 
+    The timeout also holds in an uninterruptible region, such as a finalizer or the `acquire` of a resource. An untimed
+    evaluation waits as long as the provider takes.
+
 ## Logging served defaults
 
 Each time the total tier serves a default, it logs a warning, rate-limited per flag so an outage does not flood the

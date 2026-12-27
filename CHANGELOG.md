@@ -228,6 +228,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   down, a `setProvider` with it that landed in the last step of that settle was refused with "cannot be installed
   again until ... finishes initializing", though nothing was left to wait for. The settle now drops its record before
   it stops being waitable (#1057).
+- **A provider call that starts while its caller is being interrupted is counted against `maxAbandonedCalls`.** The
+  caller gave up in two steps, and a call that started between them ran uncounted, so one more hung call than the cap
+  allows could run. The caller now gives up in one step (#1165).
 - **A failed swap no longer leaves its provider running when a sibling's failed build on it was garbage-collected
   first.** When a swap and another client's build shared one `initialize()` that threw, the build left the shutdown to
   the swap, and the swap decided by the instances it could still see. Once the build's instance had been collected, the
@@ -271,6 +274,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   slot off such a provider while another domain slot still holds it, and the API then shuts down before the SDK has
   decided about it on its executor, the OpenFeature Java SDK (1.23.0) shuts it down a second time. Make its
   `shutdown()` safe to call twice. Providers the library wraps are unaffected (#1019).
+- **A circuit breaker made with `CircuitBreakerProvider.scoped` answers as soon as its delegate does.** Since 2.0.0
+  every call through it took the full `evaluationTimeout`, and a hung provider was not bounded. The same held in
+  uninterruptible regions, such as a finalizer or the `acquire` of a resource, for flag reads and `awaitReady`, and a
+  `fromAcquireAsync` layer built in one never timed out a hung `acquire`. The timeouts now hold there too; an abandoned
+  provider call counts against `maxAbandonedCalls` (#1166).
 - **A provider a slot serves is no longer shut down by another swap's queued shutdown, nor a provider you registered
   shut down twice.** The SDK queues the shutdown of the provider a swap replaces when the swap binds, keyed by that
   provider's registration. Two instances on one shared API swapping off one provider at once, the first swap then

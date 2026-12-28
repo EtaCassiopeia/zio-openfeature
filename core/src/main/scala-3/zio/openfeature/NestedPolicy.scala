@@ -1,7 +1,8 @@
 package zio.openfeature
 
 /** What `transaction` / `transactionEither` do when called from inside an enclosing transaction on the same fiber (or a
-  * fiber forked from it, since the transaction is fiber-local and inherited).
+  * fiber forked from it, since the transaction is fiber-local and inherited). A forked fiber is in the transaction
+  * until the block returns.
   *
   *   - [[NestedPolicy.Fail]] — the default, and the only behaviour before this type existed: the inner call fails with
   *     `NestedTransactionNotAllowed` before its body runs. Right for code that wants to *know* it is nested.

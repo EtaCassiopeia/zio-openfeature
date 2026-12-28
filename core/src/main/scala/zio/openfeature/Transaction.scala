@@ -66,7 +66,7 @@ object TransactionResult {
 
 final private[openfeature] case class TransactionState(
   overrides: Map[String, Any],
-  evaluated: Ref[Map[String, ListMap[WireType, TransactionState.Cached]]],
+  evaluated: Ref[TransactionState.Recorded],
   context: EvaluationContext,
   cacheEvaluations: Boolean
 ) {
@@ -77,21 +77,34 @@ final private[openfeature] case class TransactionState(
     *
     * A key holds one entry per resolver group, and the first one recorded for a group wins: a servable entry is never
     * replaced, and an error-coded answer is not added next to one. Returns the servable entries held before this call,
-    * so that a read which lost the race can be served the one already there.
+    * so that a read which lost the race can be served the one already there. Once closed it stores nothing and returns
+    * `Nil`, so the caller serves its own answer.
     */
   def record[A](evaluation: FlagEvaluation[A])(implicit flagType: FlagType[A]): UIO[List[TransactionState.Cached]] = {
     // Encoded outside the `modify` closure: it may re-run its function on a lost CAS, and `encode` is user code.
     val entry = TransactionState.Cached(evaluation, flagType.encode(evaluation.value))
     val group = Evaluator.resolverGroup(flagType.wire)
-    evaluated.modify { entries =>
-      // Nothing is held against an override, which is always the latest read.
-      val held =
-        if (evaluation.wasOverridden) ListMap.empty[WireType, TransactionState.Cached]
-        else servableEntries(entries, evaluation.key)
-      val keep = held.contains(group) || (held.nonEmpty && evaluation.resolution.errorCode.isDefined)
-      (held.values.toList, if (keep) entries else entries + (evaluation.key -> (held + (group -> entry))))
+    evaluated.modify { recorded =>
+      if (!recorded.open) (Nil, recorded)
+      else {
+        // Nothing is held against an override, which is always the latest read.
+        val held =
+          if (evaluation.wasOverridden) ListMap.empty[WireType, TransactionState.Cached]
+          else servableEntries(recorded.entries, evaluation.key)
+        val keep = held.contains(group) || (held.nonEmpty && evaluation.resolution.errorCode.isDefined)
+        val next =
+          if (keep) recorded
+          else recorded.copy(entries = recorded.entries + (evaluation.key -> (held + (group -> entry))))
+        (held.values.toList, next)
+      }
     }
   }
+
+  /** Ends the transaction: from here on nothing is recorded or served from the cache, and the entries no longer change.
+    */
+  def close: UIO[Unit] = evaluated.update(_.copy(open = false))
+
+  def isOpen: UIO[Boolean] = evaluated.get.map(_.open)
 
   def getOverride(key: String): Option[Any] =
     overrides.get(key)
@@ -104,7 +117,9 @@ final private[openfeature] case class TransactionState(
     * code is served as a success there and stays cacheable here.
     */
   def getCachedEvaluation(key: String): UIO[List[TransactionState.Cached]] =
-    evaluated.get.map(servableEntries(_, key).values.toList)
+    evaluated.get.map { recorded =>
+      if (recorded.open) servableEntries(recorded.entries, key).values.toList else Nil
+    }
 
   private def servableEntries(
     entries: Map[String, ListMap[WireType, TransactionState.Cached]],
@@ -116,7 +131,16 @@ final private[openfeature] case class TransactionState(
 
   /** One evaluation per key: the first recorded one without an error code, or the latest where there is none. */
   def getEvaluations: UIO[Map[String, FlagEvaluation[_]]] =
-    evaluated.get.map(_.map { case (k, held) => k -> held.values.head.evaluation })
+    evaluated.get.map(recorded => onePerKey(recorded.entries))
+
+  /** [[getEvaluations]] while the transaction is open, `None` once it has ended, from one read. */
+  def openEvaluations: UIO[Option[Map[String, FlagEvaluation[_]]]] =
+    evaluated.get.map(recorded => if (recorded.open) Some(onePerKey(recorded.entries)) else None)
+
+  private def onePerKey(
+    entries: Map[String, ListMap[WireType, TransactionState.Cached]]
+  ): Map[String, FlagEvaluation[_]] =
+    entries.map { case (k, held) => k -> held.values.head.evaluation }
 
   def toResult[A](result: A): UIO[TransactionResult[A]] =
     getEvaluations.map { evals =>
@@ -136,12 +160,17 @@ private[openfeature] object TransactionState {
     */
   final case class Cached(evaluation: FlagEvaluation[_], wire: Any)
 
+  /** What the transaction has recorded, and whether its block is still running. One value, so that a record and the
+    * close are ordered: a read is either in the entries the result is built from or not recorded at all.
+    */
+  final case class Recorded(entries: Map[String, ListMap[WireType, Cached]], open: Boolean)
+
   def make(
     overrides: Map[String, Any],
     context: EvaluationContext,
     cacheEvaluations: Boolean = true
   ): UIO[TransactionState] =
-    Ref.make(Map.empty[String, ListMap[WireType, Cached]]).map { evaluated =>
+    Ref.make(Recorded(Map.empty, open = true)).map { evaluated =>
       TransactionState(overrides, evaluated, context, cacheEvaluations)
     }
 }

@@ -52,7 +52,7 @@ object TransactionEvaluationsSpec extends ZIOSpecDefault {
   /** A minimal external-style implementor: overrides ONLY the two members the trait default is built on, and leaves
     * `transactionEvaluations` to the trait. Every other member is `???` and is never reached.
     */
-  final private class MinimalFlags(inTx: Boolean, evals: Map[String, FlagEvaluation[_]]) extends FeatureFlags {
+  private class MinimalFlags(inTx: Boolean, evals: Map[String, FlagEvaluation[_]]) extends FeatureFlags {
     override def inTransaction: UIO[Boolean]                                = ZIO.succeed(inTx)
     override def currentEvaluatedFlags: UIO[Map[String, FlagEvaluation[_]]] = ZIO.succeed(evals)
 
@@ -83,6 +83,15 @@ object TransactionEvaluationsSpec extends ZIOSpecDefault {
       context: EvaluationContext,
       details: TrackingEventDetails
     ): IO[FeatureFlagError.EvaluationError, Unit] = ???
+  }
+
+  // The transaction ends right after whichever of the two reads comes first.
+  final private class EndsAfterFirstRead extends MinimalFlags(inTx = true, evals = Map.empty) {
+    private val open = new java.util.concurrent.atomic.AtomicBoolean(true)
+
+    override def inTransaction: UIO[Boolean]                                = ZIO.succeed(open.getAndSet(false))
+    override def currentEvaluatedFlags: UIO[Map[String, FlagEvaluation[_]]] =
+      ZIO.succeed(open.set(false)).as(Map.empty[String, FlagEvaluation[_]])
   }
 
   def spec = suite("TransactionEvaluationsSpec")(
@@ -167,6 +176,9 @@ object TransactionEvaluationsSpec extends ZIOSpecDefault {
         e <- FlagEvaluation.overridden("k", true)
         r <- new MinimalFlags(inTx = true, evals = Map("k" -> e)).transactionEvaluations
       } yield assertTrue(r.exists(_.keySet == Set("k")))
+    },
+    test("trait default: ... and None when the transaction ends between its two reads") {
+      new EndsAfterFirstRead().transactionEvaluations.map(r => assertTrue(r.isEmpty))
     }
   )
 }

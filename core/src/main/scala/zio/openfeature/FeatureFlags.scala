@@ -401,6 +401,9 @@ trait FeatureFlags extends FeatureFlagsTransactions {
     * evaluation failing inside `zio` is part of `E`, not a transaction error. On Scala 3, `transaction` is the same
     * with the tag dropped, `E | TransactionError`; Scala 2.13 has no union types, so this is its only form there.
     *
+    * A fiber forked in `zio` is in the transaction until the block returns. One still running then is in no
+    * transaction: it reads from the provider, is not recorded and can open a transaction of its own.
+    *
     * `nested` decides what happens when this call is already inside a transaction — see [[NestedPolicy]]. The default,
     * `Fail`, raises `NestedTransactionNotAllowed`. Under `Reuse` the body runs inside the enclosing transaction,
     * `overrides`/`context`/`cacheEvaluations` are '''ignored''', and the returned `TransactionResult` reflects the
@@ -430,16 +433,17 @@ trait FeatureFlags extends FeatureFlagsTransactions {
     * production records silently. Use this where that distinction matters; it fails loudly at the type.
     *
     * A concrete default rather than an abstract member so an existing implementor of this trait keeps compiling: it is
-    * derived from [[inTransaction]] and [[currentEvaluatedFlags]], in that order. The order is what makes it sound:
-    * whether this fiber is in a transaction is fiber-local and cannot flip between the two reads, so the presence check
-    * decides `None`/`Some` and the map read only fills the payload. That payload is a snapshot — a fiber forked inside
-    * the same transaction may record more evaluations at any moment. The live implementation overrides it with a single
-    * read.
+    * derived from [[currentEvaluatedFlags]] and [[inTransaction]], in that order. A transaction can end between the two
+    * reads, on a fiber forked in it, so the presence check comes second: an ended transaction is `None`, never
+    * `Some(Map.empty)`. The map is a snapshot — a fiber forked inside the same transaction may record more evaluations
+    * at any moment. The live implementation overrides this with a single read.
     */
   def transactionEvaluations: UIO[Option[Map[String, FlagEvaluation[_]]]] =
-    inTransaction.flatMap {
-      case true  => currentEvaluatedFlags.map(Some(_))
-      case false => ZIO.none
+    currentEvaluatedFlags.flatMap { flags =>
+      inTransaction.map {
+        case true  => Some(flags)
+        case false => None
+      }
     }
 
   /** Every event as a stream. It subscribes when it first runs and misses what is published before that, so

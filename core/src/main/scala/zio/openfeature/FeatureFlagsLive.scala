@@ -269,7 +269,7 @@ final private[openfeature] class FeatureFlagsLive(
     // Errors are tagged at their source: `Left` is the caller's own `E` from `zio`, `Right` is a transaction-machinery
     // error. This is the only place the two can be told apart — once merged into a single channel (as `transaction`
     // does on Scala 3) an `E` that happens to equal a `TransactionError` is indistinguishable from a machinery error.
-    state.transactionRef.get.flatMap {
+    state.openTransaction.flatMap {
       case Some(enclosing) =>
         nested match {
           case NestedPolicy.Fail =>
@@ -283,24 +283,28 @@ final private[openfeature] class FeatureFlagsLive(
       case None =>
         // Not nested: `nested` is irrelevant and this is exactly the plain, non-nested path.
         for {
-          txState  <- TransactionState.make(overrides, context, cacheEvaluations)
-          result   <- state.transactionRef.locally(Some(txState))(zio).mapError(Left(_): Either[E, TransactionError])
+          txState <- TransactionState.make(overrides, context, cacheEvaluations)
+          result  <- state.transactionRef
+            .locally(Some(txState))(zio)
+            .ensuring(txState.close)
+            .mapError(Left(_): Either[E, TransactionError])
           txResult <- txState.toResult(result)
         } yield txResult
     }
 
   override def inTransaction: UIO[Boolean] =
-    state.transactionRef.get.map(_.isDefined)
+    state.openTransaction.map(_.isDefined)
 
   override def currentEvaluatedFlags: UIO[Map[String, zio.openfeature.FlagEvaluation[_]]] =
-    state.transactionRef.get.flatMap {
-      case Some(ts) => ts.getEvaluations
-      case None     => Exit.succeed(Map.empty)
+    transactionEvaluations.map {
+      case Some(flags) => flags
+      case None        => Map.empty
     }
 
+  // One read of the transaction: it can end between two.
   override def transactionEvaluations: UIO[Option[Map[String, zio.openfeature.FlagEvaluation[_]]]] =
     state.transactionRef.get.flatMap {
-      case Some(ts) => ts.getEvaluations.map(Some(_))
+      case Some(ts) => ts.openEvaluations
       case None     => Exit.succeed(None)
     }
 

@@ -11,14 +11,15 @@ import zio.openfeature.internal.LifecycleProbe.Point
 import dev.openfeature.sdk.{EvaluationContext, FeatureProvider, Metadata, OpenFeatureAPI, ProviderEvaluation, Value}
 
 /** Recorded runs of the lifecycle model's optional branches (formal/lifecycle, `Branches`): the SDK's queued shutdown
-  * of a provider arriving late, the orphan watcher's own wait elapsing, a rollback whose own wait times out, a hung
-  * `shutdown()` that returns late, a sibling instance's swap leaving the SDK's shutdown of a provider queued, the API's
-  * owner retiring this instance and tearing the API down, and a synchronous build retired while it waits. Each test
-  * records one run (`ZOF_TRACE=1`) of an instance built through `FeatureFlagsFactories`, asserts what the library does
-  * on that branch, and leaves its order to `formal/lifecycle/validate.py`. Timeouts are scripted
-  * (`ScriptedInitDeadline`) or held at probe points; the only real waits are the library's own bounded wait for the
-  * SDK's shutdown (three seconds, a JDK timer the test clock cannot move). A `setProvider` the test sees refused is
-  * recorded once it has returned (`TraceProbe.environment`), as the check the model makes there.
+  * of a provider arriving late, the orphan watcher's own wait elapsing, a rollback whose own wait times out or whose
+  * registration is refused before it binds, a hung `shutdown()` that returns late, a sibling instance's swap leaving
+  * the SDK's shutdown of a provider queued, the API's owner retiring this instance and tearing the API down, and a
+  * synchronous build retired while it waits. Each test records one run (`ZOF_TRACE=1`) of an instance built through
+  * `FeatureFlagsFactories`, asserts what the library does on that branch, and leaves its order to
+  * `formal/lifecycle/validate.py`. Timeouts are scripted (`ScriptedInitDeadline`) or held at probe points; the only
+  * real waits are the library's own bounded wait for the SDK's shutdown (three seconds, a JDK timer the test clock
+  * cannot move). A `setProvider` the test sees refused is recorded once it has returned (`TraceProbe.environment`), as
+  * the check the model makes there.
   */
 object LifecycleBranchesSpec extends ZIOSpecDefault {
 
@@ -62,25 +63,21 @@ object LifecycleBranchesSpec extends ZIOSpecDefault {
     }
   }
 
-  /** `delegate`, except that once armed, the first `getMetadata()` made on a thread whose stack has `frame` in it parks
-    * until released.
+  /** `delegate`, except that once armed, the first `getMetadata()` made on a thread whose stack has `method` of `cls`
+    * in it runs `named` first.
     */
-  final private class StallIn(delegate: FeatureProvider, cls: String, method: String) extends FeatureProvider {
-    private val armed    = new AtomicBoolean(false)
-    private val released = new CountDownLatch(1)
-    val parked           = new CountDownLatch(1)
+  abstract private class NamedIn(delegate: FeatureProvider, cls: String, method: String) extends FeatureProvider {
+    private val armed = new AtomicBoolean(false)
 
-    def arm(): Unit     = armed.set(true)
-    def release(): Unit = released.countDown()
+    protected def named(): Unit
+
+    def arm(): Unit = armed.set(true)
 
     private def inFrame: Boolean =
       Thread.currentThread.getStackTrace.exists(f => f.getClassName.startsWith(cls) && f.getMethodName == method)
 
     override def getMetadata: Metadata = {
-      if (armed.get && inFrame && armed.compareAndSet(true, false)) {
-        parked.countDown()
-        released.await(HoldBound.toMillis, TimeUnit.MILLISECONDS): Unit
-      }
+      if (armed.get && inFrame && armed.compareAndSet(true, false)) named()
       delegate.getMetadata
     }
 
@@ -112,6 +109,32 @@ object LifecycleBranchesSpec extends ZIOSpecDefault {
       defaultValue: Value,
       ctx: EvaluationContext
     ): ProviderEvaluation[Value] = delegate.getObjectEvaluation(key, defaultValue, ctx)
+  }
+
+  /** Parks that `getMetadata()` until released. */
+  final private class StallIn(delegate: FeatureProvider, cls: String, method: String)
+      extends NamedIn(delegate, cls, method) {
+    private val released = new CountDownLatch(1)
+    val parked           = new CountDownLatch(1)
+
+    def release(): Unit = released.countDown()
+
+    override protected def named(): Unit = {
+      parked.countDown()
+      released.await(HoldBound.toMillis, TimeUnit.MILLISECONDS): Unit
+    }
+  }
+
+  /** Has no name to give when the SDK refuses to attach it a second time (`EventProvider.attach` words the refusal with
+    * it): the registration then fails before it binds, with an error that is not reclaimed as a stale attachment.
+    */
+  final private class NamelessOnReattach(delegate: FeatureProvider)
+      extends NamedIn(delegate, "dev.openfeature.sdk.EventProvider", "attach") {
+    val asked                            = new CountDownLatch(1)
+    override protected def named(): Unit = {
+      asked.countDown()
+      throw new UnsupportedOperationException("no name")
+    }
   }
 
   /** Parks the SDK while it writes READY for `delegate` (`FeatureProviderStateManager.setState` logs the provider's
@@ -353,6 +376,39 @@ object LifecycleBranchesSpec extends ZIOSpecDefault {
         }
         (fired, failed, status) = result
       } yield assertTrue(fired, failed, status == ProviderStatus.Error)
+    },
+    test("a rollback refused before it binds keeps the failed provider installed and shuts the previous one down") {
+      for {
+        faulty   <- FaultyProvider.make(Map("flag" -> true), name = "previous")
+        incoming <- FaultyProvider.make(Map("flag" -> false), name = "incoming")
+        next     <- FaultyProvider.make(Map("flag" -> true), name = "next")
+        _        <- incoming.script(Op.Initialize, Fault.Throw(new RuntimeException("incoming: cannot start")))
+        previous = new NamelessOnReattach(faulty)
+        result <- scenario("rollback-refused") { (trace, probe, deadline) =>
+          for {
+            ff     <- single(previous, trace, probe, deadline)
+            _      <- ZIO.succeed(previous.arm())
+            failed <- ff.setProvider(incoming).either
+            asked  <- await(previous.asked)
+            status <- ff.providerStatus
+            shut   <- shutdownsSettled(faulty)
+            inits  <- faulty.calls(Op.Initialize).map(_.size)
+            kept   <- shutdowns(incoming)
+            later  <- ff.setProvider(next).either
+            st     <- ff.providerStatus
+          } yield (failed.isLeft, asked, status, shut, inits, kept, later.isRight, st)
+        }
+        (failed, asked, status, shut, inits, kept, later, after) = result
+      } yield assertTrue(
+        failed,
+        asked,
+        status == ProviderStatus.Error,
+        shut == 1,
+        inits == 1,
+        kept == 0,
+        later,
+        after == ProviderStatus.Ready
+      )
     },
     test("a swap back while the SDK's shutdown() of the provider hangs is refused, and installs once it returns") {
       for {

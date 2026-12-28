@@ -234,6 +234,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Vendored upstream's new `@spec-4.3.10` gherkin scenario** into both conformance runners, ahead of the spec tag that
   will carry it: context a `before` hook returns is visible to the `after`, `error` and `finally` hooks. The library
   already did this; the runners gain the scenario's two steps (#1056).
+- **A transaction no longer records, or serves later, an answer that a failed `after` hook replaced** (#1163). When
+  an `after` hook died, the caller got its default, but the transaction kept the provider's answer with no error code
+  and served it to the next read. The entry is now the default with code `GENERAL` and the next read asks the provider,
+  unless another read in the block was served that answer: then it stays.
 - **A build on an API whose owner is tearing it down is refused instead of left serving** (#1101). An owner retires
   the other instances on its API, then waits for its own lock before it shuts the API down. A build that registered in
   between was never retired: it bound, reported `Ready`, and on the global API went on to answer with the next owner's

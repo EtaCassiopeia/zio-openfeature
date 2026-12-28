@@ -69,6 +69,7 @@ changes meanwhile.
     - When two fibers read a key at the same time, both may call the provider. The first value recorded is served to
       both, and the other read has reason `Cached`.
     - An answer that carries an error code (such as `FLAG_NOT_FOUND`) is recorded but never served from the cache.
+      Nor is an answer that only a read whose `after` hook died was given.
     - A value whose [custom type](typed-flags.md) throws from `encode` is returned and recorded, but not served from
       the cache: a re-read goes to the provider, also as another type of the same kind, so the flag can change within
       the block.
@@ -96,6 +97,10 @@ it is the last answer.
 
 An entry for a read that got an error code has your default as `value` and the error on `resolution`. So `toValueMap`
 can hold values no provider served: for an audit, check `resolution.errorCode`.
+
+A read whose [`after` hook died](hooks.md#failing-hooks) is recorded the same way, with code `GENERAL`, unless another
+read in the block was served the answer: then the answer stays. A read that failed otherwise (provider not ready,
+timeout, a value that does not decode, a `before` hook that died) is not recorded.
 
 ## Errors
 

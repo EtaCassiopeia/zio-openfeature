@@ -116,6 +116,8 @@ A defect (a thrown exception) in `before` or `after` skips the rest of that stag
 `ProviderError`, runs `finallyAfter`, and then ends the evaluation with that defect. On the typed tier the effect dies:
 this is a defect, not a `FeatureFlagError`, so `catchAll` won't see it. The total tier absorbs it, logs it and serves
 your default. After an `after` defect, `finallyAfter` receives your default with reason `Error` and code `General`.
+In a [transaction](transactions.md#what-a-transaction-returns) that is also what is recorded, unless
+another read in the block was served the answer.
 A `supportedFlagTypes` that throws counts as a defect in that hook's `before`, and the hook runs no later stage.
 
 A defect in `error` or `finallyAfter` does not change the evaluation: the other hooks still run that stage, and the

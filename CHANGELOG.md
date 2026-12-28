@@ -160,6 +160,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   provider kept `fromAcquireAsync`'s fresh fallback, the next member of the default compose, from ever being shut
   down. Members now shut down at the same time; the chain's `shutdown()` still returns once all of them have, and an
   interrupt of the caller reaches the ones still running (`docs/providers.md`).
+- **A `multiProvider` chain no longer loses the `Error` a member's `shutdown()` ends with, nor lets it replace the
+  reason the chain did not start** (#1185). A `LinkageError`, a `VirtualMachineError` or an `InterruptedException` on a
+  member's own thread was lost, so the chain's `shutdown()` returned normally and a member listed twice missed its
+  second call. Any other `Error` replaced the start failure when the SDK shut a failed chain down. The chain's
+  `shutdown()` now fails with every member failure: an exception as it is, anything else as the cause of a
+  `RuntimeException`. That includes an `OutOfMemoryError`, which in a chain of one member exited the JVM and is now
+  reported like the rest (`docs/providers.md`).
+- **A `multiProvider` chain whose `initialize()` ends with an `Error` now shuts its members down** (#1186). The SDK
+  cleans up only after an exception, so a `NoClassDefFoundError` from a member's `getMetadata`, a pool that could not
+  start a thread or a failure while attaching left the members without a `shutdown()`. Every failed initialization now
+  shuts them down once, a member whose name cannot be read no longer stops the shutdown part way, and a member whose
+  thread cannot be started is shut down on the caller's thread (`docs/providers.md`).
 - **A `fromAcquireAsync` layer release no longer closes the fresh fallback's `Scope` before the fallback is shut down**
   (#1124). The fresh fallback the composed stack holds was made in the layer's `Scope` after everything else, so its
   resources closed first at release, while the stack still served from them and before its `shutdown()`. It now gets

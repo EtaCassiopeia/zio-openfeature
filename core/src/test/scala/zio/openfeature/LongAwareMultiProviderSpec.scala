@@ -434,6 +434,17 @@ object LongAwareMultiProviderSpec extends ZIOSpecDefault {
           fallback.events == List(("signup", "user-9", None))
         )
       },
+      test("a LinkageError in the first child ends the call at once, so the second never gets the event") {
+        val error = new NoClassDefFoundError("com/vendor/Exporter")
+        val a     = new TrackChild("a", Some(error))
+        val b     = new TrackChild("b")
+        val chain = new LongAwareMultiProvider(List[FeatureProvider](a, b).asJava, MultiProviderStrategy.FirstMatch)
+        // `Try` would let the LinkageError through.
+        val thrown =
+          try { chain.track("signup", new ImmutableContext("user-10"), null); false }
+          catch { case e: Throwable => e eq error }
+        assertTrue(thrown, b.events == Nil)
+      },
       test("children are offered the event in chain order") {
         val order            = new ConcurrentLinkedQueue[String]()
         def child(n: String) = new TrackChild(n) {

@@ -193,8 +193,13 @@ The strategy decides when the chain moves on:
   `DeferredProvider`) counts as `Ready` once the chain has initialized. This also holds once a failed initialization
   of the chain has been retried, for example by a registry's next `getClient`.
 - Shutting the chain down shuts down every member, all at the same time, and returns once every member's
-  `shutdown()` has returned, even when the caller is interrupted: one that never returns keeps none of the others from shutting down. If a member's
-  `shutdown()` throws, the chain's `shutdown()` fails with the first member's error once all of them have run.
+  `shutdown()` has returned, even when the caller is interrupted: one that never returns keeps none of the others from
+  shutting down. If a member's `shutdown()` throws, the chain's `shutdown()` fails once all of them have run, with the
+  first member's failure and the others suppressed on it. An exception is thrown as it is; an `Error` arrives as the
+  cause of a `RuntimeException`.
+- A chain that fails to initialize, whatever the failure, has shut its members down in the same way. When no thread can
+  be started for a member, as at the process's thread limit, it is shut down on the caller's thread: such members go one
+  after the other, so one that never returns holds up those after it.
 - The chain takes over its members' event channels, as the SDK does for a registered provider. A member whose channel
   something else already holds (it is also registered with an API, sits in another chain, or appears twice in this
   one) keeps it, and counts in this chain as a member that sends no events.

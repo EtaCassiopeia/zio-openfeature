@@ -138,6 +138,10 @@ final private[openfeature] class LongAwareMultiProvider(
   @scala.annotation.nowarn("msg=deprecated")
   override def getState: ProviderState = lock.synchronized(chainState)
 
+  // The SDK's MultiProvider inherits the interface's `false`. A chain with a member that serves one domain serves one
+  // domain too: the SDK would otherwise bind it to a second one and never initialize the member for it.
+  override def isDomainScoped(): Boolean = children.asScala.exists(_.isDomainScoped())
+
   // Called holding `lock`.
   private def setAll(state: ProviderState): Unit = {
     childStates.indices.foreach(childStates(_) = state)

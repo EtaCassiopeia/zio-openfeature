@@ -155,6 +155,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   refused, and the chain's `initialize()` fails. A member that was initializing at the shutdown and came up all the same
   was out of reach of every later `shutdown()`; the next one now shuts it down. A failed `initialize()` also no longer
   shuts down the members of one that started after it (`docs/providers.md`).
+- **A second `shutdown()` of a `multiProvider` chain waits for its members** (#1191). It returned at once while an
+  earlier call, or the cleanup of a failed start, was still shutting them down. `fromAcquireAsync` could then close the
+  `Scope` holding a member's resources under a member still using them, when `initTimeout` passed or the layer was
+  released meanwhile. Every call now returns once no member is still shutting down, and an interrupt of a waiting call
+  reaches the members it waits for. A build or acquire whose chain is slow to shut down therefore reports its failure
+  later, bounded as any provider's shutdown is (`docs/providers.md`).
 - **A shutdown or retirement during `fromAcquireAsync` construction is no longer reported as a `setProvider`
   replacement** (#1126). When the instance was shut down, or retired by its API's owner, before the switch, the
   state became `Failed` and `onConstructionError` ran with "provider replaced by setProvider", a call nobody made.

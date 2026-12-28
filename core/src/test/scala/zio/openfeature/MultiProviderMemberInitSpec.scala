@@ -297,8 +297,11 @@ object MultiProviderMemberInitSpec extends ZIOSpecDefault {
         answer.countDown()
         val initialized = call.ended()
         val second      = new Call(chain.shutdown())
-        // Until it waits for the first, or has gone past it.
-        while (second.thread.isAlive && second.thread.getState != Thread.State.BLOCKED) Thread.sleep(5)
+        // Until its call to the member waits for the first one's, or has gone past it.
+        val waits   = s"${second.thread.getName}/multi-provider-shutdown-member"
+        def waiting = Thread.getAllStackTraces.keySet.asScala
+          .exists(t => t.getName == waits && t.getState == Thread.State.BLOCKED)
+        while (second.thread.isAlive && member.downs.get() < 2 && !waiting) Thread.sleep(5)
         stopped.countDown()
         val ended = List(first.ended(), second.ended())
         assertTrue(

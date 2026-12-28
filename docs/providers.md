@@ -199,7 +199,12 @@ The strategy decides when the chain moves on:
   cause of a `RuntimeException`.
 - A chain shut down while its `initialize()` is running fails that call and is not `Ready`; it can be initialized again.
   A member that has not started by then is not initialized any more. One whose `initialize()` is running is shut down at
-  once; if it comes up all the same, the chain's next `shutdown()` shuts it down again. A `shutdown()` of the chain made from inside a member's own `shutdown()` does nothing.
+  once; if it comes up all the same, the chain's next `shutdown()` shuts it down again.
+- Every `shutdown()` of the chain waits until no member is still shutting down, also when another call, or a failed
+  start, told it to. A call fails only with the failures of the members it shut down itself. An interrupt of any of these
+  calls reaches each member still shutting down, once. A `shutdown()` of the chain made from inside a member's own
+  `shutdown()`, or that of a member of a chain nested in it, does nothing. A member must not hand that call, or a
+  shutdown of the API holding the chain, to another thread and wait for it: that thread waits for the member in turn.
 - A chain that fails to initialize, whatever the failure, has shut its members down in the same way. When no thread can
   be started for a member, as at the process's thread limit, it is shut down on the caller's thread: such members go one
   after the other, so one that never returns holds up those after it.

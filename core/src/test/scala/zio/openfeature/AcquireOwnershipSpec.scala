@@ -76,7 +76,8 @@ object AcquireOwnershipSpec extends ZIOSpecDefault {
   private val bound = 10.seconds
 
   // A `Counting` whose shutdown() takes `slow` once it has been entered.
-  private class SlowShutdown(name: String, trail: Trail, slow: Duration) extends Counting(name, trail) {
+  private class SlowShutdown(name: String, trail: Trail, slow: Duration, initError: Option[Throwable] = None)
+      extends Counting(name, trail, initError = initError) {
     val entered                   = new CountDownLatch(1)
     override def shutdown(): Unit = { entered.countDown(); Thread.sleep(slow.toMillis); super.shutdown() }
   }
@@ -374,6 +375,42 @@ object AcquireOwnershipSpec extends ZIOSpecDefault {
             atRelease = trail.asScala.toList
             _ <- run.end(shuts = List(real -> real.shutdowns.get()), trail = Some(atRelease))
           } yield assertTrue(atRelease == List("real.shutdown", "resource.closed"))
+        }
+      },
+      test("initTimeout passes while a failed initialize's slow shutdown runs: the resource closes after it") {
+        val trail = new ConcurrentLinkedQueue[String]()
+        val real  =
+          new SlowShutdown("real", trail, 2.seconds, initError = Some(new RuntimeException("init boom")))
+        val config = isolated.withInitTimeout(1.second)
+        recorded("init-fails-timeout-during-shutdown") { run =>
+          for {
+            state <- buildAndRelease(
+              run.fromAcquireAsync(withResource(trail, real), new Fallbacks().effect, config, noRetry)
+            )(env => awaitOutcome(env) <* settled(trail.size(), 2))
+            _ <- run.end(shuts = List(real -> real.shutdowns.get()), trail = Some(trail.asScala.toList))
+          } yield assertTrue(
+            state.isInstanceOf[AcquireState.Failed],
+            trail.asScala.toList == List("real.shutdown", "resource.closed")
+          )
+        }
+      },
+      test("a layer release during a failed initialize's slow shutdown waits for it, then the resource closes") {
+        val trail = new ConcurrentLinkedQueue[String]()
+        val real  =
+          new SlowShutdown("real", trail, 1.second, initError = Some(new RuntimeException("init boom")))
+        recorded("init-fails-release-during-shutdown") { run =>
+          for {
+            scope <- Scope.make
+            _     <- scope.extend[Any](
+              run
+                .fromAcquireAsync(withResource(trail, real), new Fallbacks().effect, isolated, noRetry)
+                .build
+            )
+            _     <- awaitLatch(real.entered, "the shutdown")
+            _     <- scope.close(Exit.unit)
+            count <- settled(trail.size(), 2)
+            _     <- run.end(shuts = List(real -> real.shutdowns.get()), trail = Some(trail.asScala.toList))
+          } yield assertTrue(count == 2, trail.asScala.toList == List("real.shutdown", "resource.closed"))
         }
       },
       test("verify rejects a provider whose finalizer also calls shutdown: twice, the documented cost of that idiom") {

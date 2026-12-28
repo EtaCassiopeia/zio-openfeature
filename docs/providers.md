@@ -191,7 +191,9 @@ The strategy decides when the chain moves on:
   configuration changes always do. Under `firstSuccessful` one `Fatal` member therefore makes the whole chain `Fatal`,
   although another member could answer. A member that sends no events (not an `EventProvider`, such as a
   `DeferredProvider`) counts as `Ready` once the chain has initialized. This also holds once a failed initialization
-  of the chain has been retried, for example by a registry's next `getClient`.
+  of the chain has been retried, for example by a registry's next `getClient`. A status a member reported before the
+  chain was initialized again no longer changes the chain's status, however late it is delivered. A late configuration
+  change still reaches your handlers, unless the chain was shut down in between.
 - Shutting the chain down shuts down every member, all at the same time, and returns once every member's
   `shutdown()` has returned, even when the caller is interrupted: one that never returns keeps none of the others from
   shutting down. If a member's `shutdown()` throws, the chain's `shutdown()` fails once all of them have run, with the

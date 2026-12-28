@@ -22,7 +22,9 @@ final private[openfeature] class HookPipeline(
     context: EvaluationContext,
     evaluate: EvaluationContext => IO[EvaluationError, FlagResolution[A]],
     extraHooks: List[FeatureHook] = Nil,
-    initialHints: HookHints = HookHints.empty
+    initialHints: HookHints = HookHints.empty,
+    // Told what the caller gets instead, when a defect ends the evaluation: it may already have recorded an answer.
+    onReplaced: FlagResolution[Any] => UIO[Unit] = _ => ZIO.unit
   ): IO[EvaluationError, FlagResolution[A]] =
     for {
       tiers <- state.hookTiers.get
@@ -44,7 +46,7 @@ final private[openfeature] class HookPipeline(
       )
       result <-
         if (allHooks.isEmpty) evaluate(context)
-        else runHookPipeline(hookCtx, allHooks, context, initialHints, evaluate, FlagType[A].typeName)
+        else runHookPipeline(hookCtx, allHooks, context, initialHints, evaluate, FlagType[A].typeName, onReplaced)
     } yield result
 
   // A defect in an observing stage is logged and leaves the evaluation's outcome alone (spec §4.4.3/§4.4.4); a pure
@@ -61,7 +63,8 @@ final private[openfeature] class HookPipeline(
     initialHints: HookHints,
     evaluate: EvaluationContext => IO[EvaluationError, FlagResolution[A]],
     // The type the caller asked for, which a `TypeMismatch` names: `hookCtx.flagType` is the resolver's wire type.
-    typeName: String
+    typeName: String,
+    onReplaced: FlagResolution[Any] => UIO[Unit]
   ): IO[EvaluationError, FlagResolution[A]] = {
     val composedHook = FeatureHook.composeSelected(hooks)
 
@@ -104,6 +107,7 @@ final private[openfeature] class HookPipeline(
               val abnormal =
                 FlagResolution.error(hookCtx.flagKey, hookCtx.defaultValue, ErrorCode.General, defect.toString)
               finallyCtxRef.set((stageCtx, hints, Some(abnormal))) *>
+                onReplaced(abnormal) *>
                 runError(stageCtx, FeatureFlagError.ProviderError(defect), hints)
                   .foldCauseZIO(
                     errCause => ZIO.refailCause(cause ++ errCause),

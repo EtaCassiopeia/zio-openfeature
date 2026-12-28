@@ -18,7 +18,7 @@ Extend `FeatureHook` and override the stages you need. Every stage has a no-op d
 | `before` | before the provider is called | the context so far; may return extra context |
 | `after` | when the provider answered with a value and no error code | the `FlagResolution` |
 | `error` | when the evaluation failed or the provider answered with an error code | the `FeatureFlagError` |
-| `finallyAfter` | always, last | `Some(resolution)` if the provider answered, otherwise `None` |
+| `finallyAfter` | always, last | `Some(resolution)` if the provider answered, or if the evaluation failed with a `TypeMismatch` or died after `before`; otherwise `None` |
 
 Every stage also receives the `HookContext` (`flagKey`, `flagType`, `defaultValue`, `evaluationContext`,
 `clientMetadata`, `providerMetadata`, `hookData`) and the evaluation's `HookHints`.
@@ -93,7 +93,11 @@ hooks.
   Java SDK catches from the provider is such an answer too: an `OpenFeatureError` keeps its own code, any other
   exception gets `GENERAL`.
 - An answer whose value does not decode to your type runs `error`, and `finallyAfter` gets the resolution the total
-  tier serves: your default, reason `ERROR`, code `TYPE_MISMATCH`.
+  tier serves: your default, reason `ERROR`, code `TYPE_MISMATCH`. A custom type whose `decode` or `encode` throws
+  counts as not decoding, also when `encode` throws on your default, before the provider is called.
+- Any other defect in the evaluation (a `null` context attribute, for example) runs `error` with a `ProviderError`, and
+  `finallyAfter` gets your default with reason `Error` and code `General`. On the typed tier the effect then dies with
+  that defect.
 - A failure without an answer (provider not ready, timeout) runs `error`, and `finallyAfter` gets `None`.
   Hooks run before the status check, so a not-ready provider still runs `before`, `error` and `finallyAfter`.
 - Interrupting the evaluation from outside, for example with `.timeout` around your call, does not run `error`;

@@ -201,6 +201,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sync build was still waiting on its provider's `initialize()` then had its initial status seeded over the retirement,
   and reported `Ready` on an API the owner was about to tear down. It now keeps the `NotReady` of a shut-down instance,
   as a sibling retired after its build does (`docs/providers.md`).
+- **A `FlagType` that throws during an evaluation fails it with `TypeMismatch`, and `error` hooks run** (#1169).
+  Behaviour change: a `decode` or `encode` that threw, such as a `require` behind `FlagType.mapped`, used to kill the
+  typed tier's fiber, and the total tier served the default with code `GENERAL`. The typed tier now fails with
+  `TypeMismatch` (`OverrideTypeMismatch` for a transaction override), and the total tier serves `TYPE_MISMATCH`.
+  Any other defect in an evaluation still ends it as before, but now runs the `error` stage and hands `finallyAfter` the
+  details, so the metrics and logging hooks report it. In a transaction, a value whose `encode` throws is returned
+  instead of lost, and is not served from the cache.
 - **A failed swap's rollback no longer gets its provider shut down by a registry retry** (#1088). A
   `FeatureFlagRegistry` retry of a domain whose build failed, with another provider, replaces the failed provider in
   that domain's slot, and the SDK queues that provider's shutdown until the new one initializes. When the default client

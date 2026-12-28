@@ -73,8 +73,8 @@ final private[openfeature] class HookPipeline(
     // when `before` is interrupted before that branch's effect is even entered). Per spec §4.3.5-4.3.8 the finally
     // stage must observe the context as modified by the before hooks; that modified `(ctx, hints)` is recorded in a Ref
     // once `before` succeeds, so the outer finalizer uses it, falling back to the original context when `before` never
-    // completed. The Ref's third slot holds the details to hand `finallyAfter` when the pipeline fails after a
-    // resolution was already replaced by the default (an `after`-hook defect, spec §4.4.8).
+    // completed. The Ref's third slot holds the details to hand `finallyAfter` when the pipeline fails and the default
+    // is what gets served: a `TypeMismatch`, or a defect of the evaluation or of `after` (spec §4.4.8).
     Ref.make((hookCtx, initialHints, Option.empty[FlagResolution[_]])).flatMap { finallyCtxRef =>
       (probe.at(EvaluationProbe.Point.BeforeHooks) *> composedHook.before(hookCtx, initialHints))
         .foldCauseZIO(
@@ -96,8 +96,30 @@ final private[openfeature] class HookPipeline(
             val effectiveCtx = beforeResult.getOrElse(context)
             val hints        = initialHints
             val stageCtx     = hookCtx.copy(evaluationContext = effectiveCtx)
+
+            // A defect of the evaluation or of `after` runs the `error` stage (spec §4.4.5) and replaces the resolution
+            // with the default (§4.4.8): the same ERROR/GENERAL details the total tier serves for an absorbed defect,
+            // so `finallyAfter` and the caller agree. The defect itself still propagates, as `FeatureHook` documents.
+            def endWithDefect(cause: Cause[EvaluationError], defect: Throwable): IO[EvaluationError, Nothing] = {
+              val abnormal =
+                FlagResolution.error(hookCtx.flagKey, hookCtx.defaultValue, ErrorCode.General, defect.toString)
+              finallyCtxRef.set((stageCtx, hints, Some(abnormal))) *>
+                runError(stageCtx, FeatureFlagError.ProviderError(defect), hints)
+                  .foldCauseZIO(
+                    errCause => ZIO.refailCause(cause ++ errCause),
+                    _ => ZIO.refailCause(cause)
+                  )
+            }
+
             finallyCtxRef.set((stageCtx, hints, None)) *>
               evaluate(effectiveCtx)
+                .catchAllCause { cause =>
+                  // `tapBoth` below sees typed failures only.
+                  cause.dieOption match {
+                    case Some(defect) if cause.failureOption.isEmpty => endWithDefect(cause, defect)
+                    case _                                           => ZIO.refailCause(cause)
+                  }
+                }
                 .tapBoth(
                   err =>
                     (err match {
@@ -125,24 +147,12 @@ final private[openfeature] class HookPipeline(
                           hints
                         )
                       case None =>
-                        // Mirrors the `before` branch: `after` is a UIO, so only a Die is abnormal execution. It runs
-                        // the `error` stage (spec §4.4.5) and replaces the resolution with the default (§4.4.8) — the
-                        // same ERROR/GENERAL details the total tier serves for an absorbed defect, so `finallyAfter`
-                        // and the caller agree. The defect itself still propagates, as `FeatureHook` documents.
+                        // Mirrors the `before` branch: `after` is a UIO, so only a Die is abnormal execution.
                         (probe.at(EvaluationProbe.Point.AfterHooks) *> composedHook.after(stageCtx, res, hints))
                           .catchAllCause { afterCause =>
                             afterCause.dieOption match {
-                              case Some(defect) =>
-                                val abnormal =
-                                  FlagResolution
-                                    .error(res.flagKey, hookCtx.defaultValue, ErrorCode.General, defect.toString)
-                                finallyCtxRef.set((stageCtx, hints, Some(abnormal))) *>
-                                  runError(stageCtx, FeatureFlagError.ProviderError(defect), hints)
-                                    .foldCauseZIO(
-                                      errCause => ZIO.refailCause(afterCause ++ errCause),
-                                      _ => ZIO.refailCause(afterCause)
-                                    )
-                              case None => ZIO.refailCause(afterCause)
+                              case Some(defect) => endWithDefect(afterCause, defect)
+                              case None         => ZIO.refailCause(afterCause)
                             }
                           }
                     }

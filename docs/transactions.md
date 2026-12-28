@@ -69,6 +69,9 @@ changes meanwhile.
     - When two fibers read a key at the same time, both may call the provider. The first value recorded is served to
       both, and the other read has reason `Cached`.
     - An answer that carries an error code (such as `FLAG_NOT_FOUND`) is recorded but never served from the cache.
+    - A value whose [custom type](typed-flags.md) throws from `encode` is returned and recorded, but not served from
+      the cache: a re-read goes to the provider, also as another type of the same kind, so the flag can change within
+      the block.
     - A key read again as another type is served from the cache only when both reads are numeric and the cached value
       converts (an `Int` read as a `Long`). A value cached as a `String` is never served to a `Boolean` or numeric read,
       nor the reverse: the first read of each kind goes to the provider, which answers as it would outside a

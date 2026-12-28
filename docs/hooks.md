@@ -112,6 +112,7 @@ A defect (a thrown exception) in `before` or `after` skips the rest of that stag
 `ProviderError`, runs `finallyAfter`, and then ends the evaluation with that defect. On the typed tier the effect dies:
 this is a defect, not a `FeatureFlagError`, so `catchAll` won't see it. The total tier absorbs it, logs it and serves
 your default. After an `after` defect, `finallyAfter` receives your default with reason `Error` and code `General`.
+A `supportedFlagTypes` that throws counts as a defect in that hook's `before`, and the hook runs no later stage.
 
 A defect in `error` or `finallyAfter` does not change the evaluation: the other hooks still run that stage, and the
 caller gets what it would have got otherwise. It is logged at warn with its cause, at the rate of the
@@ -148,7 +149,8 @@ Each hook inside a `FeatureHook.compose` gets its own `HookData`.
 
 A hook runs only for evaluations whose type is in its `supportedFlagTypes` (all by default): `Boolean`, `String`,
 `Int`, `Long`, `Double` or `Object`. The type is the one the provider is asked for, so a string-backed enum counts as
-`String`.
+`String`. The set is read once per evaluation, before the hook's first stage, and holds for all its stages; a later
+change applies from the next evaluation.
 
 ```scala
 --8<-- "Hooks.scala:flag-types"

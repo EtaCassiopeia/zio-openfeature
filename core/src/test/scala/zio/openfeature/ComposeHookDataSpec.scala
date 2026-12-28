@@ -4,6 +4,7 @@ import zio._
 import zio.test._
 import zio.test.TestAspect.{sequential, withLiveClock}
 import zio.openfeature.internal.ProviderEvaluations
+import java.util.concurrent.atomic.AtomicReference
 import dev.openfeature.sdk.{
   EvaluationContext => OFEvaluationContext,
   FeatureProvider,
@@ -78,6 +79,30 @@ object ComposeHookDataSpec extends ZIOSpecDefault {
   private val expectedReads: Set[(String, Option[String])] = Set(("error", Some("boom")), ("finally", Some("boom")))
 
   private val keys = (1 to 8).map(i => s"flag-$i").toList
+
+  private def manualContext: HookContext =
+    HookContext(
+      "manual",
+      FlagValueType.Boolean,
+      false,
+      EvaluationContext.empty,
+      ClientMetadata(None),
+      ProviderMetadata("manual"),
+      HookData.empty
+    )
+
+  /** Records its stages; the types it supports are whatever `types` holds when asked. */
+  private def switchable(types: AtomicReference[Set[FlagValueType]], ran: Ref[List[String]]): FeatureHook =
+    new FeatureHook {
+      override def supportedFlagTypes: Set[FlagValueType] = types.get()
+
+      override def before(ctx: HookContext, hints: HookHints): UIO[Option[EvaluationContext]] =
+        ran.update(_ :+ "before").as(None)
+      override def after[A](ctx: HookContext, details: FlagResolution[A], hints: HookHints): UIO[Unit] =
+        ran.update(_ :+ "after")
+      override def finallyAfter(ctx: HookContext, details: Option[FlagResolution[_]], hints: HookHints): UIO[Unit] =
+        ran.update(_ :+ "finallyAfter")
+    }
 
   private def allOwnTokens(seen: List[(String, Option[String])]): Boolean =
     seen.size == keys.size && seen.forall { case (key, read) => read.contains(key) }
@@ -189,23 +214,37 @@ object ComposeHookDataSpec extends ZIOSpecDefault {
     test("two composites handed the same HookData keep separate slots") {
       for {
         sizes <- Ref.make(List.empty[Int])
-        probe = appendProbe(sizes)
-        a     = FeatureHook.compose(List(probe))
-        b     = FeatureHook.compose(List(probe, probe))
-        ctx   = HookContext(
-          "manual",
-          FlagValueType.Boolean,
-          false,
-          EvaluationContext.empty,
-          ClientMetadata(None),
-          ProviderMetadata("manual"),
-          HookData.empty
-        )
+        probe      = appendProbe(sizes)
+        a          = FeatureHook.compose(List(probe))
+        b          = FeatureHook.compose(List(probe, probe))
+        ctx        = manualContext
         resolution = FlagResolution.cached("manual", false)
         _ <- a.before(ctx, HookHints.empty) *> b.before(ctx, HookHints.empty)
         _ <- a.after(ctx, resolution, HookHints.empty) *> b.after(ctx, resolution, HookHints.empty)
         s <- sizes.get
       } yield assertTrue(s == List(1, 1, 1))
+    },
+    test("stages handed the same HookData keep the hooks the first one picked") {
+      val types = new AtomicReference[Set[FlagValueType]](Set(FlagValueType.Boolean))
+      for {
+        ran <- Ref.make(List.empty[String])
+        composite  = FeatureHook.compose(List(switchable(types, ran)))
+        ctx        = manualContext
+        resolution = FlagResolution.cached("manual", false)
+        _      <- composite.before(ctx, HookHints.empty)
+        _      <- ZIO.succeed(types.set(Set.empty))
+        _      <- composite.after(ctx, resolution, HookHints.empty)
+        _      <- composite.finallyAfter(ctx, Some(resolution), HookHints.empty)
+        stages <- ran.get
+      } yield assertTrue(stages == List("before", "after", "finallyAfter"))
+    },
+    test("finallyAfter called without a prior before still runs") {
+      val types = new AtomicReference[Set[FlagValueType]](Set(FlagValueType.Boolean))
+      for {
+        ran    <- Ref.make(List.empty[String])
+        _      <- FeatureHook.compose(List(switchable(types, ran))).finallyAfter(manualContext, None, HookHints.empty)
+        stages <- ran.get
+      } yield assertTrue(stages == List("finallyAfter"))
     },
     test("two metrics hooks inside one user composite each measure their own duration") {
       ZIO.scoped {

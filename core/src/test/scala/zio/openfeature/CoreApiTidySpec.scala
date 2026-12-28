@@ -178,6 +178,7 @@ object CoreApiTidySpec extends ZIOSpecDefault {
         _ <- probe.before(ctx, HookHints.empty)
         _ <- TestClock.adjust(250.millis)
         _ <- probe.after(ctx, FlagResolution.cached("timed", false), HookHints.empty)
+        _ <- probe.finallyAfter(ctx, Some(FlagResolution.cached("timed", false)), HookHints.empty)
         d <- reported.get
       } yield assertTrue(d.contains(250.millis))
     },

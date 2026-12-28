@@ -208,6 +208,7 @@ object HookSpec extends ZIOSpecDefault {
         for {
           _ <- hook.before(ctx, HookHints.empty)
           _ <- hook.after(ctx, resolution, HookHints.empty)
+          _ <- hook.finallyAfter(ctx, Some(resolution), HookHints.empty)
         } yield assertTrue(captured.isDefined) &&
           assertTrue(captured.get._1 == "metrics-test") &&
           assertTrue(captured.get._3 == true)
@@ -261,6 +262,7 @@ object HookSpec extends ZIOSpecDefault {
         for {
           _ <- hook.before(ctx, HookHints.empty)
           _ <- hook.after(ctx, resolution, HookHints.empty)
+          _ <- hook.finallyAfter(ctx, Some(resolution), HookHints.empty)
         } yield assertTrue(capturedCtx.get.flagKey == "detailed-test") &&
           assertTrue(capturedCtx.get.providerMetadata.name == "TestProvider") &&
           assertTrue(capturedCtx.get.flagType == FlagValueType.Boolean) &&
@@ -330,6 +332,7 @@ object HookSpec extends ZIOSpecDefault {
         for {
           _ <- hook.before(ctx, HookHints.empty)
           _ <- hook.after(ctx, resolution, HookHints.empty)
+          _ <- hook.finallyAfter(ctx, Some(resolution), HookHints.empty)
         } yield assertTrue(tags("flag.key") == "tag-test") &&
           assertTrue(tags("flag.type") == "Boolean") &&
           assertTrue(tags("flag.provider") == "TestProvider") &&

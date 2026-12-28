@@ -1,7 +1,7 @@
 package zio.openfeature.internal
 
 import java.util.{ArrayList, Collections, HashMap}
-import java.util.concurrent.{Callable, Executors}
+import java.util.concurrent.{Callable, CountDownLatch, Executors}
 import java.util.function.{BiFunction, Function => JFunction}
 
 import dev.openfeature.sdk.{
@@ -26,6 +26,7 @@ import dev.openfeature.sdk.exceptions.GeneralError
 import dev.openfeature.sdk.multiprovider.{MultiProvider, MultiProviderMetadata, Strategy => SdkStrategy}
 import zio.openfeature.MultiProviderStrategy
 
+import scala.annotation.tailrec
 import scala.jdk.CollectionConverters._
 import scala.util.Try
 
@@ -73,8 +74,11 @@ final private[openfeature] class LongAwareMultiProvider(
   // Guards `current`, everything in a `Cycle`, and `attachedTo`: the members, by position, whose event channel this
   // chain holds. Nothing waits, attaches or calls a member while holding it; detaching only clears a reference.
   private val lock       = new Object
-  private var current    = new Cycle(children.size)
+  private var current    = new Cycle(0, children.size)
   private val attachedTo = Array.fill(children.size)(false)
+
+  // The rounds of member shutdowns still running, in any cycle. Guarded by `lock`.
+  private var closings = List.empty[Closing]
 
   // Held around each `shutdown()` of a member, so that two never overlap: one per member instance, by position. Taken
   // before `lock`, never while holding it.
@@ -102,7 +106,8 @@ final private[openfeature] class LongAwareMultiProvider(
       // Whatever the failure, the members are shut down once: not again if a `shutdown()` has ended this cycle, and
       // never those of an initialization that has started since.
       case e: Throwable =>
-        try shutDownMembers(endIf(c => (c eq cycle) && !c.ended))
+        // It waits for no other call's round: a member's `shutdown()` may be waiting for this call to return.
+        try claim(c => (c eq cycle) && !c.ended).foreach(run)
         catch { case s: Throwable => if (s ne e) e.addSuppressed(s) }
         throw e
     }
@@ -124,7 +129,7 @@ final private[openfeature] class LongAwareMultiProvider(
   // Overlapping calls with no `shutdown()` between them (a chain listed twice in another, or bound to two APIs) share a
   // cycle, so neither fails because the other started, and one `shutdown()` ends both.
   private def beginCycle(): Cycle = lock.synchronized {
-    if (current.ended || current.initializing == 0) current = new Cycle(children.size)
+    if (current.ended || current.initializing == 0) current = new Cycle(current.number + 1, children.size)
     current.initializing += 1
     current
   }
@@ -190,38 +195,113 @@ final private[openfeature] class LongAwareMultiProvider(
   // a member told to stop during its `initialize()` may come up all the same. So may a member of a nested chain, whose
   // own `initialize()` failed, so the nested chain is asked.
   //
+  // Every call returns only once no member is still shutting down in its cycle or an earlier one, whichever call told
+  // it to: its caller may close what the members use as soon as it returns. It fails with the failures of the members
+  // it shut down itself; another call reports the others'.
+  //
   // A call from inside a member's own `shutdown()` does nothing: that member is being shut down already, and the call
-  // must not end an initialization that has started since, nor wait for the turn its caller holds.
+  // must not end an initialization that has started since, nor wait for the turn its caller holds. Nor does one from
+  // inside the shutdown() of a nested chain's member: a call here may already be waiting for that nested chain.
   //
   // It shuts the members down itself rather than through `super.shutdown()`: the SDK's would also close the chain's
   // own event emitter, which nothing reopens, so a chain initialized again could no longer re-emit its members'
   // events. The emitter's threads are daemon threads that exit once idle. The members shut down at the same time, so
   // one whose shutdown() never returns keeps none of the others from shutting down; this returns once all have.
   override def shutdown(): Unit =
-    if (!shuttingDown.get().exists(_ eq this)) shutDownMembers(endIf(_ => true))
+    if (!shuttingDown.get().exists(isWithin(_, this))) {
+      val (cycle, mine) = lock.synchronized((current, claim(_ => true)))
+      // The call that ended the cycle does not look for members that came up since: that takes a further `shutdown()`.
+      val again = !mine.exists(_.ends)
+      rethrowFirst(settle(cycle, mine, again, Nil))(identity)
+    }
 
-  // Ends the current cycle if `which` holds for it, and returns the positions of the members to shut down. The event
-  // channels are released in the same step, so an initialize() that starts after it finds every one of them free.
-  private def endIf(which: Cycle => Boolean): List[Int] = lock.synchronized {
-    val cycle = current
-    if (!which(cycle)) Nil
+  // Runs `mine`, waits for every round still running in `cycle` or an earlier one, and starts over while there is
+  // anything new. The failures of the rounds it ran itself.
+  @tailrec
+  private def settle(
+    cycle: Cycle,
+    mine: Option[Closing],
+    again: Boolean,
+    failures: List[Throwable]
+  ): List[Throwable] = {
+    val failed = mine.flatMap { closing =>
+      try { run(closing); None }
+      catch { case e: Throwable => Some(e) }
+    }
+    // In one step: a round another call makes in between would be missed.
+    val (next, others) = lock.synchronized {
+      (if (again) claim(c => (c eq cycle) && c.ended) else None, runningFor(cycle))
+    }
+    if (others.isEmpty) failures ++ failed
+    else {
+      if (next.isEmpty) awaitAll(cycle, others)
+      settle(cycle, next, again, failures ++ failed)
+    }
+  }
+
+  // Shuts down the members of a round, and marks it done before its maker waits for anyone else's: two calls never wait
+  // for each other.
+  private def run(closing: Closing): Unit =
+    try shutDownMembers(closing)
+    finally {
+      lock.synchronized { closings = closings.filterNot(_ eq closing) }
+      closing.done.countDown()
+    }
+
+  // Waits through interrupts, which it passes on to the members it waits for, and returns with the caller's flag set.
+  private def awaitAll(cycle: Cycle, rounds: List[Closing]): Unit = {
+    var interrupted = false
+    rounds.foreach { closing =>
+      while (closing.done.getCount > 0)
+        try closing.done.await()
+        catch {
+          case _: InterruptedException =>
+            interrupted = true
+            interruptMembers(cycle)
+        }
+    }
+    if (interrupted) Thread.currentThread().interrupt()
+  }
+
+  // In every round the caller waits for: one of them may itself be waiting for a member's turn in another.
+  private def interruptMembers(cycle: Cycle): Unit =
+    lock.synchronized(runningFor(cycle)).foreach(_.interruptMembers())
+
+  // Called holding `lock`. What a `shutdown()` of `cycle` waits for: an earlier cycle's round may still have a member
+  // of this one to shut down.
+  private def runningFor(cycle: Cycle): List[Closing] = closings.filter(_.cycle.number <= cycle.number)
+
+  // Ends the current cycle if `which` holds for it, and returns the round of members to shut down, if any, which the
+  // caller has to `run`. The event channels are released in the same step, so an initialize() that starts after it
+  // finds every one of them free.
+  private def claim(which: Cycle => Boolean): Option[Closing] = lock.synchronized {
+    val cycle                                                 = current
+    def round(due: List[Int], ends: Boolean): Option[Closing] = {
+      val closing = new Closing(cycle, due, ends)
+      closings = closing :: closings
+      Some(closing)
+    }
+    if (!which(cycle)) None
     else if (!cycle.ended) {
       cycle.ended = true
       cycle.running = false
       cycle.state = ProviderState.NOT_READY
       children.asScala.indices.foreach(detach)
-      children.asScala.indices.toList
+      round(children.asScala.indices.toList, ends = true)
     } else {
       val up = cycle.upSince.indices.filter(i => cycle.upSince(i) || leftUp(children.get(i))).toList
       up.foreach(cycle.upSince(_) = false)
-      up
+      if (up.isEmpty) None else round(up, ends = false)
     }
   }
 
-  // Whether this chain was shut down and has a member that came up since. Not when it has been initialized again: it is
-  // then in use, by this owner or another.
+  // Whether this chain was shut down and has a member that came up since, or one still shutting down, as after a failed
+  // start of its own, which the chain around it then waits for. Not when it has been initialized again: it is then in
+  // use, by this owner or another.
   private def hasMemberLeftUp: Boolean = lock.synchronized {
-    current.ended && current.upSince.indices.exists(i => current.upSince(i) || leftUp(children.get(i)))
+    current.ended && (closings.nonEmpty || current.upSince.indices.exists(i =>
+      current.upSince(i) || leftUp(children.get(i))
+    ))
   }
 
   @scala.annotation.nowarn("msg=deprecated")
@@ -308,60 +388,55 @@ final private[openfeature] class LongAwareMultiProvider(
   private def onEveryChild(call: OFFeatureProvider => Unit): Unit =
     rethrowFirst(children.asScala.toList.flatMap(child => Try(call(child)).failed.toOption))(identity)
 
-  // The shutdown() of the members at these positions, each instance on a daemon thread of its own: an instance listed
-  // twice is shut down twice, one call after the other. A member that is alone, or whose thread cannot be started, is
-  // shut down on the caller's thread. Every failure is collected, and once every call has returned the first in member order is thrown,
+  // The shutdown() of the members of a round, each instance on a daemon thread of its own: an instance listed twice is
+  // shut down twice, one call after the other. A member whose thread cannot be started is shut down on the caller's
+  // thread. Every failure is collected, and once every call has returned the first in member order is thrown,
   // carrying the others as suppressed. An interrupt of the caller reaches the calls still running, and the caller still
   // waits for them, as it did when they ran on its thread: a caller that closes the members' resources once this
   // returns, after the SDK interrupted its wait, must not close them under a member still shutting down. It returns
   // with its flag set. An interrupt that lands in a member running on the caller's thread is that member's to handle.
-  private def shutDownMembers(positions: List[Int]): Unit = {
-    val groups = positions.foldLeft(List.empty[(OFFeatureProvider, List[Int])]) { (acc, index) =>
+  private def shutDownMembers(closing: Closing): Unit = {
+    val groups = closing.due.foldLeft(List.empty[(OFFeatureProvider, List[Int])]) { (acc, index) =>
       val child = children.get(index)
       if (acc.exists(_._1 eq child)) acc.map { case (c, is) => if (c eq child) (c, is :+ index) else (c, is) }
       else acc :+ ((child, List(index)))
     }
-    groups match {
-      case Nil                => ()
-      case List((_, indices)) => failShutdown(indices.flatMap(shutDownMember))
-      case _                  =>
-        val failures = new java.util.concurrent.ConcurrentHashMap[Int, Throwable]()
-        // Named after the caller first: a member's shutdown is the caller's, the SDK's or the library's, as it was when
-        // it ran on the caller's thread.
-        val caller             = Thread.currentThread().getName
-        val outer              = shuttingDown.get()
-        val (threads, refused) = groups.partitionMap { case (child, indices) =>
-          val name =
-            try child.getMetadata.getName
-            catch { case _: Throwable => "unknown" }
-          val calls: Runnable = () => {
-            // So that a chain this one is nested in recognises a call from this thread as well.
-            shuttingDown.set(outer)
-            indices.foreach(i => shutDownMember(i).foreach(e => failures.put(i, e): Unit))
-          }
-          try {
-            val t = new Thread(calls, s"$caller/multi-provider-shutdown-$name")
-            t.setDaemon(true)
-            t.start()
-            Left(t)
-          } catch { case _: Throwable => Right(calls) }
-        }
-        // At the process's thread limit no thread starts: those members are shut down here, one after the other, once
-        // every thread there is has started. One that never returns holds up only the ones after it.
-        refused.foreach(_.run())
-        var interrupted = false
-        threads.foreach { t =>
-          while (t.isAlive)
-            try t.join()
-            catch {
-              case _: InterruptedException =>
-                if (!interrupted) threads.filter(_.isAlive).foreach(_.interrupt())
-                interrupted = true
-            }
-        }
-        if (interrupted) Thread.currentThread().interrupt()
-        failShutdown(positions.flatMap(i => Option(failures.get(i))))
+    val failures = new java.util.concurrent.ConcurrentHashMap[Int, Throwable]()
+    // Named after the caller first: a member's shutdown is the caller's, the SDK's or the library's, as it was when it
+    // ran on the caller's thread.
+    val caller             = Thread.currentThread().getName
+    val outer              = shuttingDown.get()
+    val (threads, refused) = groups.partitionMap { case (child, indices) =>
+      val name =
+        try child.getMetadata.getName
+        catch { case _: Throwable => "unknown" }
+      val calls: Runnable = () => {
+        // So that a chain this one is nested in recognises a call from this thread as well.
+        shuttingDown.set(outer)
+        indices.foreach(i => shutDownMember(i).foreach(e => failures.put(i, e): Unit))
+      }
+      try {
+        val t = new Thread(calls, s"$caller/multi-provider-shutdown-$name")
+        t.setDaemon(true)
+        closing.start(t)
+        Left(t)
+      } catch { case _: Throwable => Right(calls) }
     }
+    // At the process's thread limit no thread starts: those members are shut down here, one after the other, once every
+    // thread there is has started. One that never returns holds up only the ones after it.
+    refused.foreach(_.run())
+    var interrupted = false
+    threads.foreach { t =>
+      while (t.isAlive)
+        try t.join()
+        catch {
+          case _: InterruptedException =>
+            interrupted = true
+            interruptMembers(closing.cycle)
+        }
+    }
+    if (interrupted) Thread.currentThread().interrupt()
+    failShutdown(closing.due.flatMap(i => Option(failures.get(i))))
   }
 
   // One member's shutdown(), after any other call to it that this chain is making. What it throws, if anything.
@@ -452,7 +527,7 @@ private[openfeature] object LongAwareMultiProvider {
   /** One initialization of a chain and what follows it, up to the next. All of it is guarded by the chain's `lock`.
     * Members are indexed by position: two may be equal but distinct.
     */
-  final private class Cycle(size: Int) {
+  final private class Cycle(val number: Int, size: Int) {
     // Shut down: no member's initialize() starts after it.
     var ended = false
     // The initialize() calls of this cycle that have not succeeded yet.
@@ -470,6 +545,29 @@ private[openfeature] object LongAwareMultiProvider {
     }
   }
 
+  /** One round of member shutdowns in `cycle`: the members at `due`. `ends` when the call that made it ended the cycle.
+    */
+  final private class Closing(val cycle: Cycle, val due: List[Int], val ends: Boolean) {
+    val done = new CountDownLatch(1)
+
+    private var threads     = List.empty[Thread]
+    private var interrupted = false
+
+    // A thread started after the interrupt gets it too.
+    def start(thread: Thread): Unit = synchronized {
+      thread.start()
+      threads = thread :: threads
+      if (interrupted) thread.interrupt()
+    }
+
+    // Once, whoever asks: the SDK interrupts all its threads together, and a second interrupt would cut short what a
+    // member does after the first.
+    def interruptMembers(): Unit = synchronized {
+      if (!interrupted) threads.filter(_.isAlive).foreach(_.interrupt())
+      interrupted = true
+    }
+  }
+
   // The chains whose member is being shut down on this thread, innermost first.
   private val shuttingDown: ThreadLocal[List[LongAwareMultiProvider]] =
     ThreadLocal.withInitial[List[LongAwareMultiProvider]](() => Nil)
@@ -479,6 +577,13 @@ private[openfeature] object LongAwareMultiProvider {
     case nested: LongAwareMultiProvider => nested.hasMemberLeftUp
     case _                              => false
   }
+
+  // Whether `chain` is `outer`, or nested in it at any depth.
+  private def isWithin(chain: LongAwareMultiProvider, outer: LongAwareMultiProvider): Boolean =
+    (chain eq outer) || outer.children.asScala.exists {
+      case nested: LongAwareMultiProvider => isWithin(chain, nested)
+      case _                              => false
+    }
 
   private val emptyHints: java.util.Map[String, Object] = Collections.emptyMap[String, Object]()
 

@@ -38,7 +38,7 @@ python3 validate.py tla2tools.jar CommunityModules-deps.jar /tmp/traces/acquire 
 | `AttemptOk` | `attempt` succeeds: its mask sets `owned` to the provider and `candidate` to its scope |
 | `VerifyFails` | `attempt` fails after `acquire` returned: `abandon` shuts the provider down, then the scope closes |
 | `Compose` | The uninterruptible step that runs `compose` and moves `owned` to the stack |
-| `InitOk`, `InitFails` | `boundedInitialize`. A failing chain has already shut itself down, and `LongAwareMultiProvider.shutdown` absorbs the second call, unless a member has come up since |
+| `InitOk`, `InitFails` | `boundedInitialize`. A failing chain has already shut itself down, and `LongAwareMultiProvider.shutdown` makes the second call wait for the first and reaches no member again, unless one has come up since |
 | `SwitchOk`, `SwitchRefused` | `switchProvider`, uninterruptible with the clearing of `owned`. A refusal goes to `discard` |
 | `Timeout` | The attempt's `Timeouts.failAfter` fires while it waits for its constructor: `abandonable` gives up on it and its `onError` marks it `Abandoned`. The next attempt starts, or construction fails |
 | `AcquireFails` | The constructor fails or is interrupted: its `onError` closes the attempt's scope, with no provider |

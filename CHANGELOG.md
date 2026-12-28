@@ -150,6 +150,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fallback down** (#1127). Nothing owned the first fallback between `fallback` returning it and the switch being bound
   in the API, so an interrupt there, or a build refused while the API's owner tore it down, left its `shutdown()` uncalled.
   Once the switch is bound nothing changes: the API's shutdown, or its owner, still stops it.
+- **A `multiProvider` chain no longer leaves up a member that comes up after the chain was shut down** (#1190). With
+  more members than processors, one still waiting for a thread was initialized after its own `shutdown()`; it is now
+  refused, and the chain's `initialize()` fails. A member that was initializing at the shutdown and came up all the same
+  was out of reach of every later `shutdown()`; the next one now shuts it down. A failed `initialize()` also no longer
+  shuts down the members of one that started after it (`docs/providers.md`).
 - **A shutdown or retirement during `fromAcquireAsync` construction is no longer reported as a `setProvider`
   replacement** (#1126). When the instance was shut down, or retired by its API's owner, before the switch, the
   state became `Failed` and `onConstructionError` ran with "provider replaced by setProvider", a call nobody made.

@@ -76,7 +76,7 @@ hooks.
 |---|---|
 | `FeatureHook.logging(logBefore, logAfter, logError)` | plain log lines: `before` at debug (off by default), `after` at info, `error` at error |
 | `FeatureHook.structuredLogging(beforeLevel, afterLevel, errorLevel, logContext, redactKeys)` | log lines with `flag.*` annotations (`before` and `after` at debug, `error` at warning by default); `logContext` adds `flag.context.*` minus `redactKeys` |
-| `FeatureHook.metrics((key, duration, success) => ...)` | calls you once per evaluation with its duration. `success` is false whenever the `error` stage ran, even if `*OrDefault` served your default. An interrupted evaluation reports nothing |
+| `FeatureHook.metrics((key, duration, success) => ...)` | calls you once per evaluation with its duration. `success` is false whenever the `error` stage ran, even if `*OrDefault` served your default. A success is reported in `finallyAfter`, once every `after` hook has run. An interrupted evaluation reports nothing, unless it had already been reported. The duration is zero when an earlier hook's `before` died |
 | `FeatureHook.metricsDetailed(onSuccess, onError)` | the same, with the `HookContext` and the resolution or error |
 | `FeatureHook.contextValidator(requireTargetingKey, requiredAttributes)` | warns when the targeting key or an attribute is missing; never fails |
 | `FeatureHook.noop` | does nothing |

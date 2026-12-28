@@ -2,7 +2,7 @@ package zio.openfeature.extras
 
 import zio._
 import zio.test._
-import zio.openfeature.{FeatureFlags, FeatureFlagsConfig, ProviderStatus}
+import zio.openfeature.{FeatureFlagError, FeatureFlagRegistry, FeatureFlags, FeatureFlagsConfig, ProviderStatus}
 import zio.openfeature.internal.ProviderEvaluations
 import dev.openfeature.sdk.{
   EvaluationContext => OFEvaluationContext,
@@ -66,6 +66,25 @@ object DeferredProviderSpec extends ZIOSpecDefault {
         after <- ZIO.succeed(deferred.isDomainScoped())
         _     <- ZIO.attemptBlocking(api.shutdown())
       } yield assertTrue(!before, bound.isRight, after)
+    } @@ TestAspect.withLiveClock,
+    test("a registry whose default is a chain with a domain-scoped DeferredProvider refuses a second domain") {
+      val deferred = DeferredProvider("deferred")(() =>
+        new RecordingProvider(true) { override def isDomainScoped(): Boolean = true }
+      )
+      val chain = FeatureFlags.multiProvider(List[FeatureProvider](deferred))
+      ZIO.scoped {
+        for {
+          registry <- FeatureFlagRegistry.fromProvider(chain).build.map(_.get[FeatureFlagRegistry])
+          first    <- registry.getClient("checkout")
+          status   <- first.providerStatus
+          second   <- registry.getClient("search").either
+          value    <- first.boolean("flag", false)
+        } yield assertTrue(
+          status == ProviderStatus.Ready,
+          second.left.exists(_.isInstanceOf[FeatureFlagError.ProviderInitializationFailed]),
+          value
+        )
+      }
     } @@ TestAspect.withLiveClock,
     test("initialize after shutdown fails with FatalError instead of silently reporting ready") {
       val dp = DeferredProvider("d")(() => new RecordingProvider(true))

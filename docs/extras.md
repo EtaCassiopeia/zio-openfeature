@@ -239,7 +239,8 @@ initialization, so startup does not wait:
 - After shutdown or a failed start it cannot be restarted; build a new one.
 - Until the real provider is built it reports itself as not domain-scoped, so OpenFeature lets one instance be bound to
   more than one domain. All of them then share the one provider, initialized for the first domain. For a domain-scoped
-  provider, use one `DeferredProvider` per domain.
+  provider, use one `DeferredProvider` per domain. A [chain](providers.md#ask-several-providers-in-order) with such a
+  `DeferredProvider` as a member has the same limit: use one chain per domain.
 - To answer from a fallback meanwhile, use [`fromAcquireAsync`](providers.md#start-on-a-fallback-fromacquireasync).
 
 ## Integer widening long provider

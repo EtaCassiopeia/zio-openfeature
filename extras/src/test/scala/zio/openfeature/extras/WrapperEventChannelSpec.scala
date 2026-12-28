@@ -1,5 +1,6 @@
 package zio.openfeature.extras
 
+import zio.openfeature.FeatureFlags
 import zio.openfeature.testsupport.Quiescence
 
 import zio.openfeature.internal.ProviderEvaluations
@@ -7,6 +8,7 @@ import zio.openfeature.internal.ProviderEvaluations
 import dev.openfeature.sdk.{
   EvaluationContext => OFEvaluationContext,
   EventProvider,
+  EventProviderAccess,
   EventProviderBridge,
   FeatureProvider,
   ImmutableContext,
@@ -102,6 +104,17 @@ object WrapperEventChannelSpec extends ZIOSpecDefault {
       )
     } yield assertTrue(second.isLeft, reEmitted.contains(true))
 
+  // The chain has no metadata: it has never initialized.
+  private def refusesTakenChain(make: FeatureProvider => FeatureProvider): Task[TestResult] = {
+    val chain = FeatureFlags.multiProvider(List[FeatureProvider](new EmittingDelegate))
+    for {
+      _       <- ZIO.attempt(EventProviderAccess.attach(chain, (_, _) => ()))
+      wrapper <- ZIO.succeed(make(chain))
+      refused <- ZIO.attemptBlocking(wrapper.initialize(ctx)).either
+      _       <- ZIO.attemptBlocking(wrapper.shutdown())
+    } yield assertTrue(refused.left.exists(_.isInstanceOf[IllegalStateException]))
+  }
+
   def spec = suite("WrapperEventChannelSpec")(
     test("CachingProvider.shutdown stops its own event emitter") {
       shutdownStopsEmission(CachingProvider(new EmittingDelegate))
@@ -120,6 +133,12 @@ object WrapperEventChannelSpec extends ZIOSpecDefault {
     },
     test("a CircuitBreakerProvider whose attach failed does not detach the wrapper that owns the delegate") {
       failedAttachKeepsOwner(d => CircuitBreakerProvider(d))
+    },
+    test("a CachingProvider over a taken, never initialized chain is refused with an IllegalStateException") {
+      refusesTakenChain(d => CachingProvider(d))
+    },
+    test("a CircuitBreakerProvider over a taken, never initialized chain is refused with an IllegalStateException") {
+      refusesTakenChain(d => CircuitBreakerProvider(d))
     },
     test("a faulty provider's scripted emissions are awaited until the SDK has taken them") {
       ZIO.scoped {

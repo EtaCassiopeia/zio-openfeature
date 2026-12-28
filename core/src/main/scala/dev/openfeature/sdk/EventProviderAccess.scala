@@ -21,21 +21,14 @@ object EventProviderAccess {
 
   /** Forward every event `provider` emits to `onEvent`, which runs on the provider's emitter executor. No-op for
     * providers that don't extend `EventProvider` (they never emit). Used by `ManagedProvider`, whose delegate is never
-    * registered with an API, so the SDK never attaches to it. Same call shape as `extras`'
-    * `EventProviderBridge.attach`: the lock is private to this attachment, since no API serializes against it. Throws
-    * `IllegalStateException` if the provider is already attached.
+    * registered with an API, so the SDK never attaches to it, and by `extras`' `EventProviderBridge` for its wrappers'
+    * delegates. The lock is private to this attachment, since no API serializes against it. Throws
+    * `IllegalStateException` if the provider is already attached, whether or not it has metadata yet.
     */
   def attach(provider: FeatureProvider, onEvent: (ProviderEvent, ProviderEventDetails) => Unit): Unit =
     provider match {
-      case ep: EventProvider =>
-        ep.attach(
-          new TriConsumer[EventProvider, ProviderEvent, ProviderEventDetails] {
-            override def accept(p: EventProvider, event: ProviderEvent, details: ProviderEventDetails): Unit =
-              onEvent(event, details)
-          },
-          new AutoCloseableReentrantReadWriteLock()
-        )
-      case _ => ()
+      case ep: EventProvider => take(ep, onEvent)
+      case _                 => ()
     }
 
   /** Reset an `EventProvider`'s attach state so it can be re-registered with an API instance. No-op for providers that
@@ -56,17 +49,28 @@ object EventProviderAccess {
   def attached(provider: FeatureProvider): Boolean = provider match {
     case ep: EventProvider =>
       try {
-        ep.attach(
-          new TriConsumer[EventProvider, ProviderEvent, ProviderEventDetails] {
-            override def accept(p: EventProvider, event: ProviderEvent, details: ProviderEventDetails): Unit = ()
-          },
-          new AutoCloseableReentrantReadWriteLock()
-        )
+        take(ep, (_, _) => ())
         ep.detach()
         false
       } catch { case _: IllegalStateException => true }
     case _ => false
   }
+
+  // The SDK words its refusal of a taken channel with `getMetadata.getName`, which itself fails for a provider with no
+  // metadata yet: still the refusal.
+  private def take(ep: EventProvider, onEvent: (ProviderEvent, ProviderEventDetails) => Unit): Unit =
+    try
+      ep.attach(
+        new TriConsumer[EventProvider, ProviderEvent, ProviderEventDetails] {
+          override def accept(p: EventProvider, event: ProviderEvent, details: ProviderEventDetails): Unit =
+            onEvent(event, details)
+        },
+        new AutoCloseableReentrantReadWriteLock()
+      )
+    catch {
+      case e: NullPointerException =>
+        throw new IllegalStateException(s"Provider ${ep.getClass.getName} is already attached.", e)
+    }
 
   /** Release a provider from the SDK's global provider registry (spec 1.8.4) — used only in the rollback-failure
     * cleanup path, mirroring what `ProviderRepository.shutDownOld` would have done on a successful rollback.

@@ -203,6 +203,11 @@ The strategy decides when the chain moves on:
 - The chain takes over its members' event channels, as the SDK does for a registered provider. A member whose channel
   something else already holds (it is also registered with an API, sits in another chain, or appears twice in this
   one) keeps it, and counts in this chain as a member that sends no events.
+- A chain with a domain-scoped member, however deeply nested, serves one domain: binding it to a second one fails with
+  the SDK's error, as it does for that member on its own. Give each domain its own chain, with its own instance of that
+  member. One such instance in two different chains is not caught: the SDK sees two providers and accepts both, and the
+  second binding initializes the member again, so both domains then serve the second one's values. A hand-built
+  `MultiProvider` does not report a domain-scoped member either.
 
 ??? note "Hand-built `MultiProvider`"
     Unlike `FeatureFlags.multiProvider`, a `new MultiProvider(...)` fails `long` reads of integer values with
@@ -306,7 +311,9 @@ A domain names a client, so different parts of an app can use different provider
   `defaultClient` is the client without a domain. Interrupting a caller does not cancel the build: the other callers,
   and the next one, get its client.
 - A domain without its own provider uses the default one. `setProvider(domain, provider)` registers one, and swaps it in
-  if the client exists.
+  if the client exists. A default provider that is domain-scoped, or a [chain](#ask-several-providers-in-order) with
+  such a member, is not shared: it serves one client, the default client included, and each further domain needs
+  `setProvider`.
 - A provider that fails or is not ready within `initTimeout` (30 seconds by default) gives
   `ProviderInitializationFailed`, and the failed client is released. The next `getClient` runs the provider's
   `initialize()` again (with its own `initTimeout`) unless the failure was `PROVIDER_FATAL`, which is final and fails at
@@ -361,7 +368,9 @@ evaluations keep going. To initialize a provider again, install a new instance.
 - A provider instance already bound to another domain of the same API is reused by the SDK: no `initialize()` runs, and
   the swap or build takes the state the provider has. In `Ready` or `Stale` it serves at once. In `Error` or `Fatal`,
   `setProvider` succeeds with that status, and a sync build fails without shutting the provider down, since it still
-  serves its other domain. A registry's domains share its default provider this way.
+  serves its other domain. A registry's domains share its default provider this way, unless it is domain-scoped, or a
+  chain with such a member: it then serves one client, the default client included, and each further domain needs
+  `setProvider`.
 - If the SDK refuses the new provider before binding it (it is attached to, or registered with, another API), nothing is
   initialized again: the previous provider keeps the state it had, and a provider still starting keeps the status it had
   before the swap (`NotReady` while an async build starts, `Error` for a timed-out swap's provider).

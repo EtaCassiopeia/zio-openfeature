@@ -955,6 +955,9 @@ object FeatureFlags extends FeatureFlagsTransactionAccessors {
     * `LinkageError`, ends the call at once. `shutdown()` reaches every child at the same time, so a child whose
     * `shutdown()` never returns keeps none of the others from shutting down. It fails with the first child's failure,
     * with an `Error` as the cause of an exception.
+    *
+    * A chain with a domain-scoped child is domain-scoped too, so it serves one domain: give each domain its own chain
+    * and its own instance of that child.
     */
   def multiProvider(
     providers: List[OFFeatureProvider],

@@ -183,6 +183,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a `Scope` of its own, as `acquire`'s provider does, closed after the stack holding it is shut down: right away for a
   stack that does not make it into service, at layer release for the one that does, whether or not the instance
   owns its API (`docs/providers.md`).
+- **A `multiProvider` chain shut down while it initializes no longer ends `Ready`** (#1189). Its `initialize()` carried
+  on and reported `Ready` over members that were shut down, so a build retried after its `initTimeout` could serve that
+  chain. A member it attached to after the shutdown kept its event channel taken, so a build on that member alone was
+  refused, and a new chain over it got none of its events. The overtaken `initialize()` now fails, and every channel is
+  released. The SDK logs that failure as an error, as for any provider (`docs/providers.md`).
 - **A build on a provider whose evicted registration is still attached is refused instead of starting a second
   `initialize()`** (#1123). The refusal of a build on a provider still initializing that no slot holds exempted a
   provider the SDK still held attached, as if a slot the library cannot see held it. The SDK's queued `shutDownOld`

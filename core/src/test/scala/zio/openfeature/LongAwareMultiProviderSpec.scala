@@ -510,7 +510,11 @@ object LongAwareMultiProviderSpec extends ZIOSpecDefault {
       },
       test("an event delivered after shutdown is not re-emitted") {
         var child: SdkPackageChild = null
-        child = new SdkPackageChild("a", onDetach = () => child.emitStale())
+        // Not waited for: the chain releases the channel under the lock that the delivery takes.
+        child = new SdkPackageChild(
+          "a",
+          onDetach = () => { child.emitProviderStale(ProviderEventDetails.builder().build()); () }
+        )
         val chain = sinkChain(child)
         val seen  = sinkOn(chain)
         chain.initialize(ctx0)

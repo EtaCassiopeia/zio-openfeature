@@ -197,9 +197,9 @@ The strategy decides when the chain moves on:
   shutting down. If a member's `shutdown()` throws, the chain's `shutdown()` fails once all of them have run, with the
   first member's failure and the others suppressed on it. An exception is thrown as it is; an `Error` arrives as the
   cause of a `RuntimeException`.
-- A member that has not started when the chain is shut down is not initialized any more, and the chain's `initialize()`
-  fails. One whose `initialize()` is running is shut down at once; if it comes up all the same, the chain's next
-  `shutdown()` shuts it down again. A `shutdown()` of the chain made from inside a member's own `shutdown()` does nothing.
+- A chain shut down while its `initialize()` is running fails that call and is not `Ready`; it can be initialized again.
+  A member that has not started by then is not initialized any more. One whose `initialize()` is running is shut down at
+  once; if it comes up all the same, the chain's next `shutdown()` shuts it down again. A `shutdown()` of the chain made from inside a member's own `shutdown()` does nothing.
 - A chain that fails to initialize, whatever the failure, has shut its members down in the same way. When no thread can
   be started for a member, as at the process's thread limit, it is shut down on the caller's thread: such members go one
   after the other, so one that never returns holds up those after it.

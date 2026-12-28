@@ -94,7 +94,14 @@ object MultiProviderMemberInitSpec extends ZIOSpecDefault {
       init(chain)
       answer.countDown()
       val ended = first.ended()
-      assertTrue(running, ended, first.failure.isDefined == firstFails, member.downs.get() == 1, isReady(chain))
+      assertTrue(
+        running,
+        ended,
+        first.failure.exists(_.isInstanceOf[LongAwareMultiProvider.ShutDownDuringInitialize]) == !firstFails,
+        first.failure.isDefined,
+        member.downs.get() == 1,
+        isReady(chain)
+      )
     }
   }
 
@@ -255,10 +262,10 @@ object MultiProviderMemberInitSpec extends ZIOSpecDefault {
         assertTrue(running, ended, queued.inits.get() == 0, refusedNaming(call.failure, "queued"))
       }
     },
-    test("an overtaken initialize() that succeeds leaves the newer one's members alone") {
+    test("an overtaken initialize() whose members all start leaves the newer one's members alone") {
       overtaken(firstFails = false)
     },
-    test("an overtaken initialize() that fails leaves the newer one's members alone") {
+    test("an overtaken initialize() with a member that fails leaves the newer one's members alone") {
       overtaken(firstFails = true)
     },
     test("a further shutdown() does not overlap a member's first") {

@@ -2,7 +2,6 @@ package zio.openfeature.internal
 
 import java.util.{ArrayList, Collections, HashMap}
 import java.util.concurrent.{Callable, Executors}
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.function.{BiFunction, Function => JFunction}
 
 import dev.openfeature.sdk.{
@@ -23,6 +22,7 @@ import dev.openfeature.sdk.{
   ProviderState,
   TrackingEventDetails => OFTrackingEventDetails
 }
+import dev.openfeature.sdk.exceptions.GeneralError
 import dev.openfeature.sdk.multiprovider.{MultiProvider, MultiProviderMetadata, Strategy => SdkStrategy}
 import zio.openfeature.MultiProviderStrategy
 
@@ -70,10 +70,11 @@ final private[openfeature] class LongAwareMultiProvider(
 
   private val hookExecutor = new MultiProviderHookExecutor()
 
-  // Guards `current` and everything in a `Cycle`. Nothing waits, attaches or calls a member while holding it.
+  // Guards `current`, everything in a `Cycle`, and `attachedTo`: the members, by position, whose event channel this
+  // chain holds. Nothing waits, attaches or calls a member while holding it; detaching only clears a reference.
   private val lock       = new Object
   private var current    = new Cycle(children.size)
-  private val attachedTo = Array.fill(children.size)(new AtomicBoolean(false))
+  private val attachedTo = Array.fill(children.size)(false)
 
   // Held around each `shutdown()` of a member, so that two never overlap: one per member instance, by position. Taken
   // before `lock`, never while holding it.
@@ -108,11 +109,16 @@ final private[openfeature] class LongAwareMultiProvider(
     // Initialization succeeding makes every child READY, as the SDK does for a provider whatever it emitted meanwhile,
     // so a child's status event during it is not re-emitted. Nor is the chain's READY: the SDK reports it once this
     // returns.
-    lock.synchronized {
-      cycle.setAll(ProviderState.READY)
-      cycle.running = true
-      cycle.initializing -= 1
+    val overtaken = lock.synchronized {
+      if (!cycle.ended) {
+        cycle.setAll(ProviderState.READY)
+        cycle.running = true
+        cycle.initializing -= 1
+      }
+      cycle.ended
     }
+    // Whoever ended the cycle has shut the members down. Returning normally would make the SDK report READY over them.
+    if (overtaken) throw new ShutDownDuringInitialize
   }
 
   // Overlapping calls with no `shutdown()` between them (a chain listed twice in another, or bound to two APIs) share a
@@ -125,7 +131,7 @@ final private[openfeature] class LongAwareMultiProvider(
 
   private def attachMembers(): Unit =
     children.asScala.zipWithIndex.foreach { case (child, i) =>
-      if (!attachedTo(i).get()) {
+      if (!lock.synchronized(attachedTo(i))) {
         // A member whose event channel something else holds — the fallback `fromAcquireAsync` composes while its
         // switch still serves it, a provider also registered with an API, or a member listed twice — keeps it, and
         // counts here as a member that sends no events.
@@ -134,7 +140,11 @@ final private[openfeature] class LongAwareMultiProvider(
             EventProviderAccess.attach(child, (event, details) => onChildEvent(i, event, details))
             true
           } catch { case _: IllegalStateException => false }
-        if (attached) attachedTo(i).set(true)
+        // Shut down meanwhile: nothing would release the channel. A newer initialization keeps it, though: it may have
+        // tried this member already, and been refused because this call held the channel.
+        if (attached) lock.synchronized {
+          if (current.ended) EventProviderAccess.detach(child) else attachedTo(i) = true
+        }
       }
     }
 
@@ -190,24 +200,22 @@ final private[openfeature] class LongAwareMultiProvider(
   override def shutdown(): Unit =
     if (!shuttingDown.get().exists(_ eq this)) shutDownMembers(endIf(_ => true))
 
-  // Ends the current cycle if `which` holds for it, and returns the positions of the members to shut down.
-  private def endIf(which: Cycle => Boolean): List[Int] = {
-    val due = lock.synchronized {
-      val cycle = current
-      if (!which(cycle)) Nil
-      else if (!cycle.ended) {
-        cycle.ended = true
-        cycle.running = false
-        cycle.state = ProviderState.NOT_READY
-        children.asScala.indices.toList
-      } else {
-        val up = cycle.upSince.indices.filter(i => cycle.upSince(i) || leftUp(children.get(i))).toList
-        up.foreach(cycle.upSince(_) = false)
-        up
-      }
+  // Ends the current cycle if `which` holds for it, and returns the positions of the members to shut down. The event
+  // channels are released in the same step, so an initialize() that starts after it finds every one of them free.
+  private def endIf(which: Cycle => Boolean): List[Int] = lock.synchronized {
+    val cycle = current
+    if (!which(cycle)) Nil
+    else if (!cycle.ended) {
+      cycle.ended = true
+      cycle.running = false
+      cycle.state = ProviderState.NOT_READY
+      children.asScala.indices.foreach(detach)
+      children.asScala.indices.toList
+    } else {
+      val up = cycle.upSince.indices.filter(i => cycle.upSince(i) || leftUp(children.get(i))).toList
+      up.foreach(cycle.upSince(_) = false)
+      up
     }
-    due.foreach(detach)
-    due
   }
 
   // Whether this chain was shut down and has a member that came up since. Not when it has been initialized again: it is
@@ -223,8 +231,12 @@ final private[openfeature] class LongAwareMultiProvider(
   // domain too: the SDK would otherwise bind it to a second one and never initialize the member for it.
   override def isDomainScoped(): Boolean = children.asScala.exists(_.isDomainScoped())
 
+  // Called holding `lock`.
   private def detach(index: Int): Unit =
-    if (attachedTo(index).compareAndSet(true, false)) EventProviderAccess.detach(children.get(index))
+    if (attachedTo(index)) {
+      attachedTo(index) = false
+      EventProviderAccess.detach(children.get(index))
+    }
 
   // Re-emitted outside `lock`, on the chain's own emitter, which the SDK runs unordered anyway: the order between two
   // children's changes is best-effort.
@@ -430,6 +442,12 @@ private[openfeature] object LongAwareMultiProvider {
 
   final private class MemberShutdownError(error: Throwable)
       extends RuntimeException(s"a member's shutdown() threw ${error.getClass.getName}", error)
+
+  /** What a chain's `initialize()` fails with when a `shutdown()` ended it although every member returned. Not fatal:
+    * the chain can be initialized again.
+    */
+  final class ShutDownDuringInitialize
+      extends GeneralError("the multi-provider chain was shut down while its initialize() was running")
 
   /** One initialization of a chain and what follows it, up to the next. All of it is guarded by the chain's `lock`.
     * Members are indexed by position: two may be equal but distinct.

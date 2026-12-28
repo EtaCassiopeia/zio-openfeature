@@ -66,7 +66,7 @@ final private[openfeature] class Evaluator(
       levels      <- state.contextLevels.get
       ambient     <- contextSource.current
       fiberLocal  <- state.fiberContextRef.get
-      transaction <- state.transactionRef.get
+      transaction <- state.openTransaction
       txContext = transaction.map(_.context).getOrElse(EvaluationContext.empty)
     } yield levels.global
       .merge(txContext)
@@ -128,7 +128,7 @@ final private[openfeature] class Evaluator(
     // deterministic tests without a live provider, and forcing known-safe values while a provider is down). So the gate
     // is pushed down onto the provider-hitting paths (`evaluateFromClient` here, `evaluateAndCache` in
     // `evaluateWithTransaction`) rather than run up front.
-    probe.at(Point.TransactionLookup) *> state.transactionRef.get.flatMap {
+    probe.at(Point.TransactionLookup) *> state.openTransaction.flatMap {
       case Some(ts) => evaluateWithTransaction(key, default, context, ts, timeout)
       case None     => gated(evaluateFromClient(key, default, context, timeout))
     }

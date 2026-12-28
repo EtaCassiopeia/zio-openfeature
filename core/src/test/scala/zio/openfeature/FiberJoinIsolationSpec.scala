@@ -258,9 +258,10 @@ object FiberJoinIsolationSpec extends ZIOSpecDefault {
             .fork
           first <- request.await.flatMap(exit => exit)
           tx    <- ff.transactionEither(overrides = Map("flag" -> "second override")) {
-            release.succeed(()) *> first.result.join *> ff.string("flag", "default")
+            release.succeed(()) *> first.result.join.zip(ff.string("flag", "default"))
           }
-        } yield assertTrue(tx.result == "second override", tx.allFlagKeys == Set("flag"))
+          (forked, joiner) = tx.result
+        } yield assertTrue(forked == "nobody", joiner == "second override", tx.allFlagKeys == Set("flag"))
       }
     },
     matrixSuite("a direct", instance.map(ff => (_: String) => Exit.succeed(ff))),

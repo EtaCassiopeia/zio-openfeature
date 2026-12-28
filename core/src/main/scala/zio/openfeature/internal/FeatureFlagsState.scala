@@ -14,7 +14,17 @@ final case class FeatureFlagsState(
   // setProvider, watchdog, shutdown) already goes through this ref, so `.changes` sees all of them with no extra
   // wiring. `awaitReady` consumes `.changes`; the ref still behaves as a Ref for all existing set/get/modify callers.
   statusRef: SubscriptionRef[ProviderStatus]
-)
+) {
+
+  /** The transaction this fiber is in. A fiber forked in a transaction keeps the ref's value after the block has
+    * returned, so an ended transaction counts as none.
+    */
+  private[openfeature] def openTransaction: UIO[Option[TransactionState]] =
+    transactionRef.get.flatMap {
+      case Some(ts) => ts.isOpen.map(open => if (open) Some(ts) else None)
+      case None     => ZIO.none
+    }
+}
 
 /** The global and the client context, as of one moment. */
 final private[openfeature] case class ContextLevels(global: EvaluationContext, client: EvaluationContext)

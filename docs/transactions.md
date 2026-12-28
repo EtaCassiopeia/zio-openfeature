@@ -116,7 +116,8 @@ as middleware around code that may open its own.
 
 !!! warning
     Under `Reuse` the inner call's `overrides`, `context` and `cacheEvaluations` are ignored, and its result describes
-    the outer transaction so far.
+    the outer transaction so far. The transaction ends when the outer block returns, also for a fiber still inside an
+    inner one.
 
 ## Fibers
 
@@ -127,6 +128,11 @@ joining fiber stays in its own, or in none.
 ```scala
 --8<-- "Transactions.scala:fibers"
 ```
+
+A forked fiber is in the transaction until the block returns, however it ends. One still running after that is in no
+transaction: it reads from the provider, its reads are not recorded, and it can open a transaction of its own. A read
+already under way when the block returns finishes with the context it started with and is not recorded. To keep the overrides for a
+fiber, keep the block open, for example by joining the fiber inside it.
 
 ## Is there a transaction?
 

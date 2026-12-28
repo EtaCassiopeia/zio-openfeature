@@ -288,6 +288,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   slot off such a provider while another domain slot still holds it, and the API then shuts down before the SDK has
   decided about it on its executor, the OpenFeature Java SDK (1.23.0) shuts it down a second time. Make its
   `shutdown()` safe to call twice. Providers the library wraps are unaffected (#1019).
+- **A transaction ends when its block returns, also for the fibers forked in it** (#1158). A fiber still running after
+  the block, such as a background job started in a request's transaction, was served the transaction's overrides and
+  cached values for the rest of its life, so it never saw a flag change for a key the request had read. Its reads went
+  into a result already returned, and it could not open a transaction of its own. Such a fiber is now in no transaction.
+  A read already under way when the block returns finishes, but is not recorded. **Behaviour change:** a detached fiber
+  that relied on the overrides, cached values or the transaction's `context` no longer gets them, for example in a test
+  that forks a service in the block and lets the block end. Keep the block open, or set the flag on the provider
+  (`docs/transactions.md`).
 - **A circuit breaker made with `CircuitBreakerProvider.scoped` answers as soon as its delegate does.** Since 2.0.0
   every call through it took the full `evaluationTimeout`, and a hung provider was not bounded. The same held in
   uninterruptible regions, such as a finalizer or the `acquire` of a resource, for flag reads and `awaitReady`, and a

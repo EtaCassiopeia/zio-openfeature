@@ -255,6 +255,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   provider's name. Every READY, ERROR, STALE and configuration change from the chain then went out under its real
   name and was dropped as another provider's, so the status never followed it. A wrapper now has no name while the
   provider it wraps has none, at any depth. Introduced in 2.2.1 (#984).
+- **The metrics hooks report one evaluation once** (#1168). When a hook registered before `FeatureHook.metrics` or
+  `metricsDetailed` died in `after`, one evaluation was reported as a success and then as a failure. A success was also
+  reported for an evaluation interrupted in another hook's `after`, and a success callback that threw was called again
+  with a failure. A success is now reported from `finallyAfter`, so a hook that wraps one of these must forward that
+  stage too, with the resolution.
 - **A provider's `StackOverflowError` from `initialize()` fails the build instead of killing it.** An overflow that
   came after the build had started waiting on `initialize()` reached the build's fiber as a fatal error, and the build
   died with a defect rather than failing with a `GeneralError`. `DeferredProvider` also no longer replaces its

@@ -188,7 +188,8 @@ object FeatureHook {
       Clock.nanoTime.map(end => Duration.fromNanos(end - ctx.hookData.get(startKey).getOrElse(end)))
   }
 
-  private val composeIds = new java.util.concurrent.atomic.AtomicLong(0L)
+  // Numbers the keys that must be unique to one hook.
+  private val keyIds = new java.util.concurrent.atomic.AtomicLong(0L)
 
   /** Run `hooks` as one hook: `before` in order, the other stages in reverse.
     *
@@ -225,7 +226,7 @@ object FeatureHook {
   private def composed(select: FlagValueType => List[FeatureHook]): FeatureHook = new FeatureHook {
     // The key is unique to this composite, so two composites handed the same HookData never read each other's hooks.
     private val selectedKey =
-      TypedKey[List[(FeatureHook, HookData)]](s"zio.openfeature.compose.selected.${composeIds.incrementAndGet()}")
+      TypedKey[List[(FeatureHook, HookData)]](s"zio.openfeature.compose.selected.${keyIds.incrementAndGet()}")
 
     // The hooks that run in this evaluation, each with its own HookData (a hook listed twice gets two). Decided by the
     // first stage that asks and kept in the HookData this composite was given, so every stage runs the same hooks.
@@ -412,19 +413,18 @@ object FeatureHook {
       }
   }
 
+  /** A metrics hook that reports each evaluation at most once: the flag key, the duration, and whether it succeeded.
+    *
+    * `metricsDetailed` with a smaller callback: it reports when and what that one does.
+    *
+    * @param onEvaluation
+    *   Called with the flag key, the duration, and `false` if the `error` stage ran
+    */
   def metrics(onEvaluation: (String, Duration, Boolean) => UIO[Unit]): FeatureHook =
-    new FeatureHook {
-      private val stopwatch = new Stopwatch("metrics")
-
-      override def before(ctx: HookContext, hints: HookHints): UIO[Option[EvaluationContext]] =
-        stopwatch.start(ctx).as(None)
-
-      override def after[A](ctx: HookContext, details: FlagResolution[A], hints: HookHints): UIO[Unit] =
-        stopwatch.elapsed(ctx).flatMap(onEvaluation(ctx.flagKey, _, true))
-
-      override def error(ctx: HookContext, err: FeatureFlagError, hints: HookHints): UIO[Unit] =
-        stopwatch.elapsed(ctx).flatMap(onEvaluation(ctx.flagKey, _, false))
-    }
+    metricsDetailed(
+      onSuccess = (ctx, _, duration) => onEvaluation(ctx.flagKey, duration, true),
+      onError = (ctx, _, duration) => onEvaluation(ctx.flagKey, duration, false)
+    )
 
   /** A detailed metrics hook that provides full evaluation context for building rich metric tags.
     *
@@ -432,6 +432,14 @@ object FeatureHook {
     * access to the full `HookContext` (flag key, type, provider, client metadata) and
     * `FlagResolution`/`FeatureFlagError`. This makes it easy to integrate with any metrics system that needs structured
     * tags.
+    *
+    * Each evaluation is reported at most once. A failure is reported from `error`. A success is reported from
+    * `finallyAfter`, once every `after` hook has run, so an answer that another hook's `after` rejects counts as a
+    * failure only. An evaluation interrupted before its report is not reported. A hook that wraps this one must forward
+    * `finallyAfter` with the resolution too, or no success is reported.
+    *
+    * The duration runs from this hook's `before` to its `after` or `error`. It is zero when this hook's `before` never
+    * ran, as when a hook registered earlier died in its own.
     *
     * @param onSuccess
     *   Called after a successful evaluation with the hook context, resolution details, and duration
@@ -444,14 +452,34 @@ object FeatureHook {
   ): FeatureHook = new FeatureHook {
     private val stopwatch = new Stopwatch("metricsDetailed")
 
+    // The report of a clean answer. A hook registered earlier can still reject the answer in its own `after`, so
+    // `after` only keeps the report, `error` drops it, and `finallyAfter` makes it. The key is unique to this hook, so
+    // two metrics hooks that a wrapper hands the same HookData never take each other's report.
+    private val successKey = TypedKey[UIO[Unit]](s"metricsDetailed.success.${keyIds.incrementAndGet()}")
+
     override def before(ctx: HookContext, hints: HookHints): UIO[Option[EvaluationContext]] =
       stopwatch.start(ctx).as(None)
 
+    // `finallyAfter` runs uninterruptibly; the callback keeps the interruptibility it has here, so a caller's
+    // `.timeout` still cuts a slow one short.
     override def after[A](ctx: HookContext, details: FlagResolution[A], hints: HookHints): UIO[Unit] =
-      stopwatch.elapsed(ctx).flatMap(onSuccess(ctx, details, _))
+      ZIO.checkInterruptible { status =>
+        stopwatch.elapsed(ctx).map { duration =>
+          val report = ZIO.suspendSucceed(onSuccess(ctx, details, duration)).interruptStatus(status)
+          ctx.hookData.set(successKey, report)
+        }
+      }
 
     override def error(ctx: HookContext, err: FeatureFlagError, hints: HookHints): UIO[Unit] =
-      stopwatch.elapsed(ctx).flatMap(onError(ctx, err, _))
+      ZIO.succeed(ctx.hookData.remove(successKey)) *> stopwatch.elapsed(ctx).flatMap(onError(ctx, err, _))
+
+    // No details, or details with an error code: the evaluation did not end with the answer `after` saw.
+    override def finallyAfter(ctx: HookContext, details: Option[FlagResolution[_]], hints: HookHints): UIO[Unit] =
+      ZIO.suspendSucceed {
+        val report = ctx.hookData.get(successKey).filter(_ => details.exists(_.errorCode.isEmpty))
+        ctx.hookData.remove(successKey)
+        report.getOrElse(ZIO.unit)
+      }
   }
 
   /** Logs a warning when an evaluation's context lacks the targeting key or attributes you require. It does not reject

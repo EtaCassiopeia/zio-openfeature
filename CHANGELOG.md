@@ -178,6 +178,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   provider it replaced shut the shared one down, and a provider that cannot restart (the Optimizely provider) then
   failed every later `getClient` of the other domain. The release now leaves a provider any slot still holds, as the
   SDK does when the replacing provider succeeds (`docs/providers.md`).
+- **A multi-provider chain that has never initialized is handled like any other provider when its event channel is
+  taken** (#1184). Such a chain has no metadata, so the SDK failed with a `NullPointerException` while wording its
+  "already attached" refusal. A chain whose first build failed can now be built again, a nested chain whose channel is
+  taken no longer fails the outer one, and a failed swap rolls back to a chain registered with the API directly. A
+  build on a chain attached elsewhere, or an `extras` wrapper over one, is refused with an `IllegalStateException`.
 - **A provider the init watchdog shut down is initialized again by the registry's next `getClient` instead of served
   `Ready`** (#1110). When a domain's provider outlasted `initTimeout`, the watchdog shut it down while its
   `initialize()` still ran; that call then returned normally, the SDK recorded the registration `READY`, and the next

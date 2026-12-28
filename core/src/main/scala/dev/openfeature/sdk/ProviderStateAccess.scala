@@ -1,5 +1,7 @@
 package dev.openfeature.sdk
 
+import scala.util.Try
+
 /** Access to the package-private provider state manager, so a registration whose initialization failed can be retried.
   *
   * The SDK reuses the state manager of a provider that is already registered and initializes it only while it is
@@ -62,7 +64,9 @@ object ProviderStateAccess {
     * user's binding, or with its API's shutdown) stays attached to that dead registration, and the SDK, which attaches
     * a provider only when no slot of this API holds it, then refuses it as already attached. Only that refusal is
     * reclaimed, by detaching and binding once more: any other `IllegalStateException` (the provider live in another
-    * API, the API shutting down) propagates untouched, as does a second refusal.
+    * API, the API shutting down) propagates untouched, as does a second refusal. For a provider with no metadata yet (a
+    * `MultiProvider` that has never initialized) the SDK cannot word that refusal and throws a `NullPointerException`
+    * instead, which is reclaimed the same way when the provider has no metadata and is attached.
     *
     * `mayBind` runs first, under the lock, and refuses the binding by throwing, before anything is bound. `bound` runs
     * after it with the slot's state and whether the binding replaced a provider of the slot's own. `mayReclaim` runs on
@@ -118,6 +122,11 @@ object ProviderStateAccess {
   def alreadyAttached(e: Throwable): Boolean =
     e.isInstanceOf[IllegalStateException] && Option(e.getMessage).exists(_.endsWith("is already attached."))
 
+  // The same refusal for a provider with no metadata yet: the SDK fails on the name it words the refusal with.
+  private def refusedWithoutName(e: Throwable, provider: FeatureProvider): Boolean =
+    e.isInstanceOf[NullPointerException] && Try(provider.getMetadata == null).getOrElse(false) &&
+      EventProviderAccess.attached(provider)
+
   // The binding, and on the SDK's refusal of a provider still attached to a registration that ended, the reset and one
   // more binding. Runs under the API's write lock.
   private def bindOrReclaim(
@@ -129,7 +138,7 @@ object ProviderStateAccess {
     def bind(): Unit = if (domain == null) api.setProvider(provider) else api.setProvider(domain, provider)
     try bind()
     catch {
-      case e: IllegalStateException if alreadyAttached(e) =>
+      case e if alreadyAttached(e) || refusedWithoutName(e, provider) =>
         mayReclaim()
         EventProviderAccess.detach(provider)
         bind()

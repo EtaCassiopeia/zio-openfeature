@@ -356,7 +356,7 @@ through a public factory (`fromProvider`, `fromAcquireAsync`), or whose build fa
 instances on one API tags each line with its instance (`TraceProbe.forInstance`) and is checked as the instance its
 `Begin` names sees it (below). `LifecycleBranchesSpec` records the optional branches: a swap back refused while the
 SDK's shutdown of the provider is late, and again after the watcher shut it down itself; a rollback whose own wait
-times out, as owner and as non-owner; a hung `shutdown()` that refuses a swap back and returns late; a swap refused,
+times out, as owner and as non-owner; a rollback refused before it binds; a hung `shutdown()` that refuses a swap back and returns late; a swap refused,
 at its start and at its bind, because a sibling's swap left the SDK's shutdown of its provider queued; the API's owner
 retiring a live non-owner and tearing the API down; and a synchronous build the owner retires before it seeds. Its
 runs set up each case with holds at probe points and provider latches, and record each `setProvider` they see refused

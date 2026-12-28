@@ -115,12 +115,16 @@ final private[openfeature] class Evaluator(
       }
     }
 
+  // What takes this read back out of its transaction when an `after` hook replaces its answer.
+  private type Undo = Ref[FlagResolution[Any] => UIO[Unit]]
+
   // Context is already merged by evaluateWithDetails before entering the hook pipeline
   private def evaluateFlag[A: FlagType](
     key: String,
     default: A,
     context: EvaluationContext,
-    timeout: Option[Duration]
+    timeout: Option[Duration],
+    undo: Undo
   ): IO[EvaluationError, FlagResolution[A]] =
     // The provider-readiness gate (`gated`) applies only where the value must actually come from the
     // provider. A transaction override or a cached evaluation resolves purely locally and MUST still succeed while the
@@ -129,7 +133,7 @@ final private[openfeature] class Evaluator(
     // is pushed down onto the provider-hitting paths (`evaluateFromClient` here, `evaluateAndCache` in
     // `evaluateWithTransaction`) rather than run up front.
     probe.at(Point.TransactionLookup) *> state.openTransaction.flatMap {
-      case Some(ts) => evaluateWithTransaction(key, default, context, ts, timeout)
+      case Some(ts) => evaluateWithTransaction(key, default, context, ts, timeout, undo)
       case None     => gated(evaluateFromClient(key, default, context, timeout))
     }
 
@@ -138,7 +142,8 @@ final private[openfeature] class Evaluator(
     default: A,
     context: EvaluationContext,
     txState: TransactionState,
-    timeout: Option[Duration]
+    timeout: Option[Duration],
+    undo: Undo
   ): IO[EvaluationError, FlagResolution[A]] = {
     val flagType = FlagType[A]
     // First check for explicit overrides
@@ -148,7 +153,7 @@ final private[openfeature] class Evaluator(
           case Right(decoded) =>
             val resolution = FlagResolution.cached(key, decoded)
             FlagEvaluation.overridden(key, decoded).flatMap { eval =>
-              txState.record(eval).as(resolution)
+              txState.record(eval) *> undo.set(txState.withdraw(key, List(eval.resolution), _)).as(resolution)
             }
           case Left(reason) =>
             val actual = if (overrideValue == null) "null" else overrideValue.getClass.getSimpleName
@@ -159,20 +164,24 @@ final private[openfeature] class Evaluator(
         // Check for cached evaluation from previous call in this transaction. A usable cache hit resolves locally; only
         // the paths that must reach the provider (`evaluateAndCache`) run behind the readiness gate.
         txState.getCachedEvaluation(key).flatMap {
-          case Nil    => evaluateAndCache(key, default, context, txState, timeout)
+          case Nil    => evaluateAndCache(key, default, context, txState, timeout, undo)
           case cached =>
             fromCache[A](key, cached) match {
-              case Right(resolution) => ZIO.succeed(resolution)
-              case Left(reason)      =>
+              case Right((entry, resolution)) =>
+                txState.claim(key, entry).flatMap {
+                  case true  => undo.set(txState.withdraw(key, List(entry.evaluation.resolution), _)).as(resolution)
+                  case false => evaluateWithTransaction(key, default, context, txState, timeout, undo)
+                }
+              case Left(reason) =>
                 ZIO.logDebug(
                   s"Transaction cache for '$key' does not decode as ${flagType.typeName} ($reason); evaluating from the provider"
-                ) *> evaluateAndCache(key, default, context, txState, timeout)
+                ) *> evaluateAndCache(key, default, context, txState, timeout, undo)
             }
         }
     }
   }
 
-  /** The first cached entry that can be served to a read as `A`, as that read's resolution.
+  /** The first cached entry that can be served to a read as `A`, with that read's resolution.
     *
     * The cache holds the WIRE value, so this is the same decode the provider path runs — a custom type's domain value
     * would not decode (decode is wire → domain), and that is what used to make the cache miss on every read for such
@@ -185,30 +194,32 @@ final private[openfeature] class Evaluator(
   private def fromCache[A: FlagType](
     key: String,
     cached: List[TransactionState.Cached]
-  ): Either[String, FlagResolution[A]] = {
+  ): Either[String, (TransactionState.Cached, FlagResolution[A])] = {
     val flagType = FlagType[A]
-    cached.foldLeft[Either[String, FlagResolution[A]]](Left("nothing cached")) { (found, entry) =>
-      found.orElse {
-        // Typed, so a condition folded to a constant still leaves an `Either[String, A]` (mutation testing folds it).
-        val servable: Either[String, A] =
-          entry.wire match {
-            // Matched first: an `Object` read takes any wire value, so the marker would reach the user's `decode`.
-            case TransactionState.Unencodable(reason)              => Left(reason)
-            case wire if Evaluator.servableAs(wire, flagType.wire) => Codecs.decode(flagType, wire)
-            case wire                                              =>
-              Left(s"cached as ${wire.getClass.getSimpleName}, not from the ${flagType.wire.name} resolver")
+    cached.foldLeft[Either[String, (TransactionState.Cached, FlagResolution[A])]](Left("nothing cached")) {
+      (found, entry) =>
+        found.orElse {
+          // Typed, so a condition folded to a constant still leaves an `Either[String, A]` (mutation testing folds it).
+          val servable: Either[String, A] =
+            entry.wire match {
+              // Matched first: an `Object` read takes any wire value, so the marker would reach the user's `decode`.
+              case TransactionState.Unencodable(reason)              => Left(reason)
+              case wire if Evaluator.servableAs(wire, flagType.wire) => Codecs.decode(flagType, wire)
+              case wire                                              =>
+                Left(s"cached as ${wire.getClass.getSimpleName}, not from the ${flagType.wire.name} resolver")
+            }
+          servable.map { decoded =>
+            val prior      = entry.evaluation.resolution
+            val resolution = FlagResolution(
+              value = decoded,
+              variant = prior.variant,
+              reason = ResolutionReason.Cached,
+              metadata = prior.metadata,
+              flagKey = key
+            )
+            (entry, resolution)
           }
-        servable.map { decoded =>
-          val prior = entry.evaluation.resolution
-          FlagResolution(
-            value = decoded,
-            variant = prior.variant,
-            reason = ResolutionReason.Cached,
-            metadata = prior.metadata,
-            flagKey = key
-          )
         }
-      }
     }
   }
 
@@ -236,15 +247,38 @@ final private[openfeature] class Evaluator(
     default: A,
     context: EvaluationContext,
     txState: TransactionState,
-    timeout: Option[Duration]
+    timeout: Option[Duration],
+    undo: Undo
   ): IO[EvaluationError, FlagResolution[A]] =
     for {
       resolution <- gated(evaluateFromClient(key, default, context, timeout))
       eval       <- zio.openfeature.FlagEvaluation.evaluated(key, resolution)
-      held       <- txState.record(eval)
-      // Another read of this key may have been recorded while the provider was being called: serve that value, so
-      // every read of the transaction agrees.
-    } yield fromCache[A](key, held).getOrElse(resolution)
+      served     <- recordAndServe(key, eval, txState, undo)
+    } yield served
+
+  /** Records the provider's answer. Another read of this key may have been recorded while the provider was being
+    * called: then that value is served, so every read of the transaction agrees. When it is withdrawn before this read
+    * can claim it, this read records again.
+    */
+  private def recordAndServe[A: FlagType](
+    key: String,
+    eval: zio.openfeature.FlagEvaluation[A],
+    txState: TransactionState,
+    undo: Undo
+  ): UIO[FlagResolution[A]] = {
+    val own = eval.resolution
+    txState.record(eval).flatMap { held =>
+      // A second round finds this read's own entry among those held.
+      fromCache[A](key, held.filterNot(_.evaluation.resolution eq own)) match {
+        case Left(_)                => undo.set(txState.withdraw(key, List(own), _)).as(own)
+        case Right((entry, served)) =>
+          txState.claim(key, entry).flatMap {
+            case true  => undo.set(txState.withdraw(key, List(own, entry.evaluation.resolution), _)).as(served)
+            case false => recordAndServe(key, eval, txState, undo)
+          }
+      }
+    }
+  }
 
   private def evaluateFromClient[A: FlagType](
     key: String,
@@ -501,14 +535,18 @@ final private[openfeature] class Evaluator(
     effectiveContext(ctx)
       .tap(_ => probe.at(Point.ContextMerged))
       .flatMap { effectCtx =>
-        hookPipeline.runWithHooks(
-          key,
-          default,
-          effectCtx,
-          c => evaluateFlag(key, default, c, timeout),
-          options.hooks,
-          options.hookHints
-        )
+        Ref.make[FlagResolution[Any] => UIO[Unit]](_ => ZIO.unit).flatMap { undo =>
+          hookPipeline.runWithHooks(
+            key,
+            default,
+            effectCtx,
+            c => evaluateFlag(key, default, c, timeout, undo),
+            options.hooks,
+            options.hookHints,
+            // The transaction the read used is the one captured then: a hook can change the one this fiber is in.
+            served => undo.get.flatMap(_(served))
+          )
+        }
       }
   }
 

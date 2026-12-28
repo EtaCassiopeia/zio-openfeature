@@ -6,6 +6,9 @@ import java.time.Instant
 
 object TransactionSpec extends ZIOSpecDefault {
 
+  private val failedHook: FlagResolution[String] =
+    FlagResolution.error("flag", "fallback", ErrorCode.General, "boom")
+
   def spec = suite("TransactionSpec")(
     suite("FlagEvaluation")(
       test("evaluated creates record with wasOverridden = false") {
@@ -310,6 +313,88 @@ object TransactionSpec extends ZIOSpecDefault {
           evals.keySet == Set("flag"),
           evals.get("flag").map(e => e.value: Any) == Some("one")
         )
+      },
+      test("withdraw replaces the entry of its only reader, which is then not served") {
+        for {
+          state  <- TransactionState.make(Map.empty, EvaluationContext.empty)
+          first  <- FlagEvaluation.evaluated("flag", FlagResolution.default("flag", "one"))
+          _      <- state.record(first)
+          _      <- state.withdraw("flag", List(first.resolution), failedHook)
+          cached <- state.getCachedEvaluation("flag")
+          evals  <- state.getEvaluations
+          entry = evals.get("flag")
+        } yield assertTrue(
+          cached.isEmpty,
+          entry.map(e => e.value: Any) == Some("fallback"),
+          entry.flatMap(_.resolution.errorCode) == Some(ErrorCode.General),
+          entry.map(_.wasOverridden) == Some(false),
+          entry.map(_.timestamp) == Some(first.timestamp)
+        )
+      },
+      test("withdraw keeps an entry until each of its readers has given it back") {
+        for {
+          state <- TransactionState.make(Map.empty, EvaluationContext.empty)
+          first <- FlagEvaluation.evaluated("flag", FlagResolution.default("flag", "one"))
+          _     <- state.record(first)
+          held  <- state.getCachedEvaluation("flag")
+          again <- ZIO.foreach(held)(state.claim("flag", _))
+          _     <- state.withdraw("flag", List(first.resolution), failedHook)
+          kept  <- state.getEvaluations
+          _     <- state.withdraw("flag", List(first.resolution), failedHook)
+          gone  <- state.getEvaluations
+        } yield assertTrue(
+          again == List(true),
+          kept.get("flag").map(e => e.value: Any) == Some("one"),
+          gone.get("flag").map(e => e.value: Any) == Some("fallback")
+        )
+      },
+      test("withdraw does not count a lookup that did not claim the entry") {
+        for {
+          state <- TransactionState.make(Map.empty, EvaluationContext.empty)
+          first <- FlagEvaluation.evaluated("flag", FlagResolution.default("flag", "one"))
+          _     <- state.record(first)
+          _     <- state.getCachedEvaluation("flag")
+          _     <- state.withdraw("flag", List(first.resolution), failedHook)
+          evals <- state.getEvaluations
+        } yield assertTrue(evals.get("flag").map(e => e.value: Any) == Some("fallback"))
+      },
+      test("an entry withdrawn since it was looked up cannot be claimed, and the next record takes its place") {
+        for {
+          state  <- TransactionState.make(Map.empty, EvaluationContext.empty)
+          first  <- FlagEvaluation.evaluated("flag", FlagResolution.default("flag", "one"))
+          second <- FlagEvaluation.evaluated("flag", FlagResolution.default("flag", "two"))
+          _      <- state.record(first)
+          held   <- state.record(second)
+          _      <- state.withdraw("flag", List(first.resolution), failedHook)
+          late   <- ZIO.foreach(held)(state.claim("flag", _))
+          again  <- state.record(second)
+          evals  <- state.getEvaluations
+        } yield assertTrue(
+          held.map(_.wire) == List[Any]("one"),
+          late == List(false),
+          again.isEmpty,
+          evals.get("flag").map(e => e.value: Any) == Some("two")
+        )
+      },
+      test("withdraw ignores a resolution that is not an entry") {
+        for {
+          state <- TransactionState.make(Map.empty, EvaluationContext.empty)
+          first <- FlagEvaluation.evaluated("flag", FlagResolution.default("flag", "one"))
+          _     <- state.record(first)
+          _     <- state.withdraw("flag", List(FlagResolution.default("flag", "one")), failedHook)
+          _     <- state.withdraw("other", List(first.resolution), failedHook)
+          evals <- state.getEvaluations
+        } yield assertTrue(evals.keySet == Set("flag"), evals.get("flag").map(e => e.value: Any) == Some("one"))
+      },
+      test("withdraw leaves a closed state as it was") {
+        for {
+          state <- TransactionState.make(Map.empty, EvaluationContext.empty)
+          first <- FlagEvaluation.evaluated("flag", FlagResolution.default("flag", "one"))
+          _     <- state.record(first)
+          _     <- state.close
+          _     <- state.withdraw("flag", List(first.resolution), failedHook)
+          evals <- state.getEvaluations
+        } yield assertTrue(evals.get("flag").map(e => e.value: Any) == Some("one"))
       }
     )
   )

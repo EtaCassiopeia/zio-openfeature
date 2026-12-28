@@ -194,6 +194,10 @@ The strategy decides when the chain moves on:
   of the chain has been retried, for example by a registry's next `getClient`. A status a member reported before the
   chain was initialized again no longer changes the chain's status, however late it is delivered. A late configuration
   change still reaches your handlers, unless the chain was shut down in between.
+- A chain passes its events on one at a time, in the order its status changed, whichever members caused the changes, so
+  `providerStatus` ends on the chain's last status. None is passed on once the `shutdown()`, or the next `initialize()`,
+  that ended them has returned, unless one is held up for more than 3 seconds or that call was interrupted. For the
+  order in which your own handlers run, see [Lifecycle and events](lifecycle.md).
 - Shutting the chain down shuts down every member, all at the same time, and returns once every member's
   `shutdown()` has returned, even when the caller is interrupted: one that never returns keeps none of the others from
   shutting down. If a member's `shutdown()` throws, the chain's `shutdown()` fails once all of them have run, with the

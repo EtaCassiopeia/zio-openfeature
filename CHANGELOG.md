@@ -166,6 +166,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   state became `Failed` and `onConstructionError` ran with "provider replaced by setProvider", a call nobody made.
   The cause is now `ProviderSwapFailed(ProviderNotReady(NotReady))`, which a callback can match to skip its own
   shutdown. A user `setProvider` that wins the switch is reported as before (`docs/providers.md`).
+- **A status a member reported before a `multiProvider` chain was initialized again no longer changes the chain's new
+  status** (#1195). An `ERROR`, `FATAL` or `STALE` still on its way when a failed `setProvider` rolled back to the
+  chain, or a registry retried it, was applied to the healthy chain and stayed until that member reported again; after a
+  `FATAL` every evaluation failed until the next `setProvider`. A late configuration change is still forwarded, unless
+  the chain was shut down in between (`docs/providers.md`).
 - **A provider whose `shutdown()` never returns no longer keeps the other members of a `multiProvider` chain from
   shutting down** (#1125). The chain shut its members down one after another on the caller's thread, so a hung real
   provider kept `fromAcquireAsync`'s fresh fallback, the next member of the default compose, from ever being shut

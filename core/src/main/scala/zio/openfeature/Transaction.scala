@@ -79,6 +79,8 @@ final private[openfeature] case class TransactionState(
     * replaced, and an error-coded answer is not added next to one. Returns the servable entries held before this call,
     * so that a read which lost the race can be served the one already there. Once closed it stores nothing and returns
     * `Nil`, so the caller serves its own answer.
+    *
+    * An entry counts the reads it answered, for [[withdraw]]: the one that stored it, and each that [[claim]]ed it.
     */
   def record[A](evaluation: FlagEvaluation[A])(implicit flagType: FlagType[A]): UIO[List[TransactionState.Cached]] = {
     // Encoded outside the `modify` closure: it may re-run its function on a lost CAS, and `encode` is user code.
@@ -90,16 +92,62 @@ final private[openfeature] case class TransactionState(
       else {
         // Nothing is held against an override, which is always the latest read.
         val held =
-          if (evaluation.wasOverridden) ListMap.empty[WireType, TransactionState.Cached]
+          if (evaluation.wasOverridden) ListMap.empty[WireType, TransactionState.Held]
           else servableEntries(recorded.entries, evaluation.key)
         val keep = held.contains(group) || (held.nonEmpty && evaluation.resolution.errorCode.isDefined)
         val next =
           if (keep) recorded
-          else recorded.copy(entries = recorded.entries + (evaluation.key -> (held + (group -> entry))))
-        (held.values.toList, next)
+          else {
+            val stored = held + (group -> TransactionState.Held(entry, readers = 1))
+            recorded.copy(entries = recorded.entries + (evaluation.key -> stored))
+          }
+        (held.values.map(_.cached).toList, next)
       }
     }
   }
+
+  /** Counts a read that is about to be served `entry`. `false` when the entry was withdrawn since the read looked it
+    * up: the read has to look again. A closed transaction no longer changes, so nothing is counted there.
+    */
+  def claim(key: String, entry: TransactionState.Cached): UIO[Boolean] =
+    evaluated.modify { recorded =>
+      val held = recorded.entries.getOrElse(key, ListMap.empty[WireType, TransactionState.Held])
+      held.find { case (_, h) => h.cached eq entry } match {
+        case Some((group, h)) if recorded.open =>
+          val counted = held + (group -> h.copy(readers = h.readers + 1))
+          (true, recorded.copy(entries = recorded.entries + (key -> counted)))
+        case found => (found.isDefined, recorded)
+      }
+    }
+
+  /** Takes back a read whose caller was not given its answer: `served`, what the caller got instead, carries an error
+    * code. `used` is what that read stored or claimed. An entry that answered no other read is dropped, and when that
+    * leaves the key with none, `served` is recorded in its place, which like any error-coded answer is never served. A
+    * closed transaction no longer changes.
+    */
+  def withdraw(key: String, used: List[FlagResolution[Any]], served: FlagResolution[Any]): UIO[Unit] =
+    evaluated.update { recorded =>
+      recorded.entries.get(key) match {
+        case Some(held) if recorded.open =>
+          val left = held
+            .map { case (group, h) =>
+              val taken = used.exists(_ eq h.cached.evaluation.resolution)
+              group -> (if (taken) h.copy(readers = h.readers - 1) else h)
+            }
+            .filter { case (_, h) => h.readers > 0 }
+          val next =
+            if (left.nonEmpty) left
+            else {
+              val (group, first) = held.head
+              val was            = first.cached.evaluation
+              val evaluation     = FlagEvaluation(key, served.value, served, was.wasOverridden, was.timestamp)
+              // Never served, so it needs no wire form.
+              ListMap(group -> TransactionState.Held(TransactionState.Cached(evaluation, wire = null), readers = 1))
+            }
+          recorded.copy(entries = recorded.entries + (key -> next))
+        case _ => recorded
+      }
+    }
 
   /** Ends the transaction: from here on nothing is recorded or served from the cache, and the entries no longer change.
     */
@@ -119,15 +167,15 @@ final private[openfeature] case class TransactionState(
     */
   def getCachedEvaluation(key: String): UIO[List[TransactionState.Cached]] =
     evaluated.get.map { recorded =>
-      if (recorded.open) servableEntries(recorded.entries, key).values.toList else Nil
+      if (recorded.open) servableEntries(recorded.entries, key).values.map(_.cached).toList else Nil
     }
 
   private def servableEntries(
-    entries: Map[String, ListMap[WireType, TransactionState.Cached]],
+    entries: Map[String, ListMap[WireType, TransactionState.Held]],
     key: String
-  ): ListMap[WireType, TransactionState.Cached] = {
-    val held = entries.getOrElse(key, ListMap.empty[WireType, TransactionState.Cached])
-    held.filter { case (_, c) => cacheEvaluations && c.evaluation.resolution.errorCode.isEmpty }
+  ): ListMap[WireType, TransactionState.Held] = {
+    val held = entries.getOrElse(key, ListMap.empty[WireType, TransactionState.Held])
+    held.filter { case (_, h) => cacheEvaluations && h.cached.evaluation.resolution.errorCode.isEmpty }
   }
 
   /** One evaluation per key: the first recorded one without an error code, or the latest where there is none. */
@@ -139,9 +187,9 @@ final private[openfeature] case class TransactionState(
     evaluated.get.map(recorded => if (recorded.open) Some(onePerKey(recorded.entries)) else None)
 
   private def onePerKey(
-    entries: Map[String, ListMap[WireType, TransactionState.Cached]]
+    entries: Map[String, ListMap[WireType, TransactionState.Held]]
   ): Map[String, FlagEvaluation[_]] =
-    entries.map { case (k, held) => k -> held.values.head.evaluation }
+    entries.map { case (k, held) => k -> held.values.head.cached.evaluation }
 
   def toResult[A](result: A): UIO[TransactionResult[A]] =
     getEvaluations.map { evals =>
@@ -161,10 +209,13 @@ private[openfeature] object TransactionState {
     */
   final case class Cached(evaluation: FlagEvaluation[_], wire: Any)
 
+  /** An entry and how many reads it answered: [[TransactionState.withdraw]] replaces it only when none is left. */
+  final case class Held(cached: Cached, readers: Int)
+
   /** What the transaction has recorded, and whether its block is still running. One value, so that a record and the
     * close are ordered: a read is either in the entries the result is built from or not recorded at all.
     */
-  final case class Recorded(entries: Map[String, ListMap[WireType, Cached]], open: Boolean)
+  final case class Recorded(entries: Map[String, ListMap[WireType, Held]], open: Boolean)
 
   /** Stands in for the wire form of a value whose `encode` threw: the evaluation is recorded, and never served from the
     * cache.

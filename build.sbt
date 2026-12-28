@@ -317,6 +317,7 @@ lazy val core = (project in file("core"))
         ProblemMatcher.make("zio.openfeature.internal.FeatureFlagsState.*"),
         ProblemMatcher.make("zio.openfeature.internal.FeatureFlagsFactories.build"),
         ProblemMatcher.make("zio.openfeature.internal.HookPipeline.<init>"), // non-public: private[openfeature]
+        ProblemMatcher.make("zio.openfeature.internal.HookPipeline.runWithHooks"),
         ProblemMatcher.make(
           "zio.openfeature.internal.HookPipeline.<init>$default$5"
         ), // non-public: private[openfeature]

@@ -5,6 +5,7 @@ import java.util.concurrent.{Callable, CountDownLatch, Executors}
 import java.util.function.{BiFunction, Function => JFunction}
 
 import dev.openfeature.sdk.{
+  Awaitable,
   ClientMetadata,
   ErrorCode => OFErrorCode,
   EventProviderAccess,
@@ -77,8 +78,13 @@ final private[openfeature] class LongAwareMultiProvider(
   // it; detaching only clears a reference.
   private val lock       = new Object
   private var shutDowns  = 0
-  private var current    = new Cycle(0, children.size, shutDowns)
+  private var current    = new Cycle(0, children.size, shutDowns, emitFrom)
   private val attachedTo = Array.fill(children.size)(false)
+
+  // The lanes of cycles that are over, still to be closed: guarded by `lock`. They are closed holding `closingLanes`,
+  // which is taken without `lock`; nothing waits for a lane while holding `lock`.
+  private var retired      = List.empty[OrderedEmitter]
+  private val closingLanes = new Object
 
   // The rounds of member shutdowns still running, in any cycle. Guarded by `lock`.
   private var closings = List.empty[Closing]
@@ -102,6 +108,8 @@ final private[openfeature] class LongAwareMultiProvider(
   override def initialize(ctx: OFEvaluationContext, domain: String): Unit = {
     val cycle = beginCycle()
     try {
+      // Before any member can report under this cycle: nothing of an earlier one arrives after that.
+      closeRetiredLanes()
       attachMembers()
       initializeMembers(cycle, ctx, domain)
     } catch {
@@ -137,7 +145,8 @@ final private[openfeature] class LongAwareMultiProvider(
   private def beginCycle(): Cycle = lock.synchronized {
     if (current.ended || current.initializing == 0) {
       attachedTo.indices.foreach(detach)
-      current = new Cycle(current.number + 1, children.size, shutDowns)
+      retired = current.lane :: retired
+      current = new Cycle(current.number + 1, children.size, shutDowns, emitFrom)
     }
     current.initializing += 1
     current
@@ -257,10 +266,13 @@ final private[openfeature] class LongAwareMultiProvider(
     }
   }
 
-  // Shuts down the members of a round, and marks it done before its maker waits for anyone else's: two calls never wait
-  // for each other.
+  // Shuts down the members of a round, waits for an event still on its way to the owner, and marks the round done
+  // before its maker waits for anyone else's: two calls never wait for each other.
   private def run(closing: Closing): Unit =
-    try shutDownMembers(closing)
+    try
+      // The members first: an owner stuck in its callback must not delay their shutdown.
+      try shutDownMembers(closing)
+      finally closeRetiredLanes()
     finally {
       lock.synchronized { closings = closings.filterNot(_ eq closing) }
       closing.done.countDown()
@@ -305,6 +317,7 @@ final private[openfeature] class LongAwareMultiProvider(
       shutDowns += 1
       cycle.running = false
       cycle.state = ProviderState.NOT_READY
+      retired = cycle.lane :: retired
       children.asScala.indices.foreach(detach)
       round(children.asScala.indices.toList, ends = true)
     } else {
@@ -337,42 +350,54 @@ final private[openfeature] class LongAwareMultiProvider(
       EventProviderAccess.detach(children.get(index))
     }
 
-  // Re-emitted outside `lock`, on the chain's own emitter, which the SDK runs unordered anyway: the order between two
-  // children's changes is best-effort.
+  // Enqueued under `lock`, in the step that changes the status, so the owner receives the chain's changes in the order
+  // the chain made them, whichever members caused them.
   private def onChildEvent(cycle: Cycle, index: Int, event: OFProviderEvent, details: ProviderEventDetails): Unit =
     event match {
       case OFProviderEvent.PROVIDER_CONFIGURATION_CHANGED =>
         // Still true after a new initialization, unless the member was shut down in between and has loaded its flags
-        // again.
-        if (lock.synchronized(current.running && cycle.after == shutDowns)) {
-          emit(event, details)
-          ()
-        }
+        // again. On the current cycle's lane: this event's own cycle may have been replaced, and its lane closed.
+        lock.synchronized(if (current.running && cycle.after == shutDowns) current.lane.enqueue(event, details))
       case status =>
+        // Read outside `lock`: the details are the member's.
         val reported = status match {
           case OFProviderEvent.PROVIDER_READY                                             => ProviderState.READY
           case OFProviderEvent.PROVIDER_STALE                                             => ProviderState.STALE
           case _ if details != null && details.getErrorCode == OFErrorCode.PROVIDER_FATAL => ProviderState.FATAL
           case _                                                                          => ProviderState.ERROR
         }
-        val changedTo = lock.synchronized {
+        lock.synchronized {
           // A status from before the chain was initialized again is superseded by that initialization.
-          if ((cycle ne current) || !cycle.running) None
-          else {
+          if ((cycle eq current) && cycle.running) {
             cycle.members(index) = reported
             val next = aggregateOf(cycle.members.toSeq)
-            if (next == cycle.state) None
-            else {
+            if (next != cycle.state) {
               cycle.state = next
-              Some(next)
+              eventFor(next).foreach(cycle.lane.enqueue(_, details))
             }
           }
         }
-        changedTo.flatMap(eventFor).foreach { e =>
-          emit(e, details)
-          ()
-        }
     }
+
+  // A lane's emit step. Once its cycle is over, what is still queued is dropped, except a configuration change when the
+  // chain was initialized again without a shutdown: the owner still has to learn of that one.
+  private def emitFrom(cycle: Cycle, event: OFProviderEvent, details: ProviderEventDetails): Awaitable = {
+    val due = lock.synchronized {
+      cycle.after == shutDowns && (event == OFProviderEvent.PROVIDER_CONFIGURATION_CHANGED || (cycle eq current))
+    }
+    if (due) emit(event, details) else Awaitable.FINISHED
+  }
+
+  // Waits for the emission on its way in each lane that is over, up to the lane's own bound. A second `close()` of a
+  // lane returns at once, so the monitor is what makes an overlapping call wait as well.
+  private def closeRetiredLanes(): Unit = closingLanes.synchronized {
+    val lanes = lock.synchronized {
+      val all = retired
+      retired = Nil
+      all
+    }
+    lanes.foreach(_.close())
+  }
 
   private val captured = new ThreadLocal[Captured]()
 
@@ -549,7 +574,14 @@ private[openfeature] object LongAwareMultiProvider {
     * Members are indexed by position: two may be equal but distinct. `after` is how many of the chain's cycles had been
     * shut down when this one started.
     */
-  final private class Cycle(val number: Int, size: Int, val after: Int) {
+  final private class Cycle(
+    val number: Int,
+    size: Int,
+    val after: Int,
+    emit: (Cycle, OFProviderEvent, ProviderEventDetails) => Awaitable
+  ) {
+    // The events this cycle sends the chain's owner, in order.
+    val lane = new OrderedEmitter((event, details, _) => emit(this, event, details))
     // Shut down: no member's initialize() starts after it.
     var ended = false
     // The initialize() calls of this cycle that have not succeeded yet.

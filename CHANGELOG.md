@@ -115,6 +115,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Error`. The callback is now bound to the cycle and the delegate it was attached for, checked and enqueued under the
   wrapper's lock, and a new cycle attaches a fresh one even when the last cycle's shutdown still runs. An event an
   earlier cycle's lane still holds when the next `initialize()` enters is dropped rather than emitted.
+- **A `multiProvider` chain's events reach its owner in the order the chain made them, and none after the chain is over**
+  (#1193). Each event was handed to a thread pool, so two status changes made close together could arrive swapped and
+  leave the slot on the older one, and one still on its way could reach the owner after the chain was shut down or
+  initialized again. A chain now sends its events one at a time, and `shutdown()` and `initialize()` wait up to
+  3 seconds for the one on its way. A queued configuration change is still delivered when a failed `setProvider` rolls
+  back to the chain (`docs/providers.md`).
 - **A provider event that arrives between a registration's binding and the SDK's init task no longer costs that
   registration its `initialize()`** (#1136). The SDK calls `initialize()` only if the new registration is still
   `NOT_READY` when its task runs, so a READY the provider reported from its own thread in that window made the SDK

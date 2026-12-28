@@ -1,7 +1,9 @@
 # Event lane model
 
 `Lane.tla` is a PlusCal model of `OrderedEmitter` (`core/.../internal/OrderedEmitter.scala`), the single-thread lane
-that `ManagedProvider`, `CachingProvider` and `CircuitBreakerProvider` re-emit their events through. Its environment is
+that `ManagedProvider`, `CachingProvider` and `CircuitBreakerProvider` re-emit their events through, as does the
+multi-provider chain (`LongAwareMultiProvider`), which has one per initialization and closes it in `shutdown()` and in
+the next `initialize()`, never holding its own lock while it waits. Its environment is
 the OpenFeature Java SDK's (1.23.0) emitter pools and API lock. It checks the lane's two claims: the slot's state is
 written in the order the wrapper received the events, and the lane cannot deadlock with the SDK's lock. It also checks
 `ManagedProvider`'s hold on its lane (`Gated`): an event must not reach the state manager a `setProvider` bind just made

@@ -287,6 +287,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   between was never retired: it bound, reported `Ready`, and on the global API went on to answer with the next owner's
   provider. Such a build now fails with an `IllegalStateException` before it binds anything; build again once the
   owner's shutdown has returned.
+- **A `multiProvider` chain takes into account what a started member reports while another one still initializes**
+  (#1194). Such a report was lost, and the chain came up `Ready` over a member in `ERROR`, `FATAL` or `STALE`. **A sync
+  build of a chain can therefore fail where it used to start**: it does when a member is in `ERROR` or `FATAL` once the
+  last one has started, with that member's message, as a single provider's build does. Use `fromProviderAsync` to start
+  anyway: the status is `Error` and recovers with the member. A registry's `getClient` fails in the same way, and the
+  next one initializes the chain again. So does the start of a `fromAcquireAsync` layer whose fallback is such a chain:
+  give it a fallback that cannot fail. A configuration change reported during the start is
+  delivered too, and the async build's `initTimeout` no longer stops a provider that has initialized and then reported
+  an error (`docs/providers.md`).
 - **A provider shut down before its queued `initialize()` started is no longer initialized afterwards.** A swap that
   timed out while the SDK still held its provider's `initialize()` unstarted left that call queued. When the swap after
   it failed, or succeeded, the provider was shut down first, by the library or by the SDK, and the queued call then

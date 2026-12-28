@@ -24,8 +24,9 @@ object ProviderStateAccess {
     *
     * A provider shut down since its last `initialize()` started (`shutDownSinceInit`) is initialized again whatever the
     * manager reports, since a `READY` it records then is the shut-down provider's: the manager is reset through its
-    * `shutdown()`, run inside `resetQuietly`, and initialized afresh. `refuseReset` runs first, under the same lock,
-    * and a failure it returns is thrown instead, with the manager left as it is.
+    * `shutdown()`, run inside `resetQuietly`, and initialized afresh. The caller says the same of a provider whose
+    * `initialize()` returned with it in `ERROR`, which the manager takes for a success. `refuseReset` runs first, under
+    * the same lock, and a failure it returns is thrown instead, with the manager left as it is.
     *
     * Concurrent retries of one manager are serialized: the manager keeps reporting `ERROR` while a retry runs, so a
     * second caller would otherwise skip it and register against that stale `ERROR`. The SDK emits no `PROVIDER_READY`
@@ -148,6 +149,12 @@ object ProviderStateAccess {
   /** Whether `domain`'s slot (the default slot when `domain` is null) holds this exact `provider`. */
   def boundIn(api: OpenFeatureAPI, domain: String, provider: FeatureProvider): Boolean =
     api.getFeatureProviderStateManager(domain).getProvider eq provider
+
+  /** The state `manager` holds, when it is one of the SDK's state managers. */
+  def stateOf(manager: AnyRef): Option[ProviderState] = manager match {
+    case known: FeatureProviderStateManager => Some(known.getState)
+    case _                                  => None
+  }
 
   /** A reader for the state of the manager `domain`'s slot (the default slot when `domain` is null) holds for
     * `provider`, or `None` when the slot holds another provider. The reader keeps reporting that manager's state after

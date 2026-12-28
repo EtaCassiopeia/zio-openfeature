@@ -24,6 +24,11 @@
 (* has cancelled the call.  An emission reported under the registration   *)
 (* the bind replaced is dropped too: the new one's initialize() supersedes *)
 (* it.                                                                     *)
+(*                                                                         *)
+(* When that call returns, the SDK writes READY over whatever the slot     *)
+(* reads.  A provider that states the status it came up with (a chain) has *)
+(* that status enqueued when the call returns, so the lane also holds back *)
+(* what was enqueued since the call started, until the write.              *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences, FiniteSets, TLC
 
@@ -65,7 +70,12 @@ variables
     entered = FALSE,       \* the queued initialize() has entered the wrapper (or been refused there, once cancelled)
     cancelled = FALSE,     \* a shutdown cancelled that call before it entered
     dropped = <<>>,        \* emissions the lane dropped while a cancelled call was queued
-    initRead = "none";     \* the new manager's state as the SDK's init task read it
+    initRead = "none",     \* the new manager's state as the SDK's init task read it
+    running = FALSE,       \* the queued initialize() has started in the wrapper; stays TRUE once it has returned
+    written = FALSE,       \* the SDK has written READY for it
+    under = [e \in Emissions |-> FALSE],  \* enqueued since that call started, and before that write
+    shut = FALSE,          \* a shutdown has reached the wrapper
+    overwritten = FALSE;   \* the SDK's READY landed on a state such an emission had written
 
 define
     \* ReentrantReadWriteLock, non-fair: a reader also waits while a writer is queued first.
@@ -79,6 +89,8 @@ define
     Queued == listener = "new" /\ ~entered
     Held == Gated /\ (binding \/ (Queued /\ ~cancelled))
     Dropping == Gated /\ Queued /\ cancelled
+    \* The emission follows the start of a call for which the SDK has yet to write READY.
+    Unwritten(e) == under[e] /\ ~written
 end define;
 
 \* The delegate emits 1..N, awaiting each one if DelegateAwaits.
@@ -104,7 +116,9 @@ begin
       with e \in inflight do
         inflight := inflight \ {e};
         received := Append(received, e);
-        tag[e] := reg;
+        \* Tagged with the call once it has started, which may be before the bound callback recorded its registration.
+        tag[e] := IF running THEN "new" ELSE reg;
+        under[e] := running /\ ~written;
         if open then queue := Append(queue, e) else late := Append(late, e) end if;
       end with;
     end while;
@@ -121,7 +135,8 @@ begin
   LEmit:
       \* Under the wrapper's lock: the hold is checked and the listener captured in one step.
       await ~Held;
-      if Dropping \/ tag[laneCur] # reg then
+      await ~Unwritten(laneCur) \/ shut;
+      if Dropping \/ Unwritten(laneCur) \/ tag[laneCur] # reg then
         task[laneCur] := "dropped";
         dropped := Append(dropped, laneCur);
       else
@@ -199,13 +214,25 @@ begin
 end process;
 
 \* The SDK's init task for setProvider's bind, on its task executor, outside the API's lock: initialize() only if the new
-\* manager is NOT_READY.  The call's entry into the wrapper, or its refusal there once cancelled, ends the hold.
+\* manager is NOT_READY.  The call's entry into the wrapper, or its refusal there once cancelled, ends the hold.  Once it
+\* has returned the SDK writes READY, in a step of its own; a call that is refused, or skipped, leads to no such write.
 fair process InitTask = "inittask"
 begin
   IRead:
     await listener = "new";
     initRead := newState;
-    if newState = "NOT_READY" then entered := TRUE end if;
+    if newState = "NOT_READY" then
+      entered := TRUE;
+      running := ~cancelled;
+    end if;
+    if newState # "NOT_READY" \/ cancelled then goto Done end if;
+  IWrite:
+    \* initialize() has returned, in the time between the two steps, and the SDK's task writes the state.
+    overwritten := \E e \in Range(slotWrites) : under[e];
+    newState := "READY";
+    written := TRUE;
+    \* Forgotten once it no longer matters, which keeps the state space small.
+    under := [e \in Emissions |-> under[e] /\ e \in Range(dropped)];
 end process;
 
 \* OpenFeatureAPI.shutdown: the prepare step under the write lock, then, outside it, the wrapper's shutdown(), which
@@ -223,6 +250,7 @@ begin
     writer := "none";
   SCancel:
     if Queued then cancelled := TRUE end if;
+    shut := TRUE;
   SClose:
     open := FALSE;
   SWait:
@@ -237,9 +265,10 @@ end process;
 
 end algorithm; *)
 \* BEGIN TRANSLATION
-VARIABLES issued, inflight, received, queue, laneCur, open, task, slotWrites, 
-          late, cutOff, readers, writer, waiting, listener, target, reg, tag, 
-          newState, binding, entered, cancelled, dropped, initRead, pc
+VARIABLES pc, issued, inflight, received, queue, laneCur, open, task, 
+          slotWrites, late, cutOff, readers, writer, waiting, listener, 
+          target, reg, tag, newState, binding, entered, cancelled, dropped, 
+          initRead, running, written, under, shut, overwritten
 
 (* define statement *)
 CanRead == writer = "none" /\ waiting = {}
@@ -253,11 +282,14 @@ Queued == listener = "new" /\ ~entered
 Held == Gated /\ (binding \/ (Queued /\ ~cancelled))
 Dropping == Gated /\ Queued /\ cancelled
 
+Unwritten(e) == under[e] /\ ~written
+
 VARIABLE i
 
-vars == << issued, inflight, received, queue, laneCur, open, task, slotWrites, 
-           late, cutOff, readers, writer, waiting, listener, target, reg, tag, 
-           newState, binding, entered, cancelled, dropped, initRead, pc, i >>
+vars == << pc, issued, inflight, received, queue, laneCur, open, task, 
+           slotWrites, late, cutOff, readers, writer, waiting, listener, 
+           target, reg, tag, newState, binding, entered, cancelled, dropped, 
+           initRead, running, written, under, shut, overwritten, i >>
 
 ProcSet == {"delegate"} \cup {"forwarder"} \cup {"lane"} \cup (Emissions) \cup (Writers) \cup {"inittask"} \cup {"shutdown"}
 
@@ -285,6 +317,11 @@ Init == (* Global variables *)
         /\ cancelled = FALSE
         /\ dropped = <<>>
         /\ initRead = "none"
+        /\ running = FALSE
+        /\ written = FALSE
+        /\ under = [e \in Emissions |-> FALSE]
+        /\ shut = FALSE
+        /\ overwritten = FALSE
         (* Process Delegate *)
         /\ i = 1
         /\ pc = [self \in ProcSet |-> CASE self = "delegate" -> "DIssue"
@@ -305,7 +342,8 @@ DIssue == /\ pc["delegate"] = "DIssue"
           /\ UNCHANGED << received, queue, laneCur, open, task, slotWrites, 
                           late, cutOff, readers, writer, waiting, listener, 
                           target, reg, tag, newState, binding, entered, 
-                          cancelled, dropped, initRead, i >>
+                          cancelled, dropped, initRead, running, written, 
+                          under, shut, overwritten, i >>
 
 DAwait == /\ pc["delegate"] = "DAwait"
           /\ DelegateAwaits => Ev(i) \notin inflight
@@ -314,7 +352,8 @@ DAwait == /\ pc["delegate"] = "DAwait"
           /\ UNCHANGED << issued, inflight, received, queue, laneCur, open, 
                           task, slotWrites, late, cutOff, readers, writer, 
                           waiting, listener, target, reg, tag, newState, 
-                          binding, entered, cancelled, dropped, initRead >>
+                          binding, entered, cancelled, dropped, initRead, 
+                          running, written, under, shut, overwritten >>
 
 Delegate == DIssue \/ DAwait
 
@@ -323,7 +362,8 @@ FForward == /\ pc["forwarder"] = "FForward"
                   THEN /\ \E e \in inflight:
                             /\ inflight' = inflight \ {e}
                             /\ received' = Append(received, e)
-                            /\ tag' = [tag EXCEPT ![e] = reg]
+                            /\ tag' = [tag EXCEPT ![e] = IF running THEN "new" ELSE reg]
+                            /\ under' = [under EXCEPT ![e] = running /\ ~written]
                             /\ IF open
                                   THEN /\ queue' = Append(queue, e)
                                        /\ late' = late
@@ -331,11 +371,12 @@ FForward == /\ pc["forwarder"] = "FForward"
                                        /\ queue' = queue
                        /\ pc' = [pc EXCEPT !["forwarder"] = "FForward"]
                   ELSE /\ pc' = [pc EXCEPT !["forwarder"] = "Done"]
-                       /\ UNCHANGED << inflight, received, queue, late, tag >>
+                       /\ UNCHANGED << inflight, received, queue, late, tag, 
+                                       under >>
             /\ UNCHANGED << issued, laneCur, open, task, slotWrites, cutOff, 
                             readers, writer, waiting, listener, target, reg, 
                             newState, binding, entered, cancelled, dropped, 
-                            initRead, i >>
+                            initRead, running, written, shut, overwritten, i >>
 
 Forwarder == FForward
 
@@ -350,11 +391,13 @@ LTake == /\ pc["lane"] = "LTake"
          /\ UNCHANGED << issued, inflight, received, open, task, slotWrites, 
                          late, cutOff, readers, writer, waiting, listener, 
                          target, reg, tag, newState, binding, entered, 
-                         cancelled, dropped, initRead, i >>
+                         cancelled, dropped, initRead, running, written, under, 
+                         shut, overwritten, i >>
 
 LEmit == /\ pc["lane"] = "LEmit"
          /\ ~Held
-         /\ IF Dropping \/ tag[laneCur] # reg
+         /\ ~Unwritten(laneCur) \/ shut
+         /\ IF Dropping \/ Unwritten(laneCur) \/ tag[laneCur] # reg
                THEN /\ task' = [task EXCEPT ![laneCur] = "dropped"]
                     /\ dropped' = Append(dropped, laneCur)
                     /\ UNCHANGED target
@@ -365,7 +408,8 @@ LEmit == /\ pc["lane"] = "LEmit"
          /\ UNCHANGED << issued, inflight, received, queue, laneCur, open, 
                          slotWrites, late, cutOff, readers, writer, waiting, 
                          listener, reg, tag, newState, binding, entered, 
-                         cancelled, initRead, i >>
+                         cancelled, initRead, running, written, under, shut, 
+                         overwritten, i >>
 
 LAwait == /\ pc["lane"] = "LAwait"
           /\ task[laneCur] \in {"done", "dropped"}
@@ -373,7 +417,8 @@ LAwait == /\ pc["lane"] = "LAwait"
           /\ UNCHANGED << issued, inflight, received, queue, laneCur, open, 
                           task, slotWrites, late, cutOff, readers, writer, 
                           waiting, listener, target, reg, tag, newState, 
-                          binding, entered, cancelled, dropped, initRead, i >>
+                          binding, entered, cancelled, dropped, initRead, 
+                          running, written, under, shut, overwritten, i >>
 
 Lane == LTake \/ LEmit \/ LAwait
 
@@ -386,7 +431,8 @@ EStart(self) == /\ pc[self] = "EStart"
                                 open, task, slotWrites, late, cutOff, readers, 
                                 writer, waiting, listener, target, reg, tag, 
                                 newState, binding, entered, cancelled, dropped, 
-                                initRead, i >>
+                                initRead, running, written, under, shut, 
+                                overwritten, i >>
 
 ERead(self) == /\ pc[self] = "ERead"
                /\ CanRead
@@ -396,7 +442,7 @@ ERead(self) == /\ pc[self] = "ERead"
                                open, task, slotWrites, late, cutOff, writer, 
                                waiting, listener, target, reg, tag, newState, 
                                binding, entered, cancelled, dropped, initRead, 
-                               i >>
+                               running, written, under, shut, overwritten, i >>
 
 EWrite(self) == /\ pc[self] = "EWrite"
                 /\ slotWrites' = Append(slotWrites, self)
@@ -410,7 +456,8 @@ EWrite(self) == /\ pc[self] = "EWrite"
                 /\ UNCHANGED << issued, inflight, received, queue, laneCur, 
                                 open, late, cutOff, writer, waiting, listener, 
                                 target, reg, tag, binding, entered, cancelled, 
-                                dropped, initRead, i >>
+                                dropped, initRead, running, written, under, 
+                                shut, overwritten, i >>
 
 Emitter(self) == EStart(self) \/ ERead(self) \/ EWrite(self)
 
@@ -421,7 +468,7 @@ WQueue(self) == /\ pc[self] = "WQueue"
                                 open, task, slotWrites, late, cutOff, readers, 
                                 writer, listener, target, reg, tag, newState, 
                                 binding, entered, cancelled, dropped, initRead, 
-                                i >>
+                                running, written, under, shut, overwritten, i >>
 
 WTake(self) == /\ pc[self] = "WTake"
                /\ CanWrite
@@ -431,7 +478,8 @@ WTake(self) == /\ pc[self] = "WTake"
                /\ UNCHANGED << issued, inflight, received, queue, laneCur, 
                                open, task, slotWrites, late, cutOff, readers, 
                                listener, target, reg, tag, newState, binding, 
-                               entered, cancelled, dropped, initRead, i >>
+                               entered, cancelled, dropped, initRead, running, 
+                               written, under, shut, overwritten, i >>
 
 WBody(self) == /\ pc[self] = "WBody"
                /\ IF self = "setProvider"
@@ -459,7 +507,8 @@ WBody(self) == /\ pc[self] = "WBody"
                /\ UNCHANGED << issued, inflight, laneCur, open, task, 
                                slotWrites, cutOff, readers, writer, waiting, 
                                listener, target, reg, newState, entered, 
-                               cancelled, dropped, initRead, i >>
+                               cancelled, dropped, initRead, running, written, 
+                               under, shut, overwritten, i >>
 
 WBind(self) == /\ pc[self] = "WBind"
                /\ listener' = "new"
@@ -468,7 +517,7 @@ WBind(self) == /\ pc[self] = "WBind"
                                open, task, slotWrites, late, cutOff, readers, 
                                writer, waiting, target, reg, tag, newState, 
                                binding, entered, cancelled, dropped, initRead, 
-                               i >>
+                               running, written, under, shut, overwritten, i >>
 
 WRecord(self) == /\ pc[self] = "WRecord"
                  /\ reg' = "new"
@@ -478,7 +527,8 @@ WRecord(self) == /\ pc[self] = "WRecord"
                                  open, task, slotWrites, late, cutOff, readers, 
                                  writer, waiting, listener, target, tag, 
                                  newState, entered, cancelled, dropped, 
-                                 initRead, i >>
+                                 initRead, running, written, under, shut, 
+                                 overwritten, i >>
 
 WClose(self) == /\ pc[self] = "WClose"
                 /\ open' = FALSE
@@ -491,7 +541,8 @@ WClose(self) == /\ pc[self] = "WClose"
                 /\ UNCHANGED << issued, inflight, received, laneCur, task, 
                                 slotWrites, late, readers, writer, waiting, 
                                 listener, target, reg, tag, newState, binding, 
-                                entered, cancelled, dropped, initRead, i >>
+                                entered, cancelled, dropped, initRead, running, 
+                                written, under, shut, overwritten, i >>
 
 WInit(self) == /\ pc[self] = "WInit"
                /\ task[Init0] = "done" \/ Init0 \in Range(late) \/ Init0 \in Range(cutOff)
@@ -500,7 +551,8 @@ WInit(self) == /\ pc[self] = "WInit"
                                open, task, slotWrites, late, cutOff, readers, 
                                writer, waiting, listener, target, reg, tag, 
                                newState, binding, entered, cancelled, dropped, 
-                               initRead, i >>
+                               initRead, running, written, under, shut, 
+                               overwritten, i >>
 
 WRelease(self) == /\ pc[self] = "WRelease"
                   /\ writer' = "none"
@@ -509,7 +561,8 @@ WRelease(self) == /\ pc[self] = "WRelease"
                                   open, task, slotWrites, late, cutOff, 
                                   readers, waiting, listener, target, reg, tag, 
                                   newState, binding, entered, cancelled, 
-                                  dropped, initRead, i >>
+                                  dropped, initRead, running, written, under, 
+                                  shut, overwritten, i >>
 
 Writer(self) == WQueue(self) \/ WTake(self) \/ WBody(self) \/ WBind(self)
                    \/ WRecord(self) \/ WClose(self) \/ WInit(self)
@@ -520,15 +573,31 @@ IRead == /\ pc["inittask"] = "IRead"
          /\ initRead' = newState
          /\ IF newState = "NOT_READY"
                THEN /\ entered' = TRUE
+                    /\ running' = ~cancelled
                ELSE /\ TRUE
-                    /\ UNCHANGED entered
-         /\ pc' = [pc EXCEPT !["inittask"] = "Done"]
+                    /\ UNCHANGED << entered, running >>
+         /\ IF newState # "NOT_READY" \/ cancelled
+               THEN /\ pc' = [pc EXCEPT !["inittask"] = "Done"]
+               ELSE /\ pc' = [pc EXCEPT !["inittask"] = "IWrite"]
          /\ UNCHANGED << issued, inflight, received, queue, laneCur, open, 
                          task, slotWrites, late, cutOff, readers, writer, 
                          waiting, listener, target, reg, tag, newState, 
-                         binding, cancelled, dropped, i >>
+                         binding, cancelled, dropped, written, under, shut, 
+                         overwritten, i >>
 
-InitTask == IRead
+IWrite == /\ pc["inittask"] = "IWrite"
+          /\ overwritten' = (\E e \in Range(slotWrites) : under[e])
+          /\ newState' = "READY"
+          /\ written' = TRUE
+          /\ under' = [e \in Emissions |-> under[e] /\ e \in Range(dropped)]
+          /\ pc' = [pc EXCEPT !["inittask"] = "Done"]
+          /\ UNCHANGED << issued, inflight, received, queue, laneCur, open, 
+                          task, slotWrites, late, cutOff, readers, writer, 
+                          waiting, listener, target, reg, tag, binding, 
+                          entered, cancelled, dropped, initRead, running, shut, 
+                          i >>
+
+InitTask == IRead \/ IWrite
 
 SQueue == /\ pc["shutdown"] = "SQueue"
           /\ waiting' = (waiting \cup {"shutdown"})
@@ -536,7 +605,8 @@ SQueue == /\ pc["shutdown"] = "SQueue"
           /\ UNCHANGED << issued, inflight, received, queue, laneCur, open, 
                           task, slotWrites, late, cutOff, readers, writer, 
                           listener, target, reg, tag, newState, binding, 
-                          entered, cancelled, dropped, initRead, i >>
+                          entered, cancelled, dropped, initRead, running, 
+                          written, under, shut, overwritten, i >>
 
 STake == /\ pc["shutdown"] = "STake"
          /\ CanWrite
@@ -546,7 +616,8 @@ STake == /\ pc["shutdown"] = "STake"
          /\ UNCHANGED << issued, inflight, received, queue, laneCur, open, 
                          task, slotWrites, late, cutOff, readers, listener, 
                          target, reg, tag, newState, binding, entered, 
-                         cancelled, dropped, initRead, i >>
+                         cancelled, dropped, initRead, running, written, under, 
+                         shut, overwritten, i >>
 
 SRelease == /\ pc["shutdown"] = "SRelease"
             /\ writer' = "none"
@@ -554,18 +625,21 @@ SRelease == /\ pc["shutdown"] = "SRelease"
             /\ UNCHANGED << issued, inflight, received, queue, laneCur, open, 
                             task, slotWrites, late, cutOff, readers, waiting, 
                             listener, target, reg, tag, newState, binding, 
-                            entered, cancelled, dropped, initRead, i >>
+                            entered, cancelled, dropped, initRead, running, 
+                            written, under, shut, overwritten, i >>
 
 SCancel == /\ pc["shutdown"] = "SCancel"
            /\ IF Queued
                  THEN /\ cancelled' = TRUE
                  ELSE /\ TRUE
                       /\ UNCHANGED cancelled
+           /\ shut' = TRUE
            /\ pc' = [pc EXCEPT !["shutdown"] = "SClose"]
            /\ UNCHANGED << issued, inflight, received, queue, laneCur, open, 
                            task, slotWrites, late, cutOff, readers, writer, 
                            waiting, listener, target, reg, tag, newState, 
-                           binding, entered, dropped, initRead, i >>
+                           binding, entered, dropped, initRead, running, 
+                           written, under, overwritten, i >>
 
 SClose == /\ pc["shutdown"] = "SClose"
           /\ open' = FALSE
@@ -573,7 +647,8 @@ SClose == /\ pc["shutdown"] = "SClose"
           /\ UNCHANGED << issued, inflight, received, queue, laneCur, task, 
                           slotWrites, late, cutOff, readers, writer, waiting, 
                           listener, target, reg, tag, newState, binding, 
-                          entered, cancelled, dropped, initRead, i >>
+                          entered, cancelled, dropped, initRead, running, 
+                          written, under, shut, overwritten, i >>
 
 SWait == /\ pc["shutdown"] = "SWait"
          /\ \/ /\ queue = <<>> /\ pc["lane"] \in {"LTake", "Done"}
@@ -585,7 +660,8 @@ SWait == /\ pc["shutdown"] = "SWait"
          /\ UNCHANGED << issued, inflight, received, laneCur, open, task, 
                          slotWrites, late, readers, writer, waiting, listener, 
                          target, reg, tag, newState, binding, entered, 
-                         cancelled, dropped, initRead, i >>
+                         cancelled, dropped, initRead, running, written, under, 
+                         shut, overwritten, i >>
 
 Shutdown == SQueue \/ STake \/ SRelease \/ SCancel \/ SClose \/ SWait
 
@@ -628,7 +704,7 @@ DelegateOrderKept == \A k \in 1..Len(slotWrites) : \A m \in 1..Len(slotWrites) :
     k < m => \E a, b \in DOMAIN issued : a < b /\ issued[a] = slotWrites[k] /\ issued[b] = slotWrites[m]
 
 \* Every emission the forwarder received is written, or was enqueued once the lane had closed, or was cut off by the
-\* close's bound, or was dropped while a cancelled call was queued.
+\* close's bound, or was dropped (DroppedOnlyWhenSuperseded says when).
 EmissionsLand == \A e \in Emissions :
     (e \in Range(received)) ~> (e \in Range(slotWrites) \/ e \in Range(late) \/ e \in Range(cutOff) \/ e \in Range(dropped))
 
@@ -636,9 +712,13 @@ EmissionsLand == \A e \in Emissions :
 \* the wrapper counts as queued.
 InitNotSkipped == initRead # "READY"
 
-\* Only an emission handed over while a cancelled call was queued, or one reported under the registration the bind
-\* replaced, is dropped.
-DroppedOnlyWhenSuperseded == \A k \in DOMAIN dropped : cancelled \/ tag[dropped[k]] # reg
+\* Only an emission handed over while a cancelled call was queued, one reported under the registration the bind
+\* replaced, or one still waiting for the SDK's READY when the wrapper was shut down, is dropped.
+DroppedOnlyWhenSuperseded == \A k \in DOMAIN dropped :
+    cancelled \/ tag[dropped[k]] # reg \/ (under[dropped[k]] /\ shut)
+
+\* The SDK's READY for a call never overwrites what was enqueued since that call started.
+NoReportOverwritten == ~overwritten
 
 \* An emission reported under the registration the bind replaced never reaches the new state manager.
 NoStaleStateOverReinit == \A e \in Emissions : target[e] = "new" => tag[e] = "new"

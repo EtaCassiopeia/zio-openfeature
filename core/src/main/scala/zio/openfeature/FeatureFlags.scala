@@ -953,6 +953,9 @@ object FeatureFlags extends FeatureFlagsTransactionAccessors {
     * `track` goes to every child, in order, whatever the strategy; a bare `new MultiProvider(...)` drops it. If a child
     * throws, the rest still receive the event and the call fails with the first error. `shutdown()` reaches every child
     * at the same time, so a child whose `shutdown()` never returns keeps none of the others from shutting down.
+    *
+    * A chain with a domain-scoped child is domain-scoped too, so it serves one domain: give each domain its own chain
+    * and its own instance of that child.
     */
   def multiProvider(
     providers: List[OFFeatureProvider],

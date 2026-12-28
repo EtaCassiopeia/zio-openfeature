@@ -302,6 +302,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   once with a retryable `ProviderInitializationFailed` ("still initializing"), binding nothing, and a registry's next
   `getClient` builds it once that call has returned. A refused build also no longer shuts the provider down: it was
   never bound, and the registration still initializing it decides (#1017).
+- **A chain with a domain-scoped member is no longer bound to a second domain.** `FeatureFlags.multiProvider` hid that
+  a member was domain-scoped, so a second domain was accepted and served the first domain's values, with no error. Such
+  a chain now serves one domain, and a setup that shares one between domains fails on its second domain: give each
+  domain its own chain, with its own instance of that member (#1187).
 - **A failed swap no longer gets its previous provider shut down by a sibling that bound the provider meanwhile.**
   When another instance on a shared API built, in its own slot, the provider a swap was still initializing, the
   OpenFeature Java SDK (1.23.0) could make the call in the sibling's task; when it threw, the swap's own task still

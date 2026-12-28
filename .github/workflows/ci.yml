@@ -199,7 +199,7 @@ jobs:
       # both the artifact-suffix computation and the not-inherited branch; either regressing turns this step red.
       - name: Guard self-test — a cross-versioned test-scope pin must be accepted
         run: |
-          if ! sbt 'set ofrep / dependencyOverrides += "dev.zio" %% "zio-test" % "2.1.27"' ofrep/checkPublishedPins > /tmp/scoped.log 2>&1; then
+          if ! sbt 'set ofrep / dependencyOverrides += "dev.zio" %% "zio-test" % "2.1.28"' ofrep/checkPublishedPins > /tmp/scoped.log 2>&1; then
             echo "::error::checkPublishedPins rejected a test-scope pin the POM does declare"
             tail -30 /tmp/scoped.log
             exit 1

@@ -111,6 +111,8 @@ core builds it from the instance.
 --8<-- "TypedFlags.scala:mapped"
 ```
 
+A function that throws, a constructor with a `require` for example, rejects the value with `TypeMismatch`.
+
 ??? note "Custom codecs (advanced)"
     A `FlagType` has a domain type your code sees and a **wire type** (`wire`, a `WireType`) that picks which provider
     resolver is called:

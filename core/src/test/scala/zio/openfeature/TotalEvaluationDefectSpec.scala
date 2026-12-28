@@ -5,10 +5,10 @@ import zio.test._
 import zio.stream.ZStream
 
 /** The total (never-fails) methods are concrete on the `FeatureFlags` trait, so they must behave correctly for ANY
-  * `*Details` implementation — including ones that die or get interrupted. The real provider pipeline funnels every
-  * failure through `ZIO.attemptBlocking` into the typed channel, so it can never produce a defect; these branches are
-  * reachable only via a custom implementation. `BoomFlags` is a minimal such implementation whose `valueDetails` fails
-  * via a configurable `boom` effect (a defect or an interruption).
+  * `*Details` implementation — including ones that die or get interrupted. The real pipeline can produce a defect too
+  * (a `null` context attribute, a fatal linkage error in a `FlagType`), but a custom implementation reaches these
+  * branches directly. `BoomFlags` is a minimal such implementation whose `valueDetails` fails via a configurable `boom`
+  * effect (a defect or an interruption).
   */
 object TotalEvaluationDefectSpec extends ZIOSpecDefault {
 

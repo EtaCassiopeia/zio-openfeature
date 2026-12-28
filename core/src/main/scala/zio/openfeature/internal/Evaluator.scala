@@ -191,8 +191,13 @@ final private[openfeature] class Evaluator(
       found.orElse {
         // Typed, so a condition folded to a constant still leaves an `Either[String, A]` (mutation testing folds it).
         val servable: Either[String, A] =
-          if (Evaluator.servableAs(entry.wire, flagType.wire)) flagType.decode(entry.wire)
-          else Left(s"cached as ${entry.wire.getClass.getSimpleName}, not from the ${flagType.wire.name} resolver")
+          entry.wire match {
+            // Matched first: an `Object` read takes any wire value, so the marker would reach the user's `decode`.
+            case TransactionState.Unencodable(reason)              => Left(reason)
+            case wire if Evaluator.servableAs(wire, flagType.wire) => Codecs.decode(flagType, wire)
+            case wire                                              =>
+              Left(s"cached as ${wire.getClass.getSimpleName}, not from the ${flagType.wire.name} resolver")
+          }
         servable.map { decoded =>
           val prior = entry.evaluation.resolution
           FlagResolution(
@@ -216,13 +221,10 @@ final private[openfeature] class Evaluator(
     * likely meant, then why the value did not pass as a domain value either.
     */
   private def decodeOverride[A](flagType: FlagType[A], raw: Any): Either[String, A] =
-    flagType.decode(raw).left.flatMap { wireReason =>
-      scala.util
-        .Try(flagType.encode(raw.asInstanceOf[A]))
-        .toEither
-        .left
-        .map(t => s"encode threw ${t.getClass.getSimpleName}: ${t.getMessage}")
-        .flatMap(flagType.decode)
+    Codecs.decode(flagType, raw).left.flatMap { wireReason =>
+      Codecs
+        .encode(flagType, raw.asInstanceOf[A])
+        .flatMap(Codecs.decode(flagType, _))
         .left
         .map { domainReason =>
           if (domainReason == wireReason) wireReason else s"$wireReason; not a domain value either: $domainReason"
@@ -338,66 +340,30 @@ final private[openfeature] class Evaluator(
           // An object or custom type: resolve through the object surface and decode. The caller's default is ENCODED and sent
           // down — it used to be an empty `Value()`, which meant a provider could never serve the caller's default
           // for a custom type the way it does for the scalar ones.
-          val sentDefault = anyToValue(flagType.encode(default))
-          withTimeout(
-            ProviderCalls.blocking {
-              client.getObjectDetails(key, sentDefault, ofContext)
-            }
-          ).mapError(e => FeatureFlagError.classify(e, key))
-            .flatMap(details => Evaluator.objectValue(key, flagType.typeName, details).map(v => (details, v)))
-            .flatMap { case (details, wireValue) =>
-              val providerError = Option(details.getErrorCode).map(ErrorCodeConverter.fromJava)
-              val decoded       = valueToAny(wireValue).map(flagType.decode)
+          // Guarded together with the conversion, which calls `toString` on a value it does not know.
+          Codecs.guarded("encode")(anyToValue(flagType.encode(default))) match {
+            case Left(message) =>
+              ZIO.fail(FeatureFlagError.TypeMismatch(key, flagType.typeName, message))
 
-              decoded match {
-                case Some(Right(value)) =>
-                  // Served from the caller's default (an error, or the very Value that was sent back unchanged): the
-                  // default as passed, not its round trip through the bridge, which drops a `None` field's null.
-                  val served = if (providerError.isDefined || (wireValue eq sentDefault)) default else value
-                  toFlagMetadata(details.getFlagMetadata).map { metadata =>
-                    FlagResolution(
-                      value = served,
-                      variant = Option(details.getVariant),
-                      reason = Evaluator.toResolutionReason(details.getReason),
-                      metadata = metadata,
-                      flagKey = key,
-                      errorCode = providerError,
-                      errorMessage = Option(details.getErrorMessage)
-                    )
-                  }
+            case Right(sentDefault) =>
+              withTimeout(
+                ProviderCalls.blocking {
+                  client.getObjectDetails(key, sentDefault, ofContext)
+                }
+              ).mapError(e => FeatureFlagError.classify(e, key))
+                .flatMap(details => Evaluator.objectValue(key, flagType.typeName, details).map(v => (details, v)))
+                .flatMap { case (details, wireValue) =>
+                  val providerError = Option(details.getErrorCode).map(ErrorCodeConverter.fromJava)
+                  val decoded       = valueToAny(wireValue).map(Codecs.decode(flagType, _))
 
-                // The provider itself reported a problem — FLAG_NOT_FOUND, PARSE_ERROR, ... Serve the caller's
-                // default and surface the provider's own code, which is exactly what the scalar path does.
-                // Relabelling this a `TypeMismatch` (the previous behaviour) hid the real cause and made every
-                // miss on a custom type look like a codec bug.
-                case _ if providerError.isDefined =>
-                  toFlagMetadata(details.getFlagMetadata).map { metadata =>
-                    FlagResolution(
-                      value = default,
-                      variant = Option(details.getVariant),
-                      reason = ResolutionReason.Error,
-                      metadata = metadata,
-                      flagKey = key,
-                      errorCode = providerError,
-                      errorMessage = Option(details.getErrorMessage)
-                    )
-                  }
-
-                // The provider answered successfully but the payload is not a valid `A` — a genuine codec failure,
-                // which must stay loud rather than being absorbed into the default.
-                case Some(Left(message)) =>
-                  ZIO.fail(FeatureFlagError.TypeMismatch(key, flagType.typeName, message))
-
-                // Nothing extractable, and the provider reported no error. Let the instance say what an absent
-                // value means before failing: `FlagType[Option[A]]` decodes null to `None`, and an `Option` over an
-                // object-backed type (`Option[Rollout]`) routes down this very path, so failing outright here would make
-                // a legitimately empty optional flag unresolvable.
-                case None =>
-                  flagType.decode(null) match {
-                    case Right(empty) =>
+                  decoded match {
+                    case Some(Right(value)) =>
+                      // Served from the caller's default (an error, or the very Value that was sent back unchanged):
+                      // the default as passed, not its round trip through the bridge, which drops a `None` field's null.
+                      val served = if (providerError.isDefined || (wireValue eq sentDefault)) default else value
                       toFlagMetadata(details.getFlagMetadata).map { metadata =>
                         FlagResolution(
-                          value = empty,
+                          value = served,
                           variant = Option(details.getVariant),
                           reason = Evaluator.toResolutionReason(details.getReason),
                           metadata = metadata,
@@ -406,11 +372,53 @@ final private[openfeature] class Evaluator(
                           errorMessage = Option(details.getErrorMessage)
                         )
                       }
-                    case Left(message) =>
+
+                    // The provider itself reported a problem — FLAG_NOT_FOUND, PARSE_ERROR, ... Serve the caller's
+                    // default and surface the provider's own code, which is exactly what the scalar path does.
+                    // Relabelling this a `TypeMismatch` (the previous behaviour) hid the real cause and made every
+                    // miss on a custom type look like a codec bug.
+                    case _ if providerError.isDefined =>
+                      toFlagMetadata(details.getFlagMetadata).map { metadata =>
+                        FlagResolution(
+                          value = default,
+                          variant = Option(details.getVariant),
+                          reason = ResolutionReason.Error,
+                          metadata = metadata,
+                          flagKey = key,
+                          errorCode = providerError,
+                          errorMessage = Option(details.getErrorMessage)
+                        )
+                      }
+
+                    // The provider answered successfully but the payload is not a valid `A` — a genuine codec failure,
+                    // which must stay loud rather than being absorbed into the default.
+                    case Some(Left(message)) =>
                       ZIO.fail(FeatureFlagError.TypeMismatch(key, flagType.typeName, message))
+
+                    // Nothing extractable, and the provider reported no error. Let the instance say what an absent
+                    // value means before failing: `FlagType[Option[A]]` decodes null to `None`, and an `Option` over an
+                    // object-backed type (`Option[Rollout]`) routes down this very path, so failing outright here would
+                    // make a legitimately empty optional flag unresolvable.
+                    case None =>
+                      Codecs.decode(flagType, null) match {
+                        case Right(empty) =>
+                          toFlagMetadata(details.getFlagMetadata).map { metadata =>
+                            FlagResolution(
+                              value = empty,
+                              variant = Option(details.getVariant),
+                              reason = Evaluator.toResolutionReason(details.getReason),
+                              metadata = metadata,
+                              flagKey = key,
+                              errorCode = providerError,
+                              errorMessage = Option(details.getErrorMessage)
+                            )
+                          }
+                        case Left(message) =>
+                          ZIO.fail(FeatureFlagError.TypeMismatch(key, flagType.typeName, message))
+                      }
                   }
-              }
-            }
+                }
+          }
       }
 
     // Check resolution error codes for provider-level failures (handles TOCTOU race

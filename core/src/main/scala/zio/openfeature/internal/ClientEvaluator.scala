@@ -76,7 +76,7 @@ private[openfeature] object ClientEvaluator {
     *   - `None` — the wire type is `Object`; the caller uses the object path.
     *   - `Some(Right(erased))` — dispatch resolved.
     *   - `Some(Left(message))` — the instance is internally inconsistent: it declares a scalar wire type that its
-    *     `encode` does not produce. The caller reports this as a typed `TypeMismatch`.
+    *     `encode` does not produce, or its `encode` threw. The caller reports this as a typed `TypeMismatch`.
     */
   def evaluateStandard[A](
     flagType: FlagType[A],
@@ -90,32 +90,39 @@ private[openfeature] object ClientEvaluator {
     // no flag key and no hint about the wire/encode mismatch. Checking the box up front is what turns that
     // programmer error at a documented extension point into an actionable typed failure.
     def erased[T](ev: ClientEvaluator[T], wireClass: Class[_]): Either[String, Erased[A]] = {
-      val encoded         = flagType.encode(default)
-      val (wire, extract) = flagType match {
-        case optional: OptionalFlagType[_] if encoded == null =>
-          // Produced by the element's own `encode`, so it passes the box check below by construction.
-          val sentinel = optional.underlying.encode(optional.underlying.defaultValue)
-          val read: FlagEvaluationDetails[_] => Either[String, A] = { details =>
-            val raw = ev.extractForDecode(details)
-            // `decode(null)` is the Option instance's own `None`, so no cast to `A` is needed. `==` on `Any` compares
-            // boxed numbers by value, so the extracted zero equals the boxed sentinel.
-            if (details.getErrorCode != null || (FellBackReasons.contains(details.getReason) && raw == sentinel))
-              flagType.decode(null)
-            else flagType.decode(raw)
+      val sent: Either[String, (Any, FlagEvaluationDetails[_] => Either[String, A])] =
+        Codecs.encode(flagType, default).flatMap { encoded =>
+          flagType match {
+            case optional: OptionalFlagType[_] if encoded == null =>
+              // Produced by the element's own `encode`, so it passes the box check below by construction.
+              encodedZero(optional.underlying).map { sentinel =>
+                val read: FlagEvaluationDetails[_] => Either[String, A] = { details =>
+                  val raw = ev.extractForDecode(details)
+                  // `decode(null)` is the Option instance's own `None`, so no cast to `A` is needed. `==` on `Any`
+                  // compares boxed numbers by value, so the extracted zero equals the boxed sentinel.
+                  if (details.getErrorCode != null || (FellBackReasons.contains(details.getReason) && raw == sentinel))
+                    Codecs.decode(flagType, null)
+                  else Codecs.decode(flagType, raw)
+                }
+                (sentinel, read)
+              }
+            case _ =>
+              val read: FlagEvaluationDetails[_] => Either[String, A] =
+                details => Codecs.decode(flagType, ev.extractForDecode(details))
+              Right((encoded, read))
           }
-          (sentinel, read)
-        case _ =>
-          (encoded, (details: FlagEvaluationDetails[_]) => flagType.decode(ev.extractForDecode(details)))
+        }
+      sent.flatMap { case (wire, extract) =>
+        // `null` is let through: it reached the SDK before this check existed, and narrowing that is not this change's
+        // business.
+        if (wire == null || wireClass.isInstance(wire))
+          Right(Erased[A](ev.evaluate(client, key, wire.asInstanceOf[T], context), extract))
+        else
+          Left(
+            s"FlagType '${flagType.typeName}' declares wire type '${flagType.wire.name}' but encode produced " +
+              s"${wire.getClass.getName}; override encode to produce ${wireClass.getName}"
+          )
       }
-      // `null` is let through: it reached the SDK before this check existed, and narrowing that is not this change's
-      // business.
-      if (wire == null || wireClass.isInstance(wire))
-        Right(Erased[A](ev.evaluate(client, key, wire.asInstanceOf[T], context), extract))
-      else
-        Left(
-          s"FlagType '${flagType.typeName}' declares wire type '${flagType.wire.name}' but encode produced " +
-            s"${wire.getClass.getName}; override encode to produce ${wireClass.getName}"
-        )
     }
 
     flagType.wire match {
@@ -128,6 +135,9 @@ private[openfeature] object ClientEvaluator {
       case WireType.Object  => None
     }
   }
+
+  private def encodedZero[B](flagType: FlagType[B]): Either[String, Any] =
+    Codecs.encode(flagType, flagType.defaultValue)
 
   // The spec reasons that mean "the provider served the default it was handed" — what the `Option` sentinel rule in
   // `evaluateStandard` reads as `None`.

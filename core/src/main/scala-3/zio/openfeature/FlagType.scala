@@ -17,6 +17,10 @@ import zio.openfeature.internal.ExactNumber
   *   - a transaction caches `encode(value)` and serves a same-key re-read through `decode`;
   *   - a transaction override may be given as either the wire value or the domain value — the latter is accepted by
   *     round-tripping it through `encode` and `decode`, with `decode` the arbiter of what is an `A`.
+  *
+  * A `decode` or `encode` that throws during an evaluation rejects the value, as a `Left` does: the evaluation fails
+  * with `TypeMismatch` (`OverrideTypeMismatch` for an override). In a transaction, a value whose `encode` throws is
+  * returned but not served from the cache. Fatal throwables are not caught.
   */
 trait FlagType[A]:
   def typeName: String

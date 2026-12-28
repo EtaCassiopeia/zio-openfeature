@@ -3,7 +3,7 @@ package zio.openfeature
 import java.time.Instant
 import scala.collection.immutable.ListMap
 import zio._
-import zio.openfeature.internal.Evaluator
+import zio.openfeature.internal.{Codecs, Evaluator}
 
 final case class FlagEvaluation[+A](
   key: String,
@@ -82,7 +82,8 @@ final private[openfeature] case class TransactionState(
     */
   def record[A](evaluation: FlagEvaluation[A])(implicit flagType: FlagType[A]): UIO[List[TransactionState.Cached]] = {
     // Encoded outside the `modify` closure: it may re-run its function on a lost CAS, and `encode` is user code.
-    val entry = TransactionState.Cached(evaluation, flagType.encode(evaluation.value))
+    val wire  = Codecs.encode(flagType, evaluation.value).fold[Any](TransactionState.Unencodable(_), identity)
+    val entry = TransactionState.Cached(evaluation, wire)
     val group = Evaluator.resolverGroup(flagType.wire)
     evaluated.modify { recorded =>
       if (!recorded.open) (Nil, recorded)
@@ -164,6 +165,11 @@ private[openfeature] object TransactionState {
     * close are ordered: a read is either in the entries the result is built from or not recorded at all.
     */
   final case class Recorded(entries: Map[String, ListMap[WireType, Cached]], open: Boolean)
+
+  /** Stands in for the wire form of a value whose `encode` threw: the evaluation is recorded, and never served from the
+    * cache.
+    */
+  final case class Unencodable(reason: String)
 
   def make(
     overrides: Map[String, Any],

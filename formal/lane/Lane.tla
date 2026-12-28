@@ -265,10 +265,10 @@ end process;
 
 end algorithm; *)
 \* BEGIN TRANSLATION
-VARIABLES pc, issued, inflight, received, queue, laneCur, open, task, 
-          slotWrites, late, cutOff, readers, writer, waiting, listener, 
-          target, reg, tag, newState, binding, entered, cancelled, dropped, 
-          initRead, running, written, under, shut, overwritten
+VARIABLES issued, inflight, received, queue, laneCur, open, task, slotWrites, 
+          late, cutOff, readers, writer, waiting, listener, target, reg, tag, 
+          newState, binding, entered, cancelled, dropped, initRead, running, 
+          written, under, shut, overwritten, pc
 
 (* define statement *)
 CanRead == writer = "none" /\ waiting = {}
@@ -286,10 +286,10 @@ Unwritten(e) == under[e] /\ ~written
 
 VARIABLE i
 
-vars == << pc, issued, inflight, received, queue, laneCur, open, task, 
-           slotWrites, late, cutOff, readers, writer, waiting, listener, 
-           target, reg, tag, newState, binding, entered, cancelled, dropped, 
-           initRead, running, written, under, shut, overwritten, i >>
+vars == << issued, inflight, received, queue, laneCur, open, task, slotWrites, 
+           late, cutOff, readers, writer, waiting, listener, target, reg, tag, 
+           newState, binding, entered, cancelled, dropped, initRead, running, 
+           written, under, shut, overwritten, pc, i >>
 
 ProcSet == {"delegate"} \cup {"forwarder"} \cup {"lane"} \cup (Emissions) \cup (Writers) \cup {"inittask"} \cup {"shutdown"}
 

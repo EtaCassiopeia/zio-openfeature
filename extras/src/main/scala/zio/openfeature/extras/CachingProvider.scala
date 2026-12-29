@@ -16,7 +16,7 @@ import dev.openfeature.sdk.exceptions.FatalError
 import zio._
 import zio.cache.{Cache, CacheStats, Lookup}
 import zio.openfeature.FeatureFlagError
-import zio.openfeature.internal.{OrderedEmitter, ProviderCalls, StatusAfterInit}
+import zio.openfeature.internal.{OrderedEmitter, ProviderCalls, ProviderWrapper, StatusAfterInit}
 import java.util.concurrent.atomic.AtomicBoolean
 import scala.jdk.CollectionConverters._
 
@@ -151,7 +151,10 @@ final class CachingProvider private (
   private val cache: Cache[CacheKey, Throwable, ProviderEvaluation[Any]],
   private val runtime: Runtime[Any]
 ) extends EventProvider
-    with StatusAfterInit {
+    with StatusAfterInit
+    with ProviderWrapper {
+
+  override private[openfeature] def wrapped: List[FeatureProvider] = List(underlying)
 
   // No name while the wrapped provider has none, as a MultiProvider before it has initialized, or a wrapper around one:
   // null, which the library reads as a name still to come, rather than a throw or a name built around "null".

@@ -10,6 +10,7 @@ import zio.openfeature.internal.{
   Evaluator,
   EvaluationProbe,
   FallbackLogLimiter,
+  FeatureFlagsFactories,
   FeatureFlagsState,
   HookPipeline,
   HookTiers,
@@ -1062,6 +1063,10 @@ final private[openfeature] class FeatureFlagsLive(
               }
         case _ => ZIO.unit
       }
+      // The same for every provider inside the incoming one, whose shutdown its earlier wrapper still has to run.
+      _ <- FeatureFlagsFactories
+        .awaitInnerShutDownToBind(api, newProvider, this)
+        .mapError(e => FeatureFlagError.ProviderInitializationFailed(e))
     } yield ()
   }
 

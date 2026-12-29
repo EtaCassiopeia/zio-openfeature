@@ -7,6 +7,7 @@ import java.util.concurrent.atomic.AtomicReference
 import scala.jdk.CollectionConverters._
 
 import zio._
+import zio.openfeature.internal.ProviderWrapper
 import dev.openfeature.sdk.{
   EvaluationContext => OFEvaluationContext,
   EventProvider,
@@ -167,7 +168,11 @@ object Op {
   * @tparam P
   *   the delegate's type, so `make`'s [[TestFeatureProvider]] stays reachable for `setFlag`
   */
-final class FaultyProvider[+P <: FeatureProvider] private (val delegate: P, name: String) extends EventProvider {
+final class FaultyProvider[+P <: FeatureProvider] private (val delegate: P, name: String)
+    extends EventProvider
+    with ProviderWrapper {
+
+  override private[openfeature] def wrapped: List[FeatureProvider] = List(delegate)
 
   import FaultyProvider.{Call, Entry, Outcome}
 

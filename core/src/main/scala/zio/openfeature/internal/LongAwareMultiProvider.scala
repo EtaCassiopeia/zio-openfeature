@@ -63,7 +63,8 @@ final private[openfeature] class LongAwareMultiProvider(
   providers: java.util.List[OFFeatureProvider],
   strategy: MultiProviderStrategy.Strategy
 ) extends MultiProvider(providers, MultiProviderStrategy.toSdk(strategy))
-    with StatusAfterInit {
+    with StatusAfterInit
+    with ProviderWrapper {
 
   import LongAwareMultiProvider._
 
@@ -100,6 +101,16 @@ final private[openfeature] class LongAwareMultiProvider(
   }
 
   @volatile private var metadata: OFMetadata = null
+
+  override private[openfeature] def wrapped: List[OFFeatureProvider] = children.asScala.toList
+
+  // Member by member, so that one whose shutdown() hangs does not hold back the others, which are long down.
+  override private[openfeature] def yetToShutDown: List[OFFeatureProvider] = lock.synchronized {
+    val cycle = current
+    children.asScala.toList.zipWithIndex.collect {
+      case (child, i) if !cycle.down(i) || cycle.upSince(i) || leftUp(child) => child
+    }
+  }
 
   // `null` until the chain has initialized once, as the SDK's is.
   override def getMetadata: OFMetadata = metadata
@@ -220,7 +231,10 @@ final private[openfeature] class LongAwareMultiProvider(
     lock.synchronized {
       // Marked on the current cycle, not this call's: a member that a newer initialization has taken over is that one's
       // to shut down.
-      if (current.ended) current.upSince(index) = true
+      if (current.ended) {
+        current.upSince(index) = true
+        current.down(index) = false
+      }
       // The member is READY now whatever it reported before, as the SDK has it for a provider on its own. Once: a
       // second return, of a member started twice, must not undo what it has reported since the first.
       if (!cycle.returned(index)) {
@@ -339,7 +353,10 @@ final private[openfeature] class LongAwareMultiProvider(
       round(children.asScala.indices.toList, ends = true)
     } else {
       val up = cycle.upSince.indices.filter(i => cycle.upSince(i) || leftUp(children.get(i))).toList
-      up.foreach(cycle.upSince(_) = false)
+      up.foreach { i =>
+        cycle.upSince(i) = false
+        cycle.down(i) = false
+      }
       if (up.isEmpty) None else round(up, ends = false)
     }
   }
@@ -493,7 +510,7 @@ final private[openfeature] class LongAwareMultiProvider(
       val calls: Runnable = () => {
         // So that a chain this one is nested in recognises a call from this thread as well.
         shuttingDown.set(outer)
-        indices.foreach(i => shutDownMember(i).foreach(e => failures.put(i, e): Unit))
+        indices.foreach(i => shutDownMember(closing.cycle, i).foreach(e => failures.put(i, e): Unit))
       }
       try {
         val t = new Thread(calls, s"$caller/multi-provider-shutdown-$name")
@@ -520,13 +537,20 @@ final private[openfeature] class LongAwareMultiProvider(
   }
 
   // One member's shutdown(), after any other call to it that this chain is making. What it throws, if anything.
-  private def shutDownMember(index: Int): Option[Throwable] = turns(index).synchronized {
+  private def shutDownMember(cycle: Cycle, index: Int): Option[Throwable] = turns(index).synchronized {
     // Whatever made the member come up, this call is after it.
-    lock.synchronized { current.upSince(index) = false }
+    lock.synchronized {
+      current.upSince(index) = false
+      cycle.down(index) = false
+    }
     val outer = shuttingDown.get()
     shuttingDown.set(this :: outer)
-    try shutdownFailure(children.get(index))
-    finally shuttingDown.set(outer)
+    try {
+      val failure = shutdownFailure(children.get(index))
+      // Returned, whether or not it threw.
+      lock.synchronized { cycle.down(index) = true }
+      failure
+    } finally shuttingDown.set(outer)
   }
 
   // What a member's shutdown() throws, whatever it is: `Try` lets a LinkageError, a VirtualMachineError and an
@@ -629,6 +653,8 @@ private[openfeature] object LongAwareMultiProvider {
     val reports: Array[StatusAfterInit.Status] = Array.fill[StatusAfterInit.Status](size)(null)
     // initialize() succeeded after the chain was shut down, and nothing has shut the member down since.
     val upSince: Array[Boolean] = Array.fill(size)(false)
+    // The member's shutdown() has returned, and no other has been due since.
+    val down: Array[Boolean] = Array.fill(size)(false)
   }
 
   /** One round of member shutdowns in `cycle`: the members at `due`. `ends` when the call that made it ended the cycle.

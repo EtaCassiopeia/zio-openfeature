@@ -1,0 +1,10 @@
+# The code formal/evaluation describes. A pull request that changes one of these files without changing
+# formal/evaluation/ needs a description line 'formal/evaluation: unaffected because <reason>' (formal/model_or_reason.py).
+core/src/main/scala/zio/openfeature/FeatureFlagsLive.scala
+core/src/main/scala/zio/openfeature/Hook.scala
+core/src/main/scala/zio/openfeature/Transaction.scala
+core/src/main/scala/zio/openfeature/internal/Evaluator.scala
+core/src/main/scala/zio/openfeature/internal/FeatureFlagsState.scala
+core/src/main/scala/zio/openfeature/internal/HookPipeline.scala
+core/src/main/scala/zio/openfeature/internal/TimedCall.scala
+core/src/main/scala/zio/openfeature/internal/Timeouts.scala

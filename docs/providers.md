@@ -455,5 +455,18 @@ evaluations keep going. To initialize a provider again, install a new instance.
   wrapper, so a provider that reports `READY` or `ERROR` from inside its `initialize()` does not change how the swap
   reads the outcome. A provider you registered with the API yourself has no wrapper; its outcome is read from the SDK's
   state for it.
+- A provider wrapped again is checked too. A swap or build of a `multiProvider` chain, or of one of the library's
+  wrappers, looks at every provider inside it: while an earlier `shutdown()` of an old wrapper still has to reach one of
+  them, it waits up to three seconds and then fails with a retryable error that names that provider, at once while the
+  registration that replaced the old wrapper is still initializing (for its composed provider, `fromAcquireAsync`
+  instead waits up to `initTimeout`, on its fallback meanwhile; it starts on the first fallback in any case and logs a
+  warning). A chain or wrapper that already serves on the same API is not refused. A chain's members come free one by
+  one, as their own `shutdown()` returns, and `HoconProvider` and `EnvVarProvider`, which have nothing to shut down,
+  never count. The check does not cover a wrapper you wrote, the delegate of a `DeferredProvider`, or a provider you
+  registered with the API directly. A provider belongs to one wrapper at a time: do not replace a wrapper with a new one
+  around the same provider; swap to another provider first, or construct a new one. Swapped straight from one wrapper to
+  the next, the shared provider ends up closed, because the SDK shuts the old wrapper down after it has initialized the
+  new one. For a wrapper the library cannot see into, wait for the provider's own `shutdown()` to return before wrapping
+  it again.
 - `setProvider` is the only way out of `Fatal`. With a wrapper such as `CircuitBreakerProvider`, swap in a new wrapper
   around the new provider.

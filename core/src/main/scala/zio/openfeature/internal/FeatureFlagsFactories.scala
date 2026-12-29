@@ -4,7 +4,13 @@ import zio._
 import zio.stream.SubscriptionRef
 import zio.openfeature._
 import zio.openfeature.FeatureFlags.{DefaultEvaluationTimeout, DefaultInitTimeout, DefaultMaxAbandonedCalls}
-import dev.openfeature.sdk.{FeatureProvider => OFFeatureProvider, NoOpProvider, OpenFeatureAPI, ProviderState}
+import dev.openfeature.sdk.{
+  FeatureProvider => OFFeatureProvider,
+  NoOpProvider,
+  OpenFeatureAPI,
+  ProviderState,
+  ProviderStateAccess
+}
 import dev.openfeature.sdk.exceptions.{FatalError, GeneralError}
 import java.util.concurrent.TimeoutException
 
@@ -236,7 +242,8 @@ private[openfeature] object FeatureFlagsFactories {
     * here. So would a shutdown the OpenFeature SDK still owes it from an earlier registration, on any API: the SDK runs
     * that call once the provider that replaced it has initialized, even after the library shut it down itself. Waits
     * for both as a swap does, then refuses if either still holds. A shutdown that waits on a registration of this API
-    * still initializing is refused at once, as the binding would refuse it: that call may take far longer.
+    * still initializing is refused at once, as the binding would refuse it: that call may take far longer. Then the
+    * same holds for every provider inside `provider` ([[awaitInnerShutDownToBind]]).
     */
   private[openfeature] def awaitEarlierShutDown(api: OpenFeatureAPI, provider: OFFeatureProvider): Task[Unit] = {
     def pending(managed: ManagedProvider) = managed.shutDownRunning || managed.sdkShutDownOwed
@@ -247,8 +254,69 @@ private[openfeature] object FeatureFlagsFactories {
       ) *>
         (managed.awaitShutDownReturned(wait) <&> managed.awaitSdkShutDownOwed(wait)) *>
         ZIO.when(pending(managed))(ZIO.fail(ManagedProvider.stillShuttingDown(managed))).unit
-    }
+    } *> awaitInnerShutDownToBind(api, provider, null)
   }
+
+  /** [[awaitInnerShutDown]] before `provider` is bound on `api`, as long as a swap waits; `claimant` is the swapping
+    * instance, or `null`. Not for a provider that already serves on `api`: the binding reuses its registration, so
+    * refusing it would protect nothing. Nor for the first fallback of a `fromAcquireAsync` layer, which has nothing
+    * else to start on: a warning says that its earlier `shutdown()` may still close it.
+    */
+  private[openfeature] def awaitInnerShutDownToBind(
+    api: OpenFeatureAPI,
+    provider: OFFeatureProvider,
+    claimant: AnyRef
+  ): Task[Unit] =
+    ManagedProvider.existing(provider) match {
+      case Some(managed) if managed.switchable =>
+        ZIO.attempt(ManagedProvider.closing(provider)).flatMap { found =>
+          ZIO.foreachDiscard(found.headOption) { case (_, inner) =>
+            ZIO.logWarning(s"${ManagedProvider.stillShuttingDown(inner).getMessage}. The fallback starts all the same.")
+          }
+        }
+      case Some(managed) if serves(api, managed) => ZIO.unit
+      case _                                     =>
+        awaitInnerShutDown(provider, OrphanedProviders.SdkShutDownWait, replacementPending(api, claimant))
+    }
+
+  private def serves(api: OpenFeatureAPI, managed: ManagedProvider): Boolean =
+    managed.initializedInCycle &&
+      (ProviderStateAccess.boundIn(api, null, managed) || ApiInstances.boundInAnySlot(api, managed))
+
+  /** Whether the registration that replaced `outer`, or another instance's swap off it, is still under way on `api`, so
+    * the shutdown it queued will not run before that ends. `claimant` is the swapping instance, or `null`.
+    */
+  private def replacementPending(api: OpenFeatureAPI, claimant: AnyRef)(outer: ManagedProvider): Boolean =
+    ProviderRegistration.unheldWithShutdownQueued(api, outer, claimant, untilSdkShutdown = false).isDefined
+
+  /** Waits until no wrapper has a shutdown pending that reaches `provider` or a provider inside it
+    * ([[ManagedProvider.closing]]), at most `within`, then fails naming that provider; at once when `refusedAtOnce`
+    * holds for such a wrapper. Polls, since a chain's members come free one by one. On a wall clock, like every wait on
+    * the SDK.
+    */
+  private[openfeature] def awaitInnerShutDown(
+    provider: OFFeatureProvider,
+    within: Duration,
+    refusedAtOnce: ManagedProvider => Boolean
+  ): Task[Unit] =
+    ZIO.suspendSucceed {
+      val start                                        = java.lang.System.nanoTime()
+      def refuse(inner: OFFeatureProvider): Task[Unit] = ZIO.fail(ManagedProvider.stillShuttingDown(inner))
+      def loop: Task[Unit]                             =
+        ZIO.attempt(ManagedProvider.closing(provider)).flatMap {
+          case Nil                  => ZIO.unit
+          case found @ (first :: _) =>
+            ZIO.attempt(found.find { case (outer, _) => refusedAtOnce(outer) }).flatMap {
+              case Some((_, inner))                                              => refuse(inner)
+              case None if java.lang.System.nanoTime() - start >= within.toNanos => refuse(first._2)
+              case None                                                          =>
+                ZIO.withClock(Clock.ClockLive)(ZIO.sleep(InnerShutDownPollInterval)) *> loop
+            }
+        }
+      loop
+    }
+
+  private val InnerShutDownPollInterval = 10.millis
 
   /** Shared initialization logic for all factory methods. */
   def build(
@@ -832,9 +900,11 @@ private[openfeature] object FeatureFlagsFactories {
           }
       }
       // Initialize the composed stack ourselves, where the SDK's `setProvider` used to, bounded the same way. The
-      // fallback keeps serving throughout; a shutdown of the stack is best-effort against an init still running.
-      _ <- ProviderRegistration
-        .boundedInitialize(composed, ff.apiEvaluationContext, initTimeout)
+      // fallback keeps serving throughout; a shutdown of the stack is best-effort against an init still running. First
+      // wait out an earlier shutdown() of anything inside it: longer than a swap does, and never refused at once, since
+      // a refusal here is final.
+      _ <- awaitInnerShutDown(composed, initTimeout, _ => false)
+        .zipRight(ProviderRegistration.boundedInitialize(composed, ff.apiEvaluationContext, initTimeout))
         .zipRight(verifyProviderState(composed))
         .tapBoth(
           _ => probe.at(LifecycleProbe.Point.AcquireStackInit(ok = false)),

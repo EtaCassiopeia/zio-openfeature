@@ -289,17 +289,19 @@ workflow's path filters.
 | `formal/acquire` | `fromAcquireAsync`'s hand-off of a provider from `acquire` to the switch against a layer release: every provider shut down once, before its resources close | `Acquire.cfg`, `AcquireShared.cfg`, `mutants.py` | [README](https://github.com/EtaCassiopeia/zio-openfeature/blob/main/formal/acquire/README.md) |
 | `formal/caching` | `CachingProvider`: an invalidation holds against every order of lookup and write-back, a failed or `DEFAULT` result is not kept, a caller is not handed another lookup's failure | `Caching.cfg` | `formal/caching/README.md` |
 | `formal/circuitbreaker` | The circuit breaker's lock-free state machine: at most one half-open probe, stale outcomes ignored, a dead probe's slot freed | `CircuitBreaker.cfg`, `Signals.cfg`, `Liveness.cfg` | `formal/circuitbreaker/README.md` |
+| `formal/multiprovider` | One multi-provider chain: overlapping `initialize()` and `shutdown()`, its members' calls and status events, over repeated cycles. No member's `shutdown()` overlaps another call of it, none starts after a shutdown, and nothing of a cycle reaches the owner after it | `Calls.cfg`, `Faults.cfg`, `Cycles.cfg`, `Shutdowns.cfg`, `OwnerWaits.cfg`, `Events.cfg`, `EventOrder.cfg`, `Hangs.cfg` (liveness), `mutants.py` | [README](https://github.com/EtaCassiopeia/zio-openfeature/blob/main/formal/multiprovider/README.md) |
 
-The lifecycle, registry, lane, acquire, caching and breaker models also have a `mutants.py` that puts each fixed bug back into the
-model and checks that a property catches it. The registry, lane, acquire, caching and breaker mutants run on every pull request;
-the lifecycle mutants run on `main` and by hand.
+The lifecycle, registry, lane, acquire, caching, breaker and multi-provider models also have a `mutants.py` that puts each
+fixed bug back into the model and checks that a property catches it. The registry, lane, acquire, caching, breaker and
+multi-provider mutants run on every pull request; the lifecycle mutants run on `main` and by hand.
 
 A pull request checks smaller bounds for the lifecycle model than `main` does. `LifecyclePR.cfg` allows one provider
 event and `Lifecycle.cfg` two, and the full bounds outgrew a pull request's wait: the pull request check takes about 14
 minutes in CI (limit 30 minutes), the full one two hours or more on `main` (limit 240 minutes). A break only the
 full bounds can find shows up in `main`'s run, so read it after a merge that touches the model. The other lifecycle
-configs and the registry, lane, caching and breaker models are small enough to run in full on every pull request. The
-small lifecycle checks take about 25 minutes in all, `Lane.cfg` about 50, and the registry model under a second.
+configs and the registry, lane, caching, breaker and multi-provider models are small enough to run in full on every pull
+request. The small lifecycle checks take about 25 minutes in all, `Lane.cfg` about 50, and the registry model under a
+second.
 
 Every check uses TLC 1.8, and trace validation and the replay also need the community modules, whose `Json` reads the
 traces. CI takes the TLA+ tools from a `tooling/tla2tools-*` prerelease of this repository, and TLAPS from a

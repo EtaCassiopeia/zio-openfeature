@@ -35,7 +35,7 @@ HalfOpen(successes, probing) == [Closed EXCEPT !.kind = "HalfOpen", !.successes 
 \* CircuitBreaker.transition: every circuit transition starts a new epoch.
 Transition(s, to, failures) == [circuit |-> to, failures |-> failures, epoch |-> s.epoch + 1]
 
-\* recordSuccess, recordReachable and recordFailure, given a permit that is current.
+\* recordSuccess, recordReachable, recordFailure and release, given a permit that is current.
 RecordNext(outcome, s) ==
     LET c == s.circuit IN
     CASE c.kind = "Open" -> s
@@ -47,6 +47,8 @@ RecordNext(outcome, s) ==
            IF c.kind = "Closed" THEN [s EXCEPT !.failures = 0]
            ELSE IF ~c.probing THEN s
            ELSE Transition(s, HalfOpen(c.successes, FALSE), s.failures)
+      [] outcome = "interrupted" ->
+           IF c.kind = "HalfOpen" /\ c.probing THEN Transition(s, HalfOpen(c.successes, FALSE), s.failures) ELSE s
       [] outcome = "failure" ->
            IF c.kind = "Closed" /\ s.failures + 1 < FailureThreshold THEN [s EXCEPT !.failures = s.failures + 1]
            ELSE Transition(s, Open("Failures", FALSE), s.failures + 1)
@@ -164,7 +166,7 @@ begin
       permit[self] := NoPermit;
       goto CArrive;
     or
-      with o \in {"success", "reachable", "failure"} do outcome := o; end with;
+      with o \in {"success", "reachable", "failure", "interrupted"} do outcome := o; end with;
     end either;
   \* current(permit), then the outcome's decision on that state.
   CRecordRead:
@@ -330,7 +332,7 @@ CEvaluate(self) == /\ pc[self] = "CEvaluate"
                          /\ permit' = [permit EXCEPT ![self] = NoPermit]
                          /\ pc' = [pc EXCEPT ![self] = "CArrive"]
                          /\ UNCHANGED outcome
-                      \/ /\ \E o \in {"success", "reachable", "failure"}:
+                      \/ /\ \E o \in {"success", "reachable", "failure", "interrupted"}:
                               outcome' = [outcome EXCEPT ![self] = o]
                          /\ pc' = [pc EXCEPT ![self] = "CRecordRead"]
                          /\ UNCHANGED <<permit, deaths>>
@@ -486,6 +488,16 @@ ReasonRespected == [][ReasonStep]_st
 \* An open circuit is stale exactly when a stale trip opened it and no worse trip has landed since.
 StaleFlag == st.circuit.kind = "Open" => (st.circuit.stale <=> staleAllowed)
 
+\* A call its caller interrupted says nothing about the delegate: under a current permit, recording it only frees a
+\* probe's slot, and under a stale one it changes nothing.
+InterruptStep ==
+    \A c \in Callers :
+        (outcome[c] = "interrupted" /\ pc[c] \in {"CRecordRead", "CRecordCas"} /\ pc'[c] = "CArrive") =>
+            IF permit[c].generation = generation /\ Probing
+            THEN st'.circuit = [st.circuit EXCEPT !.probing = FALSE] /\ st'.failures = st.failures
+            ELSE st' = st
+InterruptTeachesNothing == [][InterruptStep]_vars
+
 \* A dead probe cannot pin the breaker.
 SlotFreed == Probing ~> ~Probing
 
@@ -496,6 +508,8 @@ LostCasNeverHappens ==
     /\ \A s \in Signals : pc[s] = "SCas" => st = sigSnap[s]
 OutcomesAreNeverLate == \A c \in Callers : pc[c] = "CRecordRead" => permit[c].epoch = st.epoch
 SlotNeverWedges == ~Wedged
+NoProbeIsInterrupted ==
+    ~\E c \in Callers : pc[c] = "CRecordRead" /\ outcome[c] = "interrupted" /\ permit[c].kind = "probe"
 ResetNeverMeetsFailures == ~\E s \in Signals : pc[s] = "SRead" /\ op[s].kind = "Reset" /\ st.circuit.reason = "Failures"
 NoTakeover == [][~(Probing /\ Probing' /\ generation' # generation)]_generation
 ProbesNeverClose == [][~(st.circuit.kind = "HalfOpen" /\ st'.circuit.kind = "Closed")]_st

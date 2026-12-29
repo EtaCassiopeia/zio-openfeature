@@ -1,0 +1,4 @@
+# The code formal/multiprovider describes. A pull request that changes one of these files without changing
+# formal/multiprovider/ needs a description line 'formal/multiprovider: unaffected because <reason>'
+# (formal/model_or_reason.py).
+core/src/main/scala/zio/openfeature/internal/LongAwareMultiProvider.scala

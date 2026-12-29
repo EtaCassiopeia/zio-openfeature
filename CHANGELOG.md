@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fails on an action no accepted run takes, or on a stale entry in its list of unreachable ones. CI counts the suites' runs and the simulation's together and
   writes each model's coverage to the job summary. Its first run found that no recorded run reached a swap the SDK
   refuses to bind; `LifecycleFaultSpec` now records one.
+- **The multi-provider chain has a TLA+ model** (#1200, test-only). `formal/multiprovider` covers overlapping
+  `initialize()` and `shutdown()` calls, the members' own calls and status events and the chain's re-emission, over
+  repeated cycles. CI checks its configs and, with `mutants.py`, that each fix taken back out is caught, on every pull
+  request. It replaces the generated model under `formal/specular/multiprovider/spec/`.
 - **A race the lifecycle model finds can be replayed on the real runtime** (#1049, test-only). A choreography holds
   several lifecycle probe points at once and lets them go in a scripted order, so a schedule that needs two or three
   steps in one order reproduces in a single run, SDK threads included. `formal/lifecycle/choreography.py` writes the

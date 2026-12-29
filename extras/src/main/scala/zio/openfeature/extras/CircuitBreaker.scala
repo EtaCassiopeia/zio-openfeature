@@ -170,14 +170,16 @@ final class CircuitBreaker private[extras] (
   private def probeFrom(circuit: CircuitState): Option[Int] = circuit match {
     case Closed     => None
     case open: Open =>
-      if (ticker.nanos() - open.sinceNanos >= config.resetTimeout.toNanos) Some(0) else None
+      if (ticker.nanos() - open.sinceNanos >= config.resetTimeout.min(Duration.Infinity).toNanos) Some(0) else None
     case ho: HalfOpen =>
       if (!ho.probing) Some(ho.successes)
       // Steal a wedged probe slot: a probe that won the CAS but died without recording an outcome would otherwise
       // pin the circuit half-open forever. After probeTimeout, let a fresh caller take the slot; the new epoch makes
       // the abandoned probe's late outcome stale.
-      else if (ticker.nanos() - ho.probeStartNanos >= config.probeTimeout.toNanos) Some(ho.successes)
-      else None
+      else {
+        val probeTimeout = config.probeTimeout.min(Duration.Infinity).toNanos
+        if (ticker.nanos() - ho.probeStartNanos >= probeTimeout) Some(ho.successes) else None
+      }
   }
 
   private def transition(

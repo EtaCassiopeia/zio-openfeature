@@ -62,6 +62,8 @@ A config starts from `OFREPProviderConfig(baseUrl)` and changes one field per `w
 
 Keep `FeatureFlags`' `evaluationTimeout` (one second by default) at or below `requestTimeout`.
 
+For both timeouts, a duration longer than `zio.Duration.Infinity` (about 292 years) means the same as it.
+
 ## When something goes wrong
 
 | What happens | Typed tier | Total tier |

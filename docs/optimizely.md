@@ -203,6 +203,9 @@ field takes the bare value, as in `withDatafileUrl(url)`. It has no `copy`.
 | `staleAfter` | 3 × `pollingInterval` | `withStaleAfter(d)` | time without a successful fetch before `STALE` (watchdog on); positive |
 | `events` | `OptimizelyEvents.Batched.default` | `withEvents(e)` | see [Tracking and events](#tracking-and-events) |
 
+For every duration here, `events.flushInterval` included, one longer than `zio.Duration.Infinity` (about 292 years)
+means the same as it.
+
 A non-positive `pollingInterval`, `blockingTimeout` or `staleAfter`, or an out-of-range `Batched` value, fails with
 `InvalidConfiguration`.
 

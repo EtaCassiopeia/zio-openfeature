@@ -66,6 +66,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   close repeated the teardown, so a layer built on the API after the shutdown, as the docs advise, went `NotReady` for
   good, and a provider bound on it directly was shut down. An owner now tears its API down once, by its shutdown or its
   scope close, whichever comes first.
+- **A duration longer than `Duration.Infinity` (about 292 years) now means the same as `Duration.Infinity`** (#1224),
+  in core, the circuit breaker, OFREP and Optimizely. Such a value, written to mean "never", used to fail with
+  `ArithmeticException: long overflow` where it was used: `booleanOrDefault` could serve the default for a huge
+  `evaluationTimeout`, and a huge OFREP `requestTimeout` could leave requests waiting. A config still reads back what
+  it was given.
 - **Joining another request's fiber no longer takes over its transaction or scoped context** (#1159). A fiber that
   joined a fiber forked in another request's transaction or `withContext` block was then evaluated with that request's
   targeting and overrides, recorded its reads there, or stayed in a transaction that nothing ended. With a registry

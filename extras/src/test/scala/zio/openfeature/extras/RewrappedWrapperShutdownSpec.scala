@@ -98,6 +98,10 @@ object RewrappedWrapperShutdownSpec extends ZIOSpecDefault {
 
   private val isolated = FeatureFlagsConfig.default.withIsolatedApi
 
+  // A provider signals `closed` inside its shutdown(), so the library may see that call return a little later.
+  private def onceReturned[E, A](install: IO[E, A]): IO[E, A] =
+    install.retry(Schedule.spaced(20.millis) && Schedule.recurs(250))
+
   private def await(latch: CountDownLatch): UIO[Boolean] =
     ZIO.attemptBlocking(latch.await(10, TimeUnit.SECONDS)).orDie
 
@@ -123,7 +127,7 @@ object RewrappedWrapperShutdownSpec extends ZIOSpecDefault {
         held    <- admin.setProvider(again).either
         _       <- ZIO.succeed(provider.release.countDown())
         closed  <- await(provider.closed)
-        later   <- admin.setProvider(again).either
+        later   <- onceReturned(admin.setProvider(again)).either
         read    <- ff.boolean("flag", false).either
       } yield assertTrue(closing, held.isLeft, closed, later.isRight, read == Right(true))
     }
@@ -169,7 +173,7 @@ object RewrappedWrapperShutdownSpec extends ZIOSpecDefault {
           held   <- registry.getClient("d").either
           _      <- ZIO.succeed(provider.release.countDown())
           closed <- await(provider.closed)
-          later  <- registry.getClient("d")
+          later  <- onceReturned(registry.getClient("d"))
           read   <- later.boolean("flag", false).either
         } yield assertTrue(closing, held.isLeft, closed, read == Right(true))
       }
@@ -231,7 +235,7 @@ object RewrappedWrapperShutdownSpec extends ZIOSpecDefault {
           held    <- admin.setProvider(FeatureFlags.multiProvider(List(provider))).either
           _       <- ZIO.succeed(provider.release.countDown())
           closed  <- await(provider.closed)
-          later   <- admin.setProvider(FeatureFlags.multiProvider(List(provider))).either
+          later   <- onceReturned(admin.setProvider(FeatureFlags.multiProvider(List(provider)))).either
           read    <- ff.boolean("flag", false).either
         } yield assertTrue(
           outcome == Some(Some(AcquireState.Live)),
@@ -260,7 +264,7 @@ object RewrappedWrapperShutdownSpec extends ZIOSpecDefault {
           shared   <- admin.setProvider(FeatureFlags.multiProvider(List(quick(), hocon))).either
           _        <- ZIO.succeed(hanging.gate.countDown())
           closed   <- await(provider.closed)
-          later    <- admin.setProvider(FeatureFlags.multiProvider(List(provider))).either
+          later    <- onceReturned(admin.setProvider(FeatureFlags.multiProvider(List(provider)))).either
           read     <- ff.boolean("flag", false).either
         } yield assertTrue(
           timedOut.isLeft,

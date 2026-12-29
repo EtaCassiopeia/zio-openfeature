@@ -232,8 +232,8 @@ object OFREPProvider {
   private def buildOptions(config: OFREPProviderConfig, validatedBaseUrl: String): OfrepProviderOptions = {
     // The Guava-style builder returns itself from each setter, so this fold threads a single builder instance.
     val base       = daemonOptionsBuilder().baseUrl(validatedBaseUrl)
-    val withReq    = config.requestTimeout.fold(base)(base.requestTimeout)
-    val withConn   = config.connectTimeout.fold(withReq)(withReq.connectTimeout)
+    val withReq    = config.requestTimeout.map(_.min(Duration.Infinity)).fold(base)(base.requestTimeout)
+    val withConn   = config.connectTimeout.map(_.min(Duration.Infinity)).fold(withReq)(withReq.connectTimeout)
     val withProxy  = config.proxy.fold(withConn)(withConn.proxySelector)
     val configured = if (config.headers.isEmpty) withProxy else withProxy.headers(toGuavaHeaders(config.headers))
     configured.build()

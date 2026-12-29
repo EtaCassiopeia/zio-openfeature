@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fails on an action no accepted run takes, or on a stale entry in its list of unreachable ones. CI counts the suites' runs and the simulation's together and
   writes each model's coverage to the job summary. Its first run found that no recorded run reached a swap the SDK
   refuses to bind; `LifecycleFaultSpec` now records one.
+- **The multi-provider chain has a TLA+ model** (#1200, test-only). `formal/multiprovider` covers overlapping
+  `initialize()` and `shutdown()` calls, the members' own calls and status events and the chain's re-emission, over
+  repeated cycles. CI checks its configs and, with `mutants.py`, that each fix taken back out is caught, on every pull
+  request. It replaces the generated model under `formal/specular/multiprovider/spec/`.
 - **A race the lifecycle model finds can be replayed on the real runtime** (#1049, test-only). A choreography holds
   several lifecycle probe points at once and lets them go in a scripted order, so a schedule that needs two or three
   steps in one order reproduces in a single run, SDK threads included. `formal/lifecycle/choreography.py` writes the
@@ -78,6 +82,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   close repeated the teardown, so a layer built on the API after the shutdown, as the docs advise, went `NotReady` for
   good, and a provider bound on it directly was shut down. An owner now tears its API down once, by its shutdown or its
   scope close, whichever comes first.
+- **A duration longer than `Duration.Infinity` (about 292 years) now means the same as `Duration.Infinity`** (#1224),
+  in core, the circuit breaker, OFREP and Optimizely. Such a value, written to mean "never", used to fail with
+  `ArithmeticException: long overflow` where it was used: `booleanOrDefault` could serve the default for a huge
+  `evaluationTimeout`, and a huge OFREP `requestTimeout` could leave requests waiting. A config still reads back what
+  it was given.
 - **Joining another request's fiber no longer takes over its transaction or scoped context** (#1159). A fiber that
   joined a fiber forked in another request's transaction or `withContext` block was then evaluated with that request's
   targeting and overrides, recorded its reads there, or stayed in a transaction that nothing ended. With a registry
@@ -156,6 +165,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   layer's release return, while that release still ran. The attempt's caller now does the release, before the next
   attempt, the outcome or the layer's release, and the attempt fails with `verify`'s or `acquire`'s own error
   (`docs/providers.md`).
+- **A `LinkageError` or `StackOverflowError` from a provider's `getState()` no longer reaches the application** (#1236).
+  `CircuitBreakerProvider` threw it from flag reads, once per `stateCheckInterval`; it now opens the circuit, as an
+  exception does. A synchronous build whose `getState()` overflows its stack now fails with that error instead of
+  exiting the JVM, and a switch to such a provider goes through.
 - **A `fromAcquireAsync` layer now initializes the acquired provider and the fresh fallback for its domain** (#1206).
   The library initialized the composed stack with `initialize(context)`, so a domain-scoped provider set itself up as
   if for the default client. It now calls `initialize(context, domain)`, with `null` without a domain, as the SDK

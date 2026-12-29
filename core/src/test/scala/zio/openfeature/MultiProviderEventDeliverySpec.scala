@@ -9,7 +9,6 @@ import zio._
 import zio.test._
 import zio.openfeature.internal.LongAwareMultiProvider
 import dev.openfeature.sdk.{
-  EventProviderAccess,
   FeatureProvider,
   ImmutableContext,
   ProviderEvent => OFProviderEvent,
@@ -24,8 +23,10 @@ import dev.openfeature.sdk.{
   */
 object MultiProviderEventDeliverySpec extends ZIOSpecDefault {
 
+  private val recording = new ChainRecording("event-delivery")
+
   private def chainOf(member: FeatureProvider): LongAwareMultiProvider =
-    new LongAwareMultiProvider(List(member).asJava, MultiProviderStrategy.FirstMatch)
+    recording.chain(member)
 
   private def await(latch: CountDownLatch): UIO[Boolean] =
     ZIO.attemptBlocking(latch.await(10, TimeUnit.SECONDS)).orDie
@@ -50,7 +51,7 @@ object MultiProviderEventDeliverySpec extends ZIOSpecDefault {
       for {
         _ <- ZIO.addFinalizer(ZIO.succeed(release.countDown()))
         _ <- ZIO.attemptBlocking {
-          EventProviderAccess.attach(
+          recording.attach(
             chain,
             (_, _) => {
               held.countDown()
@@ -83,7 +84,7 @@ object MultiProviderEventDeliverySpec extends ZIOSpecDefault {
         for {
           _ <- ZIO.addFinalizer(ZIO.succeed(release.countDown()))
           _ <- ZIO.attemptBlocking {
-            EventProviderAccess.attach(
+            recording.attach(
               chain,
               (event, _) => {
                 if (first.compareAndSet(true, false)) {
@@ -117,5 +118,5 @@ object MultiProviderEventDeliverySpec extends ZIOSpecDefault {
     test("a status change is not delivered after the chain's shutdown() has returned") {
       receivedAfter(_.shutdown()).map(late => assertTrue(late == Some(false)))
     }
-  ) @@ TestAspect.withLiveClock @@ TestAspect.timeout(60.seconds)
+  ) @@ TestAspect.withLiveClock @@ TestAspect.timeout(60.seconds) @@ recording.written
 }

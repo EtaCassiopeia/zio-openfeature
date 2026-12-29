@@ -1,6 +1,6 @@
 package zio.openfeature.testkit
 
-import dev.openfeature.sdk.{FeatureProvider => OFFeatureProvider}
+import dev.openfeature.sdk.{FeatureProvider => OFFeatureProvider, ProviderState}
 import zio._
 import zio.openfeature.ProviderStatus
 import zio.openfeature.internal.{LifecycleProbe, ManagedProvider, ProviderNames}
@@ -14,9 +14,9 @@ import scala.jdk.CollectionConverters._
 
 /** Records the lifecycle probe points a run passes, one JSON line each, for `formal/lifecycle/validate.py`, which
   * checks the run is a behaviour of the TLA+ lifecycle model, for a `fromAcquireAsync` run, for
-  * `formal/acquire/validate.py`, and for a run of several instances on one API, for `formal/registry/validate.py`.
-  * Lines carry a sequence number taken when the point is reached, since several threads record; `begin` marks the
-  * moment the instance is built and the run starts.
+  * `formal/acquire/validate.py`, for a run of several instances on one API, for `formal/registry/validate.py`, and for
+  * a multi-provider chain's run, for `formal/multiprovider/validate.py`. Lines carry a sequence number taken when the
+  * point is reached, since several threads record; `begin` marks the moment the instance is built and the run starts.
   */
 final class TraceProbe private () extends LifecycleProbe {
   private val seq     = new AtomicLong(0)
@@ -43,6 +43,10 @@ final class TraceProbe private () extends LifecycleProbe {
       override def step[A](effect: UIO[A])(point: A => Point): UIO[A] =
         permit.withPermit(effect.tap(a => at(point(a))))
     }
+
+  /** A line the test records itself, on the thread it is on. */
+  private[openfeature] def note(point: String, fields: (String, String)*): Unit =
+    record(point, "", fields.toList)
 
   /** A step the test itself takes on the API, outside the library, recorded once it has happened: `UserBind`, binding
     * `provider` to `domain`'s slot; `UserApiShutdown`, the API's own shutdown; `UserRetryInit`, the SDK initializing a
@@ -194,6 +198,36 @@ object TraceProbe {
   private def attempt(scope: Scope): (String, String) =
     "attempt" -> Integer.toHexString(java.lang.System.identityHashCode(scope))
 
+  private def chainStep(cycle: Int, status: ProviderState): List[(String, String)] =
+    List("cycle" -> cycle.toString, "status" -> status.toString)
+
+  private def member(position: Int): (String, String) = "member" -> position.toString
+
+  private def chainFields(point: Point): List[(String, String)] = point match {
+    case Point.ChainBegin(c, joined, s)           => chainStep(c, s) :+ ("joined" -> joined.toString)
+    case Point.ChainAttached(c, m, kept, s)       => chainStep(c, s) ++ List(member(m), "kept" -> kept.toString)
+    case Point.ChainNotAttached(c, m, refused, s) => chainStep(c, s) ++ List(member(m), "refused" -> refused.toString)
+    case Point.ChainMemberStart(c, m, refused, s) => chainStep(c, s) ++ List(member(m), "refused" -> refused.toString)
+    case Point.ChainMemberReturned(c, m, ok)      => List("cycle" -> c.toString, member(m), "ok" -> ok.toString)
+    case Point.ChainMemberNoted(c, m, s)          => chainStep(c, s) :+ member(m)
+    case Point.ChainInitEnd(c, ok, s)             => chainStep(c, s) :+ ("ok"     -> ok.toString)
+    case Point.ChainClaim(c, ends, members, failed, again, interrupted, s) =>
+      chainStep(c, s) ++ List(
+        "ends"        -> ends.toString,
+        "members"     -> members.mkString(","),
+        "failed"      -> failed.toString,
+        "again"       -> again.toString,
+        "interrupted" -> interrupted.toString
+      )
+    case Point.ChainMemberShutdown(c, m, returned, s) =>
+      chainStep(c, s) ++ List(member(m), "returned" -> returned.toString)
+    case Point.ChainLanesClosed(c, round)  => List("cycle" -> c.toString, "round" -> round.toString)
+    case Point.ChainShutdownReturned(c, s) => chainStep(c, s)
+    case Point.ChainEvent(c, m, kind, s)   => chainStep(c, s) ++ List(member(m), "kind" -> kind)
+    case Point.ChainEmit(c, kind, due, s)  => chainStep(c, s) ++ List("kind" -> kind, "due" -> due.toString)
+    case _                                 => Nil
+  }
+
   private def identityFields(point: Point): List[(String, String)] = point match {
     case Point.SwapStart(p)                    => named("provider", "providerInstance", p)
     case Point.OrphanResolved(previous, watch) =>
@@ -219,7 +253,7 @@ object TraceProbe {
     case Point.FailDecided(p, _)     => named("provider", "providerInstance", p)
     case Point.RegistryInsert(d)     => d.map("domain" -> _).toList
     case Point.RegistryComplete(d)   => d.map("domain" -> _).toList
-    case _                           => Nil
+    case other                       => chainFields(other)
   }
 
   private def argument(point: Point): String = point match {

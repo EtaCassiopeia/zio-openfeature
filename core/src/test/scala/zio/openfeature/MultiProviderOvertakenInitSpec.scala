@@ -26,6 +26,8 @@ import dev.openfeature.sdk.{
   */
 object MultiProviderOvertakenInitSpec extends ZIOSpecDefault {
 
+  private val recording = new ChainRecording("overtaken-init")
+
   /** A call on a thread of its own. */
   final private class Call(body: => Unit) {
     private val result = new AtomicReference[Option[Throwable]](None)
@@ -43,7 +45,7 @@ object MultiProviderOvertakenInitSpec extends ZIOSpecDefault {
     catch { case e: Throwable => Some(e) }
 
   private def chainOf(members: FeatureProvider*): LongAwareMultiProvider =
-    new LongAwareMultiProvider(members.toList.asJava, MultiProviderStrategy.FirstMatch)
+    recording.chain(members: _*)
 
   private def init(chain: FeatureProvider): Unit = chain.initialize(new ImmutableContext())
 
@@ -114,7 +116,8 @@ object MultiProviderOvertakenInitSpec extends ZIOSpecDefault {
   // One iteration per round: two initialize() and one shutdown(), released together.
   private def races(iterations: Int): Task[TestResult] = {
     val member = new SdkPackageChild("member")
-    val chain  = chainOf(member)
+    // Not recorded: thousands of rounds on one chain are too long a run to check.
+    val chain = new LongAwareMultiProvider(List[FeatureProvider](member).asJava, MultiProviderStrategy.FirstMatch)
     ZIO.attemptBlocking {
       val pool                                 = Executors.newFixedThreadPool(3)
       val barrier                              = new CyclicBarrier(3)
@@ -368,5 +371,5 @@ object MultiProviderOvertakenInitSpec extends ZIOSpecDefault {
         )
       }
     }
-  ) @@ TestAspect.withLiveClock @@ TestAspect.timeout(60.seconds)
+  ) @@ TestAspect.withLiveClock @@ TestAspect.timeout(60.seconds) @@ recording.written
 }

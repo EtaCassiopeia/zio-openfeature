@@ -209,6 +209,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a `Scope` of its own, as `acquire`'s provider does, closed after the stack holding it is shut down: right away for a
   stack that does not make it into service, at layer release for the one that does, whether or not the instance
   owns its API (`docs/providers.md`).
+- **A registry no longer initializes a `multiProvider` chain again after a member failed with `PROVIDER_FATAL`**
+  (#1199). The member's failure reached the SDK inside an `ExecutionException`, so the chain was `Error` rather than
+  `Fatal`, and every `getClient` ran the member's `initialize()` again. **Behaviour change:** a chain that fails to start
+  throws the member's own exception (the first fatal one, or else the first failure, with the others suppressed), so
+  code that calls `initialize()` itself or reads `onConstructionError` no longer sees an `ExecutionException`. A
+  registry no longer retries a chain with a fatal member, and an async build of one is `Fatal` instead of `Error`.
 - **A `multiProvider` chain shut down while it initializes no longer ends `Ready`** (#1189). Its `initialize()` carried
   on and reported `Ready` over members that were shut down, so a build retried after its `initTimeout` could serve that
   chain. A member it attached to after the shutdown kept its event channel taken, so a build on that member alone was

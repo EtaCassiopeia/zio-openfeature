@@ -62,7 +62,7 @@ object MultiProviderMemberInitSpec extends ZIOSpecDefault {
   private val threads = MultiProvider.INIT_THREADS_COUNT
 
   private def refusedNaming(failure: Option[Throwable], name: String): Boolean =
-    failure.map(_.getCause).exists {
+    failure.exists {
       case e: ManagedProvider.ShutDownBeforeInitialize => e.getMessage.contains(name)
       case _                                           => false
     }
@@ -201,6 +201,8 @@ object MultiProviderMemberInitSpec extends ZIOSpecDefault {
     domains: List[List[String]],
     downs: List[Int]
   )
+
+  private def butForTheException(observed: Observed): Observed = observed.copy(thrown = None)
 
   private def asTheSdk(failures: List[Option[Throwable]], call: FeatureProvider => Unit): (Observed, Observed) =
     (
@@ -399,12 +401,13 @@ object MultiProviderMemberInitSpec extends ZIOSpecDefault {
       val (sdk, chain) = asTheSdk(List(None, None), _.initialize(new ImmutableContext(), "checkout"))
       assertTrue(chain == sdk, chain.domains == List(List("checkout"), List("checkout")))
     },
-    test("a chain whose members fail throws what the SDK's MultiProvider does") {
+    test("a chain whose members fail throws the exception the SDK's MultiProvider wraps") {
       val first: Throwable = new RuntimeException("first")
       val (sdk, chain)     = asTheSdk(List(Some(first), Some(new RuntimeException("second"))), init(_))
       assertTrue(
-        chain == sdk,
-        chain.thrown.exists(_._3 eq first),
+        butForTheException(chain) == butForTheException(sdk),
+        sdk.thrown.exists(_._3 eq first),
+        chain.thrown.map(t => (t._1, t._2)) == Some(("java.lang.RuntimeException", "first")),
         chain.after.isEmpty,
         chain.downs == List(1, 1)
       )

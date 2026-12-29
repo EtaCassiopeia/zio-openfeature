@@ -194,7 +194,7 @@ closed: while failures keep it open the event is held, and the probe that closes
 `TARGETING_KEY_MISSING`, `INVALID_CONTEXT`) prove the provider is reachable and reset the count.
 
 **Other ways it opens.** At most once per `stateCheckInterval` the breaker polls the provider's state: `ERROR` or
-`FATAL` opens, and a polled `READY` closes a circuit a poll opened. With an `EventProvider`, `PROVIDER_ERROR` opens and
+`FATAL` opens, as does a `getState()` that throws, and a polled `READY` closes a circuit a poll opened. With an `EventProvider`, `PROVIDER_ERROR` opens and
 `PROVIDER_READY` closes a circuit an event or a poll opened. A failed `initialize` opens it too, and a `STALE` provider
 opens it under the default `stalePolicy`. With `HalfOpen`, a `STALE` report lets the next call probe a circuit the
 provider's own `ERROR`, `FATAL` or failed `initialize` opened, instead of waiting `resetTimeout`; on a closed circuit,
@@ -221,6 +221,8 @@ half-open probe, `half-open, probe in progress`.
 | `halfOpenMaxCalls` | `1` | `withHalfOpenMaxCalls(n)` | successful probes that close the circuit; at least `1` |
 | `stalePolicy` | `StalePolicy.Open` | `withStalePolicy(p)` | what a `STALE` provider does: `Open`, `HalfOpen` or `Ignore` |
 | `stateCheckInterval` | `1.second` | `withStateCheckInterval(d)` | state poll interval; `Duration.Zero` polls every call, `Duration.Infinity` once |
+
+A duration longer than `Duration.Infinity` (about 292 years) means the same as `Duration.Infinity`.
 
 ??? note "Timeouts and provider hooks"
     A finite `evaluationTimeout` runs the wrapped provider on another thread, so a wrapped `MultiProvider`'s members see

@@ -310,8 +310,9 @@ object OptimizelyProvider {
   private[optimizely] def stalenessConfig(
     config: OptimizelyProviderConfig
   ): Option[OptimizelyFeatureProvider.StalenessConfig] =
-    config.pollingInterval.map { poll =>
-      val staleAfter = config.staleAfter.getOrElse(poll.multipliedBy(DefaultStaleMultiplier))
+    config.pollingInterval.map { interval =>
+      val poll       = interval.min(Duration.Infinity)
+      val staleAfter = config.staleAfter.getOrElse(poll.multipliedBy(DefaultStaleMultiplier)).min(Duration.Infinity)
       val checkMs = math.max(MinCheckIntervalMs, math.min(poll.toMillis, staleAfter.toMillis / StalenessCheckDivisor))
       OptimizelyFeatureProvider.StalenessConfig(
         new OptimizelyFeatureProvider.FetchObserver,
@@ -460,10 +461,12 @@ object OptimizelyProvider {
     val configBuilder = HttpProjectConfigManager.builder().withSdkKey(sdkKey).withNotificationCenter(notificationCenter)
     datafileUrl.foreach(configBuilder.withUrl)
     pollingInterval.foreach(d =>
-      configBuilder.withPollingInterval(java.lang.Long.valueOf(d.toMillis), TimeUnit.MILLISECONDS)
+      configBuilder
+        .withPollingInterval(java.lang.Long.valueOf(d.min(Duration.Infinity).toMillis), TimeUnit.MILLISECONDS)
     )
     blockingTimeout.foreach(d =>
-      configBuilder.withBlockingTimeout(java.lang.Long.valueOf(d.toMillis), TimeUnit.MILLISECONDS)
+      configBuilder
+        .withBlockingTimeout(java.lang.Long.valueOf(d.min(Duration.Infinity).toMillis), TimeUnit.MILLISECONDS)
     )
     // Choose the HTTP client the config manager polls with, wrapping it to observe fetch outcomes when the watchdog
     // is enabled:
@@ -531,12 +534,13 @@ object OptimizelyProvider {
         )
         // An executor the provider owns, so it can shut it down: `BatchEventProcessor.close()` does not (see make).
         val executor  = Executors.newSingleThreadExecutor(EventProcessorThreadFactory)
+        val flushMs   = math.max(1L, batched.flushInterval.min(Duration.Infinity).toMillis)
         val processor = BatchEventProcessor
           .builder()
           .withEventHandler(handler)
           .withNotificationCenter(notificationCenter)
           .withBatchSize(Integer.valueOf(batched.batchSize))
-          .withFlushInterval(java.lang.Long.valueOf(math.max(1L, batched.flushInterval.toMillis)))
+          .withFlushInterval(java.lang.Long.valueOf(flushMs))
           .withTimeout(closeTimeoutMs, TimeUnit.MILLISECONDS)
           .withExecutor(executor)
           .build()

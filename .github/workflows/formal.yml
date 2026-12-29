@@ -18,6 +18,8 @@ name: Formal model
 # action of the model between them.
 # The evaluation models (formal/evaluation) check one instance's evaluations with transactions, forked fibers and hook
 # stages, and its timed provider call, with their mutants.
+# The multi-provider model (formal/multiprovider) checks one chain's overlapping initialize() and shutdown() calls, its
+# members' events and their re-emission, with its mutants.
 # Trace validation checks that runs of the library are behaviours of the model: the checker's own fixtures, and the runs
 # the lifecycle test suites and the concurrent simulation record (recorded-traces), on every pull request, on main,
 # nightly (the simulation ten times over, from a rotating seed) and on demand. The replay
@@ -389,6 +391,32 @@ jobs:
             java -XX:+UseParallelGC -cp ../../tla2tools.jar tlc2.TLC -workers auto -deadlock -config "${config}.cfg" Evaluation.tla
           done
           java -XX:+UseParallelGC -cp ../../tla2tools.jar tlc2.TLC -workers auto -deadlock -config TimedCall.cfg TimedCall.tla
+          python3 mutants.py ../../tla2tools.jar
+
+  # The multi-provider chain (formal/multiprovider): overlapping initialize() and shutdown() calls, member events and
+  # the chain's re-emission, then each fix taken back out (mutants.py).
+  multiprovider-checks:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+      - name: Download the TLA+ tools
+        run: |
+          scripts/fetch-asset.sh "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TLA_TOOLS_RELEASE}/tla2tools.jar" "${TLA_TOOLS_SHA256}" tla2tools.jar
+      # Without -deadlock: the deadlock check is what says every call ends.
+      - name: Check the multi-provider chain model
+        working-directory: formal/multiprovider
+        run: |
+          for config in Calls Faults Cycles Shutdowns OwnerWaits Events EventOrder Hangs; do
+            echo "== $config"
+            java -XX:+UseParallelGC -cp ../../tla2tools.jar tlc2.TLC -workers auto -config "$config.cfg" MultiProvider.tla
+          done
           python3 mutants.py ../../tla2tools.jar
 
   # Each fixed lifecycle bug and each progress bug, put back into the model. Too slow for every pull request.

@@ -152,6 +152,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   layer's release return, while that release still ran. The attempt's caller now does the release, before the next
   attempt, the outcome or the layer's release, and the attempt fails with `verify`'s or `acquire`'s own error
   (`docs/providers.md`).
+- **A `LinkageError` or `StackOverflowError` from a provider's `getState()` no longer reaches the application** (#1236).
+  `CircuitBreakerProvider` threw it from flag reads, once per `stateCheckInterval`; it now opens the circuit, as an
+  exception does. A synchronous build whose `getState()` overflows its stack now fails with that error instead of
+  exiting the JVM, and a switch to such a provider goes through.
 - **A `fromAcquireAsync` layer now initializes the acquired provider and the fresh fallback for its domain** (#1206).
   The library initialized the composed stack with `initialize(context)`, so a domain-scoped provider set itself up as
   if for the default client. It now calls `initialize(context, domain)`, with `null` without a domain, as the SDK

@@ -3,7 +3,7 @@
 Usage: python3 generate.py <model dir> <tla2tools.jar> <CommunityModules-deps.jar> <out dir> --actions KIND:FILE[:OP]
        [--num N] [--depth D] [--seed S] [--set key=value ...]
 
-TLC (1.8, for `-generate` and the community modules' Json) walks `<model dir>/Generate.tla` at random: `num`
+TLC (with the community modules' Json) walks `<model dir>/Generate.tla` at random: `num`
 behaviours of `depth` states each, from `seed`. Each behaviour is written to `<out dir>/<n>.ndjson`, one state per line
 with every variable of the model and `act`, the action that produced the state. The model's TLC configuration is
 `<model dir>/Generate.cfg.in`, in which `{out}`, `{depth}` and each `--set key=value` (as `{key}`) are replaced.
@@ -33,14 +33,18 @@ def read(model_dir, name):
         return f.read()
 
 
-def constants_of(module):
-    """The names a module declares as constants: a `CONSTANT(S)` keyword followed by names, on its line or on the
-    indented lines below it."""
+def declared(keyword, module):
+    """The names a module declares with `keyword`, singular or plural: those after it on its line or on the indented
+    lines below it."""
     names = set()
-    for head, body in re.findall(r"^CONSTANTS?\b([^\n]*)\n((?:[ \t]+[^\n]*\n)*)", module, re.M):
+    for head, body in re.findall(rf"^{keyword}S?\b([^\n]*)\n((?:[ \t]+[^\n]*\n)*)", module, re.M):
         text = re.sub(r"\\\*[^\n]*", "", head + "\n" + body)
         names.update(re.findall(r"\b([A-Za-z_][A-Za-z0-9_]*)\b", text))
     return names
+
+
+def constants_of(module):
+    return declared("CONSTANT", module)
 
 
 def next_actions(module, operator):
@@ -121,8 +125,9 @@ def generate(model_dir, tla_jar, cm_jar, out, num, depth, seed, keys):
         sys.exit("TLC failed:\n" + run.stdout[-1500:] + run.stderr[-500:])
 
 
-def check(out, num, depth):
-    """Every behaviour is there with `depth` states; returns how often each action occurs."""
+def check(out, num, depth, variables):
+    """Every behaviour is there with `depth` states of exactly `variables`; returns how often each action occurs, and
+    what is wrong with a behaviour."""
     counts = collections.Counter()
     short = []
     for n in range(1, num + 1):
@@ -134,6 +139,9 @@ def check(out, num, depth):
             states = [json.loads(line) for line in f if line.strip()]
         if len(states) != depth:
             short.append(f"{n}: {len(states)} states")
+        differing = sorted(set().union(*(variables ^ s.keys() for s in states)))
+        if differing:
+            sys.exit(f"{path}: Written in Generate.tla and the declared variables differ on {differing}")
         counts.update(s["act"]["name"] for s in states[1:])
     return counts, short
 
@@ -163,7 +171,9 @@ def run(model_dir, tla_jar, cm_jar, out, actions_spec, num, depth, seed, keys, n
 
     out = os.path.abspath(out)
     generate(model_dir, os.path.abspath(tla_jar), os.path.abspath(cm_jar), out, num, depth, seed, keys)
-    counts, short = check(out, num, depth)
+    variables = declared("VARIABLE", read(model_dir, actions_spec.split(":")[1]))
+    variables |= declared("VARIABLE", read(model_dir, "Generate.tla"))
+    counts, short = check(out, num, depth, variables)
     print(f"{num} behaviours of {depth} states, seed {seed}{note}, in {out}")
     for name, count in sorted(counts.items(), key=lambda kv: -kv[1]):
         print(f"  {name:24} {count}")

@@ -13,7 +13,7 @@ that breaks the invariant in the model, which the code must survive. With `--whe
 shortest among those that break the invariant in a state where the predicate holds: the way to ask for the schedule
 that gets past a second defence the code has and the model does not. `reach` takes TLC's shortest behaviour of the
 model as it is that reaches the predicate: the code must end in the model's last status and installed provider. Both
-run TLC (1.8, for `-dumpTrace json`) on Generate.tla, whose ghost `act` names the action behind each state, write the
+run TLC on Generate.tla, whose ghost `act` names the action behind each state, write the
 behaviour to `choreographies/<name>.ndjson`, list it in `choreographies/index.json`, and write the choreography to
 testkit's test resources. `all` converts every listed behaviour again, without TLC: run it after a change to the table.
 

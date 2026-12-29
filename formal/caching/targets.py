@@ -2,7 +2,7 @@
 
 Usage: python3 targets.py <tla2tools.jar> <CommunityModules-deps.jar> <out dir>
 
-For each target, TLC (1.8) checks a statement that the case never happens, on `GSpec`, and its counterexample is
+For each target, TLC checks a statement that the case never happens, on `GSpec`, and its counterexample is
 written to `<out dir>/target-<name>.ndjson` in the format `generate.py` writes, for `CachingReplaySpec`. The first
 three are witness.py's counterexamples (InFlightNeverStale, NoStrandedWrite, NoJoinerRetries), restricted as GNext is.
 The checked-in `mbt-regressions/` is this script's output; rerun it after a change to the model or to `Generate.tla`.

@@ -233,8 +233,8 @@ end process;
 
 end algorithm; *)
 \* BEGIN TRANSLATION
-VARIABLES st, resetElapsed, probeElapsed, permit, calls, deaths, signals, 
-          generation, probesInFlight, staleOutcomesApplied, staleAllowed, pc
+VARIABLES pc, st, resetElapsed, probeElapsed, permit, calls, deaths, signals, 
+          generation, probesInFlight, staleOutcomesApplied, staleAllowed
 
 (* define statement *)
 Probing == st.circuit.kind = "HalfOpen" /\ st.circuit.probing
@@ -249,8 +249,8 @@ ProbeFrom(c) ==
 
 VARIABLES snap, outcome, sigSnap, op
 
-vars == << st, resetElapsed, probeElapsed, permit, calls, deaths, signals, 
-           generation, probesInFlight, staleOutcomesApplied, staleAllowed, pc, 
+vars == << pc, st, resetElapsed, probeElapsed, permit, calls, deaths, signals, 
+           generation, probesInFlight, staleOutcomesApplied, staleAllowed, 
            snap, outcome, sigSnap, op >>
 
 ProcSet == (Callers) \cup (Signals) \cup {"clock"}

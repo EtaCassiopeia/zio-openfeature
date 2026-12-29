@@ -81,7 +81,7 @@ VARIABLES
     bound,       \* the provider bound to the instance's slot
     sdk,         \* the SDK state of each provider's current registration ("NONE": never registered)
     inits,       \* how many initialize() calls are running, per provider
-ran,         \* whether the provider's current registration's initialize() returned (the SDK dispatched its READY)
+    ran,         \* whether the provider's current registration's initialize() returned (the SDK dispatched its READY)
     prevOf,      \* the provider the slot held when this one was bound (for shutDownOld)
     events,      \* emitted events not yet delivered to the bridge
     emitted,     \* events emitted so far (bounded by MaxEvents)

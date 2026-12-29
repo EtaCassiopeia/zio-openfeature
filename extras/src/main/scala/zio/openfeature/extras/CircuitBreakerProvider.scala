@@ -565,8 +565,9 @@ final class CircuitBreakerProvider private (
     announcedByPoll = null
   }
 
+  // A delegate that states its own status has it set once initialize() returns: a STALE announced here would land on it.
   private def pollNow(): Unit = {
-    val running = new Poll.Running(Poll.Idle(None))
+    val running = new Poll.Running(Poll.Idle(None), announces = !statesStatus)
     emissionLock.synchronized(supersede(poll.getAndSet(running)))
     runPoll(running)
   }
@@ -578,7 +579,7 @@ final class CircuitBreakerProvider private (
       polledState().foreach { state =>
         counted = emissionLock.synchronized {
           val current = !running.superseded
-          if (current) applyPolled(state)
+          if (current) applyPolled(state, running.announces)
           current
         }
       }
@@ -607,18 +608,18 @@ final class CircuitBreakerProvider private (
   // A poll trips with OpenReason.Polled, and a polled READY clears only such a trip: since SDK 1.22 `getState()`
   // defaults to READY, so a delegate that reports health only by event would otherwise have its event-driven trip
   // undone by the next poll. Called under emissionLock.
-  private def applyPolled(state: Option[ProviderState]): Unit = state match {
+  private def applyPolled(state: Option[ProviderState], announces: Boolean): Unit = state match {
     case None | Some(ProviderState.ERROR) | Some(ProviderState.FATAL) =>
-      if (breaker.open(OpenReason.Polled, stale = false)) sendPolledUnhealthy()
+      if (breaker.open(OpenReason.Polled, stale = false) && announces) sendPolledUnhealthy()
     case Some(ProviderState.STALE) =>
       val moved = config.stalePolicy match {
         case StalePolicy.Open     => breaker.open(OpenReason.Polled, stale = true)
         case StalePolicy.HalfOpen => breaker.halfOpen()
         case StalePolicy.Ignore   => false
       }
-      if (moved) sendPolledUnhealthy()
+      if (moved && announces) sendPolledUnhealthy()
     case Some(ProviderState.READY) =>
-      if (breaker.close(OpenReason.Polled))
+      if (breaker.close(OpenReason.Polled) && announces)
         sendPolled(JavaProviderEvent.PROVIDER_READY, "A state poll reported the provider ready")
     case Some(_) => ()
   }
@@ -667,7 +668,7 @@ object CircuitBreakerProvider {
     final case class Idle(endedAt: Option[Long]) extends Poll
 
     // `superseded` is guarded by the instance's emissionLock.
-    final class Running(val from: Idle) extends Poll { var superseded = false }
+    final class Running(val from: Idle, val announces: Boolean = true) extends Poll { var superseded = false }
   }
 
   /** Wrap `underlying` in a circuit breaker.

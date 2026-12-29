@@ -83,7 +83,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A `CircuitBreakerProvider` announces a circuit that a state poll opens or closes** (#1233). It sends
   `PROVIDER_STALE` when a poll opens the circuit, also for a polled `ERROR` or `FATAL`, and `PROVIDER_READY` when a poll
   closes it; before, the status could stay `Ready` over a circuit that rejected every read, or stay `Stale` or `Error`
-  after it had closed. The provider's next event with the status a poll has just announced is not passed on. A poll's
+  after it had closed. The poll at the end of `initialize()` announces nothing over a chain, whose own status the client
+  gets. The provider's next event with the status a poll has just announced is not passed on. A poll's
   answer that is older than an event or an `initialize()` is dropped. One poll runs at a time, so
   `stateCheckInterval = Duration.Zero` no longer polls on a call made while another call's poll runs, and a circuit that
   failures opened is not polled.

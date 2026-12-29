@@ -148,6 +148,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   layer's release return, while that release still ran. The attempt's caller now does the release, before the next
   attempt, the outcome or the layer's release, and the attempt fails with `verify`'s or `acquire`'s own error
   (`docs/providers.md`).
+- **A `fromAcquireAsync` layer now initializes the acquired provider and the fresh fallback for its domain** (#1206).
+  The library initialized the composed stack with `initialize(context)`, so a domain-scoped provider set itself up as
+  if for the default client. It now calls `initialize(context, domain)`, with `null` without a domain, as the SDK
+  does. **Behaviour change:** a provider that overrides only the two-argument `initialize` is now initialized when
+  `compose` returns it bare; an error it throws there ends in `Failed` with the fallback serving, where the state was
+  `Live`.
 - **A transaction keeps one value per flag and kind of read** (#1156, #1157). Two fibers that read a key at the same
   time could each be served their own provider answer, and a read of a key as another type replaced the value already
   cached for it, so a later read could get a different one. The first value recorded now wins: the other read is served

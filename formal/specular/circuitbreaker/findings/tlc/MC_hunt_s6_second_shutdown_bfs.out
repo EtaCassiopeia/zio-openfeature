@@ -1,0 +1,269 @@
+TLC2 Version 2026.12.06.053005 (rev: ee917f6)
+Running breadth-first search Model-Checking with fp 123 and seed 4862998117077446461 with 1 worker on 10 cores with 981MB heap and 512MB offheap memory (Mac OS X 27.2.1 aarch64, Eclipse Adoptium 21.0.5 64bit, OffHeapDiskFPSet, DiskStateQueue).
+Parsing file $TMPDIR/hunt-yf1z5zhr/MC.tla
+Parsing file $TMPDIR/hunt-yf1z5zhr/base.tla
+Parsing file $TMPDIR/tlc-6065502887150791875/_TLCTrace.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file $TMPDIR/tlc-6065502887150791875/Integers.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Parsing file $TMPDIR/tlc-6065502887150791875/Sequences.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file $TMPDIR/tlc-6065502887150791875/FiniteSets.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file $TMPDIR/tlc-6065502887150791875/TLC.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file $TMPDIR/tlc-6065502887150791875/Naturals.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file $TMPDIR/hunt-yf1z5zhr/CircuitBreaker.tla
+Parsing file $TMPDIR/tlc-6065502887150791875/TLCExt.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module CircuitBreaker
+Semantic processing of module base
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module MC
+Linting of module CircuitBreaker
+Linting of module base
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module MC
+Starting... (2026-12-28 07:29:57)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-28 07:29:57.
+Error: Invariant ShutdownWaits is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ lock = NoOne
+/\ laneQ = <<>>
+/\ dst = "READY"
+/\ liveTaken = FALSE
+/\ told = "READY"
+/\ interruptCounted = FALSE
+/\ before = {}
+/\ ev = (e1 :> [kind |-> "none", id |-> 0])
+/\ callAge = <<>>
+/\ fc = [ turn |-> 0,
+  event |-> 0,
+  appError |-> 0,
+  wayward |-> 0,
+  interrupt |-> 0,
+  goesOn |-> 0,
+  initFail |-> 0,
+  sleep |-> 0,
+  burst |-> 0 ]
+/\ openedBy = "none"
+/\ heard = "none"
+/\ permit = <<>>
+/\ dinit = "done"
+/\ laneOpen = TRUE
+/\ attached = TRUE
+/\ shutdownRan = FALSE
+/\ lateOutcome = FALSE
+/\ stamp = (e1 :> 0 @@ "init" :> 0)
+/\ initLate = FALSE
+/\ staleAllowed = FALSE
+/\ snap = ( e1 :>
+      [ circuit |->
+            [ kind |-> "Closed",
+              probing |-> FALSE,
+              reason |-> "none",
+              stale |-> FALSE,
+              successes |-> 0 ],
+        failures |-> -1,
+        epoch |-> -1 ] @@
+  "init" :>
+      [ circuit |->
+            [ kind |-> "Closed",
+              probing |-> FALSE,
+              reason |-> "none",
+              stale |-> FALSE,
+              successes |-> 0 ],
+        failures |-> -1,
+        epoch |-> -1 ] )
+/\ op = ( e1 :> [kind |-> "none", reason |-> "none", stale |-> FALSE, openers |-> {}] @@
+  "init" :>
+      [kind |-> "none", reason |-> "none", stale |-> FALSE, openers |-> {}] )
+/\ checkAge = 0
+/\ owed = [READY |-> 0, STALE |-> 0]
+/\ pc = (e1 :> "idle" @@ s1 :> "new" @@ s2 :> "new" @@ "init" :> "ready")
+/\ slot = "READY"
+/\ result = <<>>
+/\ emitted = 0
+/\ st = [ circuit |->
+      [ kind |-> "Closed",
+        probing |-> FALSE,
+        reason |-> "none",
+        stale |-> FALSE,
+        successes |-> 0 ],
+  failures |-> 0,
+  epoch |-> 0 ]
+/\ dshut = "none"
+/\ age = 0
+/\ sentLate = FALSE
+/\ decided = <<>>
+/\ sent = <<>>
+/\ probes = 0
+/\ disorder = FALSE
+/\ orphan = {}
+/\ outdated = {}
+/\ gate = [init |-> FALSE]
+/\ ended = {}
+
+State 2: <MCStopEnter(s1) line 121, col 19 to line 121, col 38 of module MC>
+/\ lock = NoOne
+/\ laneQ = <<>>
+/\ dst = "READY"
+/\ liveTaken = FALSE
+/\ told = "READY"
+/\ interruptCounted = FALSE
+/\ before = {}
+/\ ev = (e1 :> [kind |-> "none", id |-> 0])
+/\ callAge = <<>>
+/\ fc = [ turn |-> 0,
+  event |-> 0,
+  appError |-> 0,
+  wayward |-> 0,
+  interrupt |-> 0,
+  goesOn |-> 0,
+  initFail |-> 0,
+  sleep |-> 0,
+  burst |-> 0 ]
+/\ openedBy = "none"
+/\ heard = "none"
+/\ permit = <<>>
+/\ dinit = "done"
+/\ laneOpen = TRUE
+/\ attached = FALSE
+/\ shutdownRan = TRUE
+/\ lateOutcome = FALSE
+/\ stamp = (e1 :> 0 @@ "init" :> 0)
+/\ initLate = FALSE
+/\ staleAllowed = FALSE
+/\ snap = ( e1 :>
+      [ circuit |->
+            [ kind |-> "Closed",
+              probing |-> FALSE,
+              reason |-> "none",
+              stale |-> FALSE,
+              successes |-> 0 ],
+        failures |-> -1,
+        epoch |-> -1 ] @@
+  "init" :>
+      [ circuit |->
+            [ kind |-> "Closed",
+              probing |-> FALSE,
+              reason |-> "none",
+              stale |-> FALSE,
+              successes |-> 0 ],
+        failures |-> -1,
+        epoch |-> -1 ] )
+/\ op = ( e1 :> [kind |-> "none", reason |-> "none", stale |-> FALSE, openers |-> {}] @@
+  "init" :>
+      [kind |-> "none", reason |-> "none", stale |-> FALSE, openers |-> {}] )
+/\ checkAge = 0
+/\ owed = [READY |-> 0, STALE |-> 0]
+/\ pc = (e1 :> "idle" @@ s1 :> "close" @@ s2 :> "new" @@ "init" :> "ready")
+/\ slot = "READY"
+/\ result = <<>>
+/\ emitted = 0
+/\ st = [ circuit |->
+      [ kind |-> "Closed",
+        probing |-> FALSE,
+        reason |-> "none",
+        stale |-> FALSE,
+        successes |-> 0 ],
+  failures |-> 0,
+  epoch |-> 0 ]
+/\ dshut = "none"
+/\ age = 0
+/\ sentLate = FALSE
+/\ decided = <<>>
+/\ sent = <<>>
+/\ probes = 0
+/\ disorder = FALSE
+/\ orphan = {}
+/\ outdated = {}
+/\ gate = [init |-> FALSE]
+/\ ended = {}
+
+State 3: <MCStopEnter(s2) line 121, col 19 to line 121, col 38 of module MC>
+/\ lock = NoOne
+/\ laneQ = <<>>
+/\ dst = "READY"
+/\ liveTaken = FALSE
+/\ told = "READY"
+/\ interruptCounted = FALSE
+/\ before = {}
+/\ ev = (e1 :> [kind |-> "none", id |-> 0])
+/\ callAge = <<>>
+/\ fc = [ turn |-> 0,
+  event |-> 0,
+  appError |-> 0,
+  wayward |-> 0,
+  interrupt |-> 0,
+  goesOn |-> 0,
+  initFail |-> 0,
+  sleep |-> 0,
+  burst |-> 0 ]
+/\ openedBy = "none"
+/\ heard = "none"
+/\ permit = <<>>
+/\ dinit = "done"
+/\ laneOpen = TRUE
+/\ attached = FALSE
+/\ shutdownRan = TRUE
+/\ lateOutcome = FALSE
+/\ stamp = (e1 :> 0 @@ "init" :> 0)
+/\ initLate = FALSE
+/\ staleAllowed = FALSE
+/\ snap = ( e1 :>
+      [ circuit |->
+            [ kind |-> "Closed",
+              probing |-> FALSE,
+              reason |-> "none",
+              stale |-> FALSE,
+              successes |-> 0 ],
+        failures |-> -1,
+        epoch |-> -1 ] @@
+  "init" :>
+      [ circuit |->
+            [ kind |-> "Closed",
+              probing |-> FALSE,
+              reason |-> "none",
+              stale |-> FALSE,
+              successes |-> 0 ],
+        failures |-> -1,
+        epoch |-> -1 ] )
+/\ op = ( e1 :> [kind |-> "none", reason |-> "none", stale |-> FALSE, openers |-> {}] @@
+  "init" :>
+      [kind |-> "none", reason |-> "none", stale |-> FALSE, openers |-> {}] )
+/\ checkAge = 0
+/\ owed = [READY |-> 0, STALE |-> 0]
+/\ pc = (e1 :> "idle" @@ s1 :> "close" @@ s2 :> "skipped" @@ "init" :> "ready")
+/\ slot = "READY"
+/\ result = <<>>
+/\ emitted = 0
+/\ st = [ circuit |->
+      [ kind |-> "Closed",
+        probing |-> FALSE,
+        reason |-> "none",
+        stale |-> FALSE,
+        successes |-> 0 ],
+  failures |-> 0,
+  epoch |-> 0 ]
+/\ dshut = "none"
+/\ age = 0
+/\ sentLate = FALSE
+/\ decided = <<>>
+/\ sent = <<>>
+/\ probes = 0
+/\ disorder = FALSE
+/\ orphan = {}
+/\ outdated = {}
+/\ gate = [init |-> FALSE]
+/\ ended = {}
+
+10 states generated, 8 distinct states found, 4 states left on queue.
+The depth of the complete state graph search is 3.
+Checkpointing of run $TMPDIR/tlc-states-zrXGZ0/26-12-28-07-29-56.333
+Checkpointing completed at (2026-12-28 07:29:57)
+Finished in 01s at (2026-12-28 07:29:57)
+Trace exploration spec path: ./MC_TTrace_1798460996.tla

@@ -1,0 +1,23 @@
+{"tag":"config","expires":false,"evicts":false,"note":"accept-second-shutdown, but event 2 is delivered after the shutdown() that did the work"}
+{"tag":"trace","event":"InitStart","tid":"i1","start":1,"end":1}
+{"tag":"trace","event":"InitAttach","tid":"i1","start":2,"end":3}
+{"tag":"trace","event":"InitDelegateEnter","tid":"i1","start":4,"end":4}
+{"tag":"trace","event":"InitDelegateReturn","tid":"i1","start":5,"end":5}
+{"tag":"trace","event":"InitEnd","tid":"i1","start":6,"end":6,"refused":false}
+{"tag":"trace","event":"DelegateEmit","tid":"delegate","start":7,"end":8,"n":1,"kind":"stale","says":0}
+{"tag":"trace","event":"EvReceive","tid":"em1","start":9,"end":9,"n":1}
+{"tag":"trace","event":"EvEnqueue","tid":"em1","start":10,"end":11,"n":1}
+{"tag":"trace","event":"DelegateEmit","tid":"delegate","start":12,"end":13,"n":2,"kind":"error","says":0}
+{"tag":"trace","event":"EvReceive","tid":"em2","start":14,"end":14,"n":2}
+{"tag":"trace","event":"EvEnqueue","tid":"em2","start":15,"end":16,"n":2}
+{"tag":"trace","event":"StopStart","tid":"s1","start":17,"end":17}
+{"tag":"trace","event":"StopEnter","tid":"s1","start":18,"end":19}
+{"tag":"trace","event":"StopStart","tid":"s2","start":20,"end":20}
+{"tag":"trace","event":"StopEnd","tid":"s2","start":21,"end":21}
+{"tag":"trace","event":"LaneSend","tid":"lane","start":22,"end":22,"n":1}
+{"tag":"trace","event":"StopBump","tid":"s1","start":24,"end":25}
+{"tag":"trace","event":"StopClear","tid":"s1","start":26,"end":27}
+{"tag":"trace","event":"StopDelegateEnter","tid":"s1","start":28,"end":28}
+{"tag":"trace","event":"StopDelegateReturn","tid":"s1","start":29,"end":29}
+{"tag":"trace","event":"StopEnd","tid":"s1","start":30,"end":30}
+{"tag":"trace","event":"LaneSend","tid":"lane","start":31,"end":31,"n":2}

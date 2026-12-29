@@ -1,0 +1,1206 @@
+TLC2 Version 2026.12.06.053005 (rev: ee917f6)
+Running breadth-first search Model-Checking with fp 72 and seed 1773495618932846782 with 1 worker on 10 cores with 981MB heap and 512MB offheap memory (Mac OS X 27.2.1 aarch64, Eclipse Adoptium 21.0.5 64bit, OffHeapDiskFPSet, DiskStateQueue).
+Parsing file $TMPDIR/hunt-hq227iko/MC.tla
+Parsing file $TMPDIR/hunt-hq227iko/base.tla
+Parsing file $TMPDIR/tlc-16500347313166003524/_TLCTrace.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file $TMPDIR/tlc-16500347313166003524/Integers.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Parsing file $TMPDIR/tlc-16500347313166003524/Sequences.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file $TMPDIR/tlc-16500347313166003524/FiniteSets.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file $TMPDIR/tlc-16500347313166003524/TLC.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file $TMPDIR/tlc-16500347313166003524/Naturals.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file $TMPDIR/hunt-hq227iko/CircuitBreaker.tla
+Parsing file $TMPDIR/tlc-16500347313166003524/TLCExt.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module CircuitBreaker
+Semantic processing of module base
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module MC
+Linting of module CircuitBreaker
+Linting of module base
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module MC
+Starting... (2026-12-28 07:29:55)
+Warning: The sets Callers)\cupPermutations(Emitters, and Stoppers have been defined to be a symmetry set but contain less than two elements.
+(Use the -nowarning option to disable this warning.)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-28 07:29:56.
+Error: Invariant OpenIsReported is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ lock = NoOne
+/\ laneQ = <<>>
+/\ dst = "READY"
+/\ liveTaken = FALSE
+/\ told = "READY"
+/\ interruptCounted = FALSE
+/\ before = {}
+/\ ev = (e1 :> [kind |-> "none", id |-> 0])
+/\ callAge = <<>>
+/\ fc = [ turn |-> 0,
+  event |-> 0,
+  appError |-> 0,
+  wayward |-> 0,
+  interrupt |-> 0,
+  goesOn |-> 0,
+  initFail |-> 0,
+  sleep |-> 0,
+  burst |-> 0 ]
+/\ openedBy = "none"
+/\ heard = "none"
+/\ permit = <<>>
+/\ dinit = "none"
+/\ laneOpen = TRUE
+/\ attached = FALSE
+/\ shutdownRan = FALSE
+/\ lateOutcome = FALSE
+/\ stamp = (e1 :> 0 @@ "init" :> 0)
+/\ initLate = FALSE
+/\ staleAllowed = FALSE
+/\ snap = ( e1 :>
+      [ circuit |->
+            [ kind |-> "Closed",
+              probing |-> FALSE,
+              reason |-> "none",
+              stale |-> FALSE,
+              successes |-> 0 ],
+        failures |-> -1,
+        epoch |-> -1 ] @@
+  "init" :>
+      [ circuit |->
+            [ kind |-> "Closed",
+              probing |-> FALSE,
+              reason |-> "none",
+              stale |-> FALSE,
+              successes |-> 0 ],
+        failures |-> -1,
+        epoch |-> -1 ] )
+/\ op = ( e1 :> [kind |-> "none", reason |-> "none", stale |-> FALSE, openers |-> {}] @@
+  "init" :>
+      [kind |-> "none", reason |-> "none", stale |-> FALSE, openers |-> {}] )
+/\ checkAge = -1
+/\ owed = [READY |-> 0, STALE |-> 0]
+/\ pc = (e1 :> "idle" @@ "init" :> "new")
+/\ slot = "NOT_READY"
+/\ result = <<>>
+/\ emitted = 0
+/\ st = [ circuit |->
+      [ kind |-> "Closed",
+        probing |-> FALSE,
+        reason |-> "none",
+        stale |-> FALSE,
+        successes |-> 0 ],
+  failures |-> 0,
+  epoch |-> 0 ]
+/\ dshut = "none"
+/\ age = 0
+/\ sentLate = FALSE
+/\ decided = <<>>
+/\ sent = <<>>
+/\ probes = 0
+/\ disorder = FALSE
+/\ orphan = {}
+/\ outdated = {}
+/\ gate = [init |-> FALSE]
+/\ ended = {}
+
+State 2: <MCInitBegin line 118, col 16 to line 118, col 32 of module MC>
+/\ lock = NoOne
+/\ laneQ = <<>>
+/\ dst = "READY"
+/\ liveTaken = FALSE
+/\ told = "READY"
+/\ interruptCounted = FALSE
+/\ before = {}
+/\ ev = (e1 :> [kind |-> "none", id |-> 0])
+/\ callAge = <<>>
+/\ fc = [ turn |-> 0,
+  event |-> 0,
+  appError |-> 0,
+  wayward |-> 0,
+  interrupt |-> 0,
+  goesOn |-> 0,
+  initFail |-> 0,
+  sleep |-> 0,
+  burst |-> 0 ]
+/\ openedBy = "none"
+/\ heard = "none"
+/\ permit = <<>>
+/\ dinit = "none"
+/\ laneOpen = TRUE
+/\ attached = TRUE
+/\ shutdownRan = FALSE
+/\ lateOutcome = FALSE
+/\ stamp = (e1 :> 0 @@ "init" :> 0)
+/\ initLate = FALSE
+/\ staleAllowed = FALSE
+/\ snap = ( e1 :>
+      [ circuit |->
+            [ kind |-> "Closed",
+              probing |-> FALSE,
+              reason |-> "none",
+              stale |-> FALSE,
+              successes |-> 0 ],
+        failures |-> -1,
+        epoch |-> -1 ] @@
+  "init" :>
+      [ circuit |->
+            [ kind |-> "Closed",
+              probing |-> FALSE,
+              reason |-> "none",
+              stale |-> FALSE,
+              successes |-> 0 ],
+        failures |-> -1,
+        epoch |-> -1 ] )
+/\ op = ( e1 :> [kind |-> "none", reason |-> "none", stale |-> FALSE, openers |-> {}] @@
+  "init" :>
+      [kind |-> "none", reason |-> "none", stale |-> FALSE, openers |-> {}] )
+/\ checkAge = -1
+/\ owed = [READY |-> 0, STALE |-> 0]
+/\ pc = (e1 :> "idle" @@ "init" :> "call")
+/\ slot = "NOT_READY"
+/\ result = <<>>
+/\ emitted = 0
+/\ st = [ circuit |->
+      [ kind |-> "Closed",
+        probing |-> FALSE,
+        reason |-> "none",
+        stale |-> FALSE,
+        successes |-> 0 ],
+  failures |-> 0,
+  epoch |-> 0 ]
+/\ dshut = "none"
+/\ age = 0
+/\ sentLate = FALSE
+/\ decided = <<>>
+/\ sent = <<>>
+/\ probes = 0
+/\ disorder = FALSE
+/\ orphan = {}
+/\ outdated = {}
+/\ gate = [init |-> FALSE]
+/\ ended = {}
+
+State 3: <MCDelegateEmit(e1,"ERROR") line 84, col 5 to line 87, col 16 of module MC>
+/\ lock = NoOne
+/\ laneQ = <<>>
+/\ dst = "READY"
+/\ liveTaken = FALSE
+/\ told = "ERROR"
+/\ interruptCounted = FALSE
+/\ before = {}
+/\ ev = (e1 :> [kind |-> "ERROR", id |-> 0])
+/\ callAge = <<>>
+/\ fc = [ turn |-> 0,
+  event |-> 1,
+  appError |-> 0,
+  wayward |-> 0,
+  interrupt |-> 0,
+  goesOn |-> 0,
+  initFail |-> 0,
+  sleep |-> 0,
+  burst |-> 0 ]
+/\ openedBy = "none"
+/\ heard = "none"
+/\ permit = <<>>
+/\ dinit = "none"
+/\ laneOpen = TRUE
+/\ attached = TRUE
+/\ shutdownRan = FALSE
+/\ lateOutcome = FALSE
+/\ stamp = (e1 :> 0 @@ "init" :> 0)
+/\ initLate = FALSE
+/\ staleAllowed = FALSE
+/\ snap = ( e1 :>
+      [ circuit |->
+            [ kind |-> "Closed",
+              probing |-> FALSE,
+              reason |-> "none",
+              stale |-> FALSE,
+              successes |-> 0 ],
+        failures |-> -1,
+        epoch |-> -1 ] @@
+  "init" :>
+      [ circuit |->
+            [ kind |-> "Closed",
+              probing |-> FALSE,
+              reason |-> "none",
+              stale |-> FALSE,
+              successes |-> 0 ],
+        failures |-> -1,
+        epoch |-> -1 ] )
+/\ op = ( e1 :> [kind |-> "none", reason |-> "none", stale |-> FALSE, openers |-> {}] @@
+  "init" :>
+      [kind |-> "none", reason |-> "none", stale |-> FALSE, openers |-> {}] )
+/\ checkAge = -1
+/\ owed = [READY |-> 0, STALE |-> 0]
+/\ pc = (e1 :> "received" @@ "init" :> "call")
+/\ slot = "NOT_READY"
+/\ result = <<>>
+/\ emitted = 0
+/\ st = [ circuit |->
+      [ kind |-> "Closed",
+        probing |-> FALSE,
+        reason |-> "none",
+        stale |-> FALSE,
+        successes |-> 0 ],
+  failures |-> 0,
+  epoch |-> 0 ]
+/\ dshut = "none"
+/\ age = 0
+/\ sentLate = FALSE
+/\ decided = <<>>
+/\ sent = <<>>
+/\ probes = 0
+/\ disorder = FALSE
+/\ orphan = {}
+/\ outdated = {}
+/\ gate = [init |-> FALSE]
+/\ ended = {}
+
+State 4: <MCOnDelegateEvent(e1) line 114, col 25 to line 114, col 50 of module MC>
+/\ lock = e1
+/\ laneQ = <<>>
+/\ dst = "READY"
+/\ liveTaken = FALSE
+/\ told = "ERROR"
+/\ interruptCounted = FALSE
+/\ before = {}
+/\ ev = (e1 :> [kind |-> "ERROR", id |-> 0])
+/\ callAge = <<>>
+/\ fc = [ turn |-> 0,
+  event |-> 1,
+  appError |-> 0,
+  wayward |-> 0,
+  interrupt |-> 0,
+  goesOn |-> 0,
+  initFail |-> 0,
+  sleep |-> 0,
+  burst |-> 0 ]
+/\ openedBy = "none"
+/\ heard = "ERROR"
+/\ permit = <<>>
+/\ dinit = "none"
+/\ laneOpen = TRUE
+/\ attached = TRUE
+/\ shutdownRan = FALSE
+/\ lateOutcome = FALSE
+/\ stamp = (e1 :> 0 @@ "init" :> 0)
+/\ initLate = FALSE
+/\ staleAllowed = FALSE
+/\ snap = ( e1 :>
+      [ circuit |->
+            [ kind |-> "Closed",
+              probing |-> FALSE,
+              reason |-> "none",
+              stale |-> FALSE,
+              successes |-> 0 ],
+        failures |-> -1,
+        epoch |-> -1 ] @@
+  "init" :>
+      [ circuit |->
+            [ kind |-> "Closed",
+              probing |-> FALSE,
+              reason |-> "none",
+              stale |-> FALSE,
+              successes |-> 0 ],
+        failures |-> -1,
+        epoch |-> -1 ] )
+/\ op = ( e1 :>
+      [ kind |-> "Trip",
+        reason |-> "External",
+        stale |-> FALSE,
+        openers |-> {} ] @@
+  "init" :>
+      [kind |-> "none", reason |-> "none", stale |-> FALSE, openers |-> {}] )
+/\ checkAge = -1
+/\ owed = [READY |-> 0, STALE |-> 0]
+/\ pc = (e1 :> "signal" @@ "init" :> "call")
+/\ slot = "NOT_READY"
+/\ result = <<>>
+/\ emitted = 0
+/\ st = [ circuit |->
+      [ kind |-> "Closed",
+        probing |-> FALSE,
+        reason |-> "none",
+        stale |-> FALSE,
+        successes |-> 0 ],
+  failures |-> 0,
+  epoch |-> 0 ]
+/\ dshut = "none"
+/\ age = 0
+/\ sentLate = FALSE
+/\ decided = <<>>
+/\ sent = <<>>
+/\ probes = 0
+/\ disorder = FALSE
+/\ orphan = {}
+/\ outdated = {}
+/\ gate = [init |-> FALSE]
+/\ ended = {}
+
+State 5: <MCSignalRead(e1) line 106, col 20 to line 106, col 40 of module MC>
+/\ lock = e1
+/\ laneQ = <<>>
+/\ dst = "READY"
+/\ liveTaken = FALSE
+/\ told = "ERROR"
+/\ interruptCounted = FALSE
+/\ before = {}
+/\ ev = (e1 :> [kind |-> "ERROR", id |-> 0])
+/\ callAge = <<>>
+/\ fc = [ turn |-> 0,
+  event |-> 1,
+  appError |-> 0,
+  wayward |-> 0,
+  interrupt |-> 0,
+  goesOn |-> 0,
+  initFail |-> 0,
+  sleep |-> 0,
+  burst |-> 0 ]
+/\ openedBy = "none"
+/\ heard = "ERROR"
+/\ permit = <<>>
+/\ dinit = "none"
+/\ laneOpen = TRUE
+/\ attached = TRUE
+/\ shutdownRan = FALSE
+/\ lateOutcome = FALSE
+/\ stamp = (e1 :> 0 @@ "init" :> 0)
+/\ initLate = FALSE
+/\ staleAllowed = FALSE
+/\ snap = ( e1 :>
+      [ circuit |->
+            [ kind |-> "Closed",
+              probing |-> FALSE,
+              reason |-> "none",
+              stale |-> FALSE,
+              successes |-> 0 ],
+        failures |-> 0,
+        epoch |-> 0 ] @@
+  "init" :>
+      [ circuit |->
+            [ kind |-> "Closed",
+              probing |-> FALSE,
+              reason |-> "none",
+              stale |-> FALSE,
+              successes |-> 0 ],
+        failures |-> -1,
+        epoch |-> -1 ] )
+/\ op = ( e1 :>
+      [ kind |-> "Trip",
+        reason |-> "External",
+        stale |-> FALSE,
+        openers |-> {} ] @@
+  "init" :>
+      [kind |-> "none", reason |-> "none", stale |-> FALSE, openers |-> {}] )
+/\ checkAge = -1
+/\ owed = [READY |-> 0, STALE |-> 0]
+/\ pc = (e1 :> "signalCas" @@ "init" :> "call")
+/\ slot = "NOT_READY"
+/\ result = <<>>
+/\ emitted = 0
+/\ st = [ circuit |->
+      [ kind |-> "Closed",
+        probing |-> FALSE,
+        reason |-> "none",
+        stale |-> FALSE,
+        successes |-> 0 ],
+  failures |-> 0,
+  epoch |-> 0 ]
+/\ dshut = "none"
+/\ age = 0
+/\ sentLate = FALSE
+/\ decided = <<>>
+/\ sent = <<>>
+/\ probes = 0
+/\ disorder = FALSE
+/\ orphan = {}
+/\ outdated = {}
+/\ gate = [init |-> FALSE]
+/\ ended = {}
+
+State 6: <MCSignalCas(e1) line 107, col 19 to line 107, col 38 of module MC>
+/\ lock = e1
+/\ laneQ = <<>>
+/\ dst = "READY"
+/\ liveTaken = FALSE
+/\ told = "ERROR"
+/\ interruptCounted = FALSE
+/\ before = {}
+/\ ev = (e1 :> [kind |-> "ERROR", id |-> 0])
+/\ callAge = <<>>
+/\ fc = [ turn |-> 0,
+  event |-> 1,
+  appError |-> 0,
+  wayward |-> 0,
+  interrupt |-> 0,
+  goesOn |-> 0,
+  initFail |-> 0,
+  sleep |-> 0,
+  burst |-> 0 ]
+/\ openedBy = "event"
+/\ heard = "ERROR"
+/\ permit = <<>>
+/\ dinit = "none"
+/\ laneOpen = TRUE
+/\ attached = TRUE
+/\ shutdownRan = FALSE
+/\ lateOutcome = FALSE
+/\ stamp = (e1 :> 0 @@ "init" :> 0)
+/\ initLate = FALSE
+/\ staleAllowed = FALSE
+/\ snap = ( e1 :>
+      [ circuit |->
+            [ kind |-> "Closed",
+              probing |-> FALSE,
+              reason |-> "none",
+              stale |-> FALSE,
+              successes |-> 0 ],
+        failures |-> -1,
+        epoch |-> -1 ] @@
+  "init" :>
+      [ circuit |->
+            [ kind |-> "Closed",
+              probing |-> FALSE,
+              reason |-> "none",
+              stale |-> FALSE,
+              successes |-> 0 ],
+        failures |-> -1,
+        epoch |-> -1 ] )
+/\ op = ( e1 :> [kind |-> "none", reason |-> "none", stale |-> FALSE, openers |-> {}] @@
+  "init" :>
+      [kind |-> "none", reason |-> "none", stale |-> FALSE, openers |-> {}] )
+/\ checkAge = -1
+/\ owed = [READY |-> 0, STALE |-> 0]
+/\ pc = (e1 :> "forward" @@ "init" :> "call")
+/\ slot = "NOT_READY"
+/\ result = <<>>
+/\ emitted = 0
+/\ st = [ circuit |->
+      [ kind |-> "Open",
+        probing |-> FALSE,
+        reason |-> "External",
+        stale |-> FALSE,
+        successes |-> 0 ],
+  failures |-> 0,
+  epoch |-> 1 ]
+/\ dshut = "none"
+/\ age = 0
+/\ sentLate = FALSE
+/\ decided = <<e1>>
+/\ sent = <<>>
+/\ probes = 0
+/\ disorder = FALSE
+/\ orphan = {}
+/\ outdated = {}
+/\ gate = [init |-> FALSE]
+/\ ended = {}
+
+State 7: <MCForward(e1) line 116, col 17 to line 116, col 34 of module MC>
+/\ lock = NoOne
+/\ laneQ = <<[kind |-> "ERROR", id |-> 0]>>
+/\ dst = "READY"
+/\ liveTaken = FALSE
+/\ told = "ERROR"
+/\ interruptCounted = FALSE
+/\ before = {}
+/\ ev = (e1 :> [kind |-> "none", id |-> 0])
+/\ callAge = <<>>
+/\ fc = [ turn |-> 0,
+  event |-> 1,
+  appError |-> 0,
+  wayward |-> 0,
+  interrupt |-> 0,
+  goesOn |-> 0,
+  initFail |-> 0,
+  sleep |-> 0,
+  burst |-> 0 ]
+/\ openedBy = "event"
+/\ heard = "ERROR"
+/\ permit = <<>>
+/\ dinit = "none"
+/\ laneOpen = TRUE
+/\ attached = TRUE
+/\ shutdownRan = FALSE
+/\ lateOutcome = FALSE
+/\ stamp = (e1 :> 0 @@ "init" :> 0)
+/\ initLate = FALSE
+/\ staleAllowed = FALSE
+/\ snap = ( e1 :>
+      [ circuit |->
+            [ kind |-> "Closed",
+              probing |-> FALSE,
+              reason |-> "none",
+              stale |-> FALSE,
+              successes |-> 0 ],
+        failures |-> -1,
+        epoch |-> -1 ] @@
+  "init" :>
+      [ circuit |->
+            [ kind |-> "Closed",
+              probing |-> FALSE,
+              reason |-> "none",
+              stale |-> FALSE,
+              successes |-> 0 ],
+        failures |-> -1,
+        epoch |-> -1 ] )
+/\ op = ( e1 :> [kind |-> "none", reason |-> "none", stale |-> FALSE, openers |-> {}] @@
+  "init" :>
+      [kind |-> "none", reason |-> "none", stale |-> FALSE, openers |-> {}] )
+/\ checkAge = -1
+/\ owed = [READY |-> 0, STALE |-> 0]
+/\ pc = (e1 :> "idle" @@ "init" :> "call")
+/\ slot = "NOT_READY"
+/\ result = <<>>
+/\ emitted = 0
+/\ st = [ circuit |->
+      [ kind |-> "Open",
+        probing |-> FALSE,
+        reason |-> "External",
+        stale |-> FALSE,
+        successes |-> 0 ],
+  failures |-> 0,
+  epoch |-> 1 ]
+/\ dshut = "none"
+/\ age = 0
+/\ sentLate = FALSE
+/\ decided = <<>>
+/\ sent = <<>>
+/\ probes = 0
+/\ disorder = FALSE
+/\ orphan = {}
+/\ outdated = {}
+/\ gate = [init |-> FALSE]
+/\ ended = {}
+
+State 8: <MCLaneDeliver line 117, col 18 to line 117, col 36 of module MC>
+/\ lock = NoOne
+/\ laneQ = <<>>
+/\ dst = "READY"
+/\ liveTaken = FALSE
+/\ told = "ERROR"
+/\ interruptCounted = FALSE
+/\ before = {}
+/\ ev = (e1 :> [kind |-> "none", id |-> 0])
+/\ callAge = <<>>
+/\ fc = [ turn |-> 0,
+  event |-> 1,
+  appError |-> 0,
+  wayward |-> 0,
+  interrupt |-> 0,
+  goesOn |-> 0,
+  initFail |-> 0,
+  sleep |-> 0,
+  burst |-> 0 ]
+/\ openedBy = "event"
+/\ heard = "ERROR"
+/\ permit = <<>>
+/\ dinit = "none"
+/\ laneOpen = TRUE
+/\ attached = TRUE
+/\ shutdownRan = FALSE
+/\ lateOutcome = FALSE
+/\ stamp = (e1 :> 0 @@ "init" :> 0)
+/\ initLate = FALSE
+/\ staleAllowed = FALSE
+/\ snap = ( e1 :>
+      [ circuit |->
+            [ kind |-> "Closed",
+              probing |-> FALSE,
+              reason |-> "none",
+              stale |-> FALSE,
+              successes |-> 0 ],
+        failures |-> -1,
+        epoch |-> -1 ] @@
+  "init" :>
+      [ circuit |->
+            [ kind |-> "Closed",
+              probing |-> FALSE,
+              reason |-> "none",
+              stale |-> FALSE,
+              successes |-> 0 ],
+        failures |-> -1,
+        epoch |-> -1 ] )
+/\ op = ( e1 :> [kind |-> "none", reason |-> "none", stale |-> FALSE, openers |-> {}] @@
+  "init" :>
+      [kind |-> "none", reason |-> "none", stale |-> FALSE, openers |-> {}] )
+/\ checkAge = -1
+/\ owed = [READY |-> 0, STALE |-> 0]
+/\ pc = (e1 :> "idle" @@ "init" :> "call")
+/\ slot = "ERROR"
+/\ result = <<>>
+/\ emitted = 0
+/\ st = [ circuit |->
+      [ kind |-> "Open",
+        probing |-> FALSE,
+        reason |-> "External",
+        stale |-> FALSE,
+        successes |-> 0 ],
+  failures |-> 0,
+  epoch |-> 1 ]
+/\ dshut = "none"
+/\ age = 0
+/\ sentLate = FALSE
+/\ decided = <<>>
+/\ sent = <<>>
+/\ probes = 0
+/\ disorder = FALSE
+/\ orphan = {}
+/\ outdated = {}
+/\ gate = [init |-> FALSE]
+/\ ended = {}
+
+State 9: <MCInitDelegateEnter line 119, col 24 to line 119, col 48 of module MC>
+/\ lock = NoOne
+/\ laneQ = <<>>
+/\ dst = "READY"
+/\ liveTaken = FALSE
+/\ told = "ERROR"
+/\ interruptCounted = FALSE
+/\ before = {}
+/\ ev = (e1 :> [kind |-> "none", id |-> 0])
+/\ callAge = <<>>
+/\ fc = [ turn |-> 0,
+  event |-> 1,
+  appError |-> 0,
+  wayward |-> 0,
+  interrupt |-> 0,
+  goesOn |-> 0,
+  initFail |-> 0,
+  sleep |-> 0,
+  burst |-> 0 ]
+/\ openedBy = "event"
+/\ heard = "ERROR"
+/\ permit = <<>>
+/\ dinit = "running"
+/\ laneOpen = TRUE
+/\ attached = TRUE
+/\ shutdownRan = FALSE
+/\ lateOutcome = FALSE
+/\ stamp = (e1 :> 0 @@ "init" :> 0)
+/\ initLate = FALSE
+/\ staleAllowed = FALSE
+/\ snap = ( e1 :>
+      [ circuit |->
+            [ kind |-> "Closed",
+              probing |-> FALSE,
+              reason |-> "none",
+              stale |-> FALSE,
+              successes |-> 0 ],
+        failures |-> -1,
+        epoch |-> -1 ] @@
+  "init" :>
+      [ circuit |->
+            [ kind |-> "Closed",
+              probing |-> FALSE,
+              reason |-> "none",
+              stale |-> FALSE,
+              successes |-> 0 ],
+        failures |-> -1,
+        epoch |-> -1 ] )
+/\ op = ( e1 :> [kind |-> "none", reason |-> "none", stale |-> FALSE, openers |-> {}] @@
+  "init" :>
+      [kind |-> "none", reason |-> "none", stale |-> FALSE, openers |-> {}] )
+/\ checkAge = -1
+/\ owed = [READY |-> 0, STALE |-> 0]
+/\ pc = (e1 :> "idle" @@ "init" :> "initializing")
+/\ slot = "ERROR"
+/\ result = <<>>
+/\ emitted = 0
+/\ st = [ circuit |->
+      [ kind |-> "Open",
+        probing |-> FALSE,
+        reason |-> "External",
+        stale |-> FALSE,
+        successes |-> 0 ],
+  failures |-> 0,
+  epoch |-> 1 ]
+/\ dshut = "none"
+/\ age = 0
+/\ sentLate = FALSE
+/\ decided = <<>>
+/\ sent = <<>>
+/\ probes = 0
+/\ disorder = FALSE
+/\ orphan = {}
+/\ outdated = {}
+/\ gate = [init |-> FALSE]
+/\ ended = {}
+
+State 10: <MCInitDelegateReturn(TRUE) line 89, col 5 to line 89, col 103 of module MC>
+/\ lock = NoOne
+/\ laneQ = <<>>
+/\ dst = "READY"
+/\ liveTaken = FALSE
+/\ told = "ERROR"
+/\ interruptCounted = FALSE
+/\ before = {}
+/\ ev = (e1 :> [kind |-> "none", id |-> 0])
+/\ callAge = <<>>
+/\ fc = [ turn |-> 0,
+  event |-> 1,
+  appError |-> 0,
+  wayward |-> 0,
+  interrupt |-> 0,
+  goesOn |-> 0,
+  initFail |-> 0,
+  sleep |-> 0,
+  burst |-> 0 ]
+/\ openedBy = "event"
+/\ heard = "ERROR"
+/\ permit = <<>>
+/\ dinit = "done"
+/\ laneOpen = TRUE
+/\ attached = TRUE
+/\ shutdownRan = FALSE
+/\ lateOutcome = FALSE
+/\ stamp = (e1 :> 0 @@ "init" :> 0)
+/\ initLate = FALSE
+/\ staleAllowed = FALSE
+/\ snap = ( e1 :>
+      [ circuit |->
+            [ kind |-> "Closed",
+              probing |-> FALSE,
+              reason |-> "none",
+              stale |-> FALSE,
+              successes |-> 0 ],
+        failures |-> -1,
+        epoch |-> -1 ] @@
+  "init" :>
+      [ circuit |->
+            [ kind |-> "Closed",
+              probing |-> FALSE,
+              reason |-> "none",
+              stale |-> FALSE,
+              successes |-> 0 ],
+        failures |-> -1,
+        epoch |-> -1 ] )
+/\ op = ( e1 :> [kind |-> "none", reason |-> "none", stale |-> FALSE, openers |-> {}] @@
+  "init" :>
+      [kind |-> "none", reason |-> "none", stale |-> FALSE, openers |-> {}] )
+/\ checkAge = -1
+/\ owed = [READY |-> 0, STALE |-> 0]
+/\ pc = (e1 :> "idle" @@ "init" :> "gate")
+/\ slot = "ERROR"
+/\ result = <<>>
+/\ emitted = 0
+/\ st = [ circuit |->
+      [ kind |-> "Open",
+        probing |-> FALSE,
+        reason |-> "External",
+        stale |-> FALSE,
+        successes |-> 0 ],
+  failures |-> 0,
+  epoch |-> 1 ]
+/\ dshut = "none"
+/\ age = 0
+/\ sentLate = FALSE
+/\ decided = <<>>
+/\ sent = <<>>
+/\ probes = 0
+/\ disorder = FALSE
+/\ orphan = {}
+/\ outdated = {}
+/\ gate = [init |-> FALSE]
+/\ ended = {}
+
+State 11: <MCCheckDelegateState("init") line 104, col 28 to line 104, col 56 of module MC>
+/\ lock = NoOne
+/\ laneQ = <<>>
+/\ dst = "READY"
+/\ liveTaken = FALSE
+/\ told = "ERROR"
+/\ interruptCounted = FALSE
+/\ before = {}
+/\ ev = (e1 :> [kind |-> "none", id |-> 0])
+/\ callAge = <<>>
+/\ fc = [ turn |-> 0,
+  event |-> 1,
+  appError |-> 0,
+  wayward |-> 0,
+  interrupt |-> 0,
+  goesOn |-> 0,
+  initFail |-> 0,
+  sleep |-> 0,
+  burst |-> 0 ]
+/\ openedBy = "event"
+/\ heard = "ERROR"
+/\ permit = <<>>
+/\ dinit = "done"
+/\ laneOpen = TRUE
+/\ attached = TRUE
+/\ shutdownRan = FALSE
+/\ lateOutcome = FALSE
+/\ stamp = (e1 :> 0 @@ "init" :> 0)
+/\ initLate = FALSE
+/\ staleAllowed = FALSE
+/\ snap = ( e1 :>
+      [ circuit |->
+            [ kind |-> "Closed",
+              probing |-> FALSE,
+              reason |-> "none",
+              stale |-> FALSE,
+              successes |-> 0 ],
+        failures |-> -1,
+        epoch |-> -1 ] @@
+  "init" :>
+      [ circuit |->
+            [ kind |-> "Closed",
+              probing |-> FALSE,
+              reason |-> "none",
+              stale |-> FALSE,
+              successes |-> 0 ],
+        failures |-> -1,
+        epoch |-> -1 ] )
+/\ op = ( e1 :> [kind |-> "none", reason |-> "none", stale |-> FALSE, openers |-> {}] @@
+  "init" :>
+      [kind |-> "none", reason |-> "none", stale |-> FALSE, openers |-> {}] )
+/\ checkAge = -1
+/\ owed = [READY |-> 0, STALE |-> 0]
+/\ pc = (e1 :> "idle" @@ "init" :> "gateCas")
+/\ slot = "ERROR"
+/\ result = <<>>
+/\ emitted = 0
+/\ st = [ circuit |->
+      [ kind |-> "Open",
+        probing |-> FALSE,
+        reason |-> "External",
+        stale |-> FALSE,
+        successes |-> 0 ],
+  failures |-> 0,
+  epoch |-> 1 ]
+/\ dshut = "none"
+/\ age = 0
+/\ sentLate = FALSE
+/\ decided = <<>>
+/\ sent = <<>>
+/\ probes = 0
+/\ disorder = FALSE
+/\ orphan = {}
+/\ outdated = {}
+/\ gate = [init |-> TRUE]
+/\ ended = {}
+
+State 12: <MCCheckDelegateStateCas("init") line 105, col 31 to line 105, col 62 of module MC>
+/\ lock = NoOne
+/\ laneQ = <<>>
+/\ dst = "READY"
+/\ liveTaken = FALSE
+/\ told = "ERROR"
+/\ interruptCounted = FALSE
+/\ before = {}
+/\ ev = (e1 :> [kind |-> "none", id |-> 0])
+/\ callAge = <<>>
+/\ fc = [ turn |-> 0,
+  event |-> 1,
+  appError |-> 0,
+  wayward |-> 0,
+  interrupt |-> 0,
+  goesOn |-> 0,
+  initFail |-> 0,
+  sleep |-> 0,
+  burst |-> 0 ]
+/\ openedBy = "event"
+/\ heard = "ERROR"
+/\ permit = <<>>
+/\ dinit = "done"
+/\ laneOpen = TRUE
+/\ attached = TRUE
+/\ shutdownRan = FALSE
+/\ lateOutcome = FALSE
+/\ stamp = (e1 :> 0 @@ "init" :> 0)
+/\ initLate = FALSE
+/\ staleAllowed = FALSE
+/\ snap = ( e1 :>
+      [ circuit |->
+            [ kind |-> "Closed",
+              probing |-> FALSE,
+              reason |-> "none",
+              stale |-> FALSE,
+              successes |-> 0 ],
+        failures |-> -1,
+        epoch |-> -1 ] @@
+  "init" :>
+      [ circuit |->
+            [ kind |-> "Closed",
+              probing |-> FALSE,
+              reason |-> "none",
+              stale |-> FALSE,
+              successes |-> 0 ],
+        failures |-> -1,
+        epoch |-> -1 ] )
+/\ op = ( e1 :> [kind |-> "none", reason |-> "none", stale |-> FALSE, openers |-> {}] @@
+  "init" :>
+      [kind |-> "none", reason |-> "none", stale |-> FALSE, openers |-> {}] )
+/\ checkAge = 0
+/\ owed = [READY |-> 0, STALE |-> 0]
+/\ pc = (e1 :> "idle" @@ "init" :> "getState")
+/\ slot = "ERROR"
+/\ result = <<>>
+/\ emitted = 0
+/\ st = [ circuit |->
+      [ kind |-> "Open",
+        probing |-> FALSE,
+        reason |-> "External",
+        stale |-> FALSE,
+        successes |-> 0 ],
+  failures |-> 0,
+  epoch |-> 1 ]
+/\ dshut = "none"
+/\ age = 0
+/\ sentLate = FALSE
+/\ decided = <<>>
+/\ sent = <<>>
+/\ probes = 0
+/\ disorder = FALSE
+/\ orphan = {}
+/\ outdated = {}
+/\ gate = [init |-> FALSE]
+/\ ended = {}
+
+State 13: <MCDoCheckDelegateState("init","READY") line 78, col 5 to line 80, col 21 of module MC>
+/\ lock = NoOne
+/\ laneQ = <<>>
+/\ dst = "READY"
+/\ liveTaken = FALSE
+/\ told = "ERROR"
+/\ interruptCounted = FALSE
+/\ before = {}
+/\ ev = (e1 :> [kind |-> "none", id |-> 0])
+/\ callAge = <<>>
+/\ fc = [ turn |-> 0,
+  event |-> 1,
+  appError |-> 0,
+  wayward |-> 0,
+  interrupt |-> 0,
+  goesOn |-> 0,
+  initFail |-> 0,
+  sleep |-> 0,
+  burst |-> 0 ]
+/\ openedBy = "event"
+/\ heard = "ERROR"
+/\ permit = <<>>
+/\ dinit = "done"
+/\ laneOpen = TRUE
+/\ attached = TRUE
+/\ shutdownRan = FALSE
+/\ lateOutcome = FALSE
+/\ stamp = (e1 :> 0 @@ "init" :> 0)
+/\ initLate = FALSE
+/\ staleAllowed = FALSE
+/\ snap = ( e1 :>
+      [ circuit |->
+            [ kind |-> "Closed",
+              probing |-> FALSE,
+              reason |-> "none",
+              stale |-> FALSE,
+              successes |-> 0 ],
+        failures |-> -1,
+        epoch |-> -1 ] @@
+  "init" :>
+      [ circuit |->
+            [ kind |-> "Closed",
+              probing |-> FALSE,
+              reason |-> "none",
+              stale |-> FALSE,
+              successes |-> 0 ],
+        failures |-> -1,
+        epoch |-> -1 ] )
+/\ op = ( e1 :> [kind |-> "none", reason |-> "none", stale |-> FALSE, openers |-> {}] @@
+  "init" :>
+      [ kind |-> "Reset",
+        reason |-> "none",
+        stale |-> FALSE,
+        openers |-> {"Polled"} ] )
+/\ checkAge = 0
+/\ owed = [READY |-> 0, STALE |-> 0]
+/\ pc = (e1 :> "idle" @@ "init" :> "signal")
+/\ slot = "ERROR"
+/\ result = <<>>
+/\ emitted = 0
+/\ st = [ circuit |->
+      [ kind |-> "Open",
+        probing |-> FALSE,
+        reason |-> "External",
+        stale |-> FALSE,
+        successes |-> 0 ],
+  failures |-> 0,
+  epoch |-> 1 ]
+/\ dshut = "none"
+/\ age = 0
+/\ sentLate = FALSE
+/\ decided = <<>>
+/\ sent = <<>>
+/\ probes = 0
+/\ disorder = FALSE
+/\ orphan = {}
+/\ outdated = {}
+/\ gate = [init |-> FALSE]
+/\ ended = {}
+
+State 14: <MCSignalRead("init") line 106, col 20 to line 106, col 40 of module MC>
+/\ lock = NoOne
+/\ laneQ = <<>>
+/\ dst = "READY"
+/\ liveTaken = FALSE
+/\ told = "ERROR"
+/\ interruptCounted = FALSE
+/\ before = {}
+/\ ev = (e1 :> [kind |-> "none", id |-> 0])
+/\ callAge = <<>>
+/\ fc = [ turn |-> 0,
+  event |-> 1,
+  appError |-> 0,
+  wayward |-> 0,
+  interrupt |-> 0,
+  goesOn |-> 0,
+  initFail |-> 0,
+  sleep |-> 0,
+  burst |-> 0 ]
+/\ openedBy = "event"
+/\ heard = "ERROR"
+/\ permit = <<>>
+/\ dinit = "done"
+/\ laneOpen = TRUE
+/\ attached = TRUE
+/\ shutdownRan = FALSE
+/\ lateOutcome = FALSE
+/\ stamp = (e1 :> 0 @@ "init" :> 0)
+/\ initLate = FALSE
+/\ staleAllowed = FALSE
+/\ snap = ( e1 :>
+      [ circuit |->
+            [ kind |-> "Closed",
+              probing |-> FALSE,
+              reason |-> "none",
+              stale |-> FALSE,
+              successes |-> 0 ],
+        failures |-> -1,
+        epoch |-> -1 ] @@
+  "init" :>
+      [ circuit |->
+            [ kind |-> "Closed",
+              probing |-> FALSE,
+              reason |-> "none",
+              stale |-> FALSE,
+              successes |-> 0 ],
+        failures |-> -1,
+        epoch |-> -1 ] )
+/\ op = ( e1 :> [kind |-> "none", reason |-> "none", stale |-> FALSE, openers |-> {}] @@
+  "init" :>
+      [kind |-> "none", reason |-> "none", stale |-> FALSE, openers |-> {}] )
+/\ checkAge = 0
+/\ owed = [READY |-> 0, STALE |-> 0]
+/\ pc = (e1 :> "idle" @@ "init" :> "initOk")
+/\ slot = "ERROR"
+/\ result = <<>>
+/\ emitted = 0
+/\ st = [ circuit |->
+      [ kind |-> "Open",
+        probing |-> FALSE,
+        reason |-> "External",
+        stale |-> FALSE,
+        successes |-> 0 ],
+  failures |-> 0,
+  epoch |-> 1 ]
+/\ dshut = "none"
+/\ age = 0
+/\ sentLate = FALSE
+/\ decided = <<>>
+/\ sent = <<>>
+/\ probes = 0
+/\ disorder = FALSE
+/\ orphan = {}
+/\ outdated = {}
+/\ gate = [init |-> FALSE]
+/\ ended = {}
+
+State 15: <MCInitReturn line 120, col 17 to line 120, col 34 of module MC>
+/\ lock = NoOne
+/\ laneQ = <<>>
+/\ dst = "READY"
+/\ liveTaken = FALSE
+/\ told = "ERROR"
+/\ interruptCounted = FALSE
+/\ before = {}
+/\ ev = (e1 :> [kind |-> "none", id |-> 0])
+/\ callAge = <<>>
+/\ fc = [ turn |-> 0,
+  event |-> 1,
+  appError |-> 0,
+  wayward |-> 0,
+  interrupt |-> 0,
+  goesOn |-> 0,
+  initFail |-> 0,
+  sleep |-> 0,
+  burst |-> 0 ]
+/\ openedBy = "event"
+/\ heard = "ERROR"
+/\ permit = <<>>
+/\ dinit = "done"
+/\ laneOpen = TRUE
+/\ attached = TRUE
+/\ shutdownRan = FALSE
+/\ lateOutcome = FALSE
+/\ stamp = (e1 :> 0 @@ "init" :> 0)
+/\ initLate = FALSE
+/\ staleAllowed = FALSE
+/\ snap = ( e1 :>
+      [ circuit |->
+            [ kind |-> "Closed",
+              probing |-> FALSE,
+              reason |-> "none",
+              stale |-> FALSE,
+              successes |-> 0 ],
+        failures |-> -1,
+        epoch |-> -1 ] @@
+  "init" :>
+      [ circuit |->
+            [ kind |-> "Closed",
+              probing |-> FALSE,
+              reason |-> "none",
+              stale |-> FALSE,
+              successes |-> 0 ],
+        failures |-> -1,
+        epoch |-> -1 ] )
+/\ op = ( e1 :> [kind |-> "none", reason |-> "none", stale |-> FALSE, openers |-> {}] @@
+  "init" :>
+      [kind |-> "none", reason |-> "none", stale |-> FALSE, openers |-> {}] )
+/\ checkAge = 0
+/\ owed = [READY |-> 0, STALE |-> 0]
+/\ pc = (e1 :> "idle" @@ "init" :> "ready")
+/\ slot = "READY"
+/\ result = <<>>
+/\ emitted = 0
+/\ st = [ circuit |->
+      [ kind |-> "Open",
+        probing |-> FALSE,
+        reason |-> "External",
+        stale |-> FALSE,
+        successes |-> 0 ],
+  failures |-> 0,
+  epoch |-> 1 ]
+/\ dshut = "none"
+/\ age = 0
+/\ sentLate = FALSE
+/\ decided = <<>>
+/\ sent = <<>>
+/\ probes = 0
+/\ disorder = FALSE
+/\ orphan = {}
+/\ outdated = {}
+/\ gate = [init |-> FALSE]
+/\ ended = {}
+
+124 states generated, 80 distinct states found, 7 states left on queue.
+The depth of the complete state graph search is 15.
+Checkpointing of run $TMPDIR/tlc-states-VLbPRw/26-12-28-07-29-54.387
+Checkpointing completed at (2026-12-28 07:29:56)
+Finished in 01s at (2026-12-28 07:29:56)
+Trace exploration spec path: ./MC_TTrace_1798460994.tla

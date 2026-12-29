@@ -262,7 +262,7 @@ private[openfeature] object ProviderRegistration {
     private def settleForeign(timeout: Duration): Task[Settled] =
       ZIO.attemptBlocking {
         val start = java.lang.System.nanoTime()
-        val limit = if (timeout == Duration.Infinity) Long.MaxValue else timeout.toNanos
+        val limit = timeout.min(Duration.Infinity).toNanos
         var state = foreignState()
         // Compared as an elapsed time, which cannot overflow as a deadline would for a very long timeout.
         while (state.contains(ProviderState.NOT_READY) && java.lang.System.nanoTime() - start < limit) {
@@ -291,7 +291,7 @@ private[openfeature] object ProviderRegistration {
       startedAt: Long,
       timeout: Duration
     ): ProviderState = {
-      val limit = if (timeout == Duration.Infinity) Long.MaxValue else timeout.toNanos
+      val limit = timeout.min(Duration.Infinity).toNanos
       // Read before the state, which then has the announced status.
       def unannounced = call.outcome.isDone && !provider.statusAnnounced.isDone
       var pending     = unannounced

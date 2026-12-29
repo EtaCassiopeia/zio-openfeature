@@ -97,9 +97,11 @@ holds a string, so an object read of one is a `TypeMismatch`.
 
 Keeps a provider's answers for a while, using [zio-cache](https://github.com/zio/zio-cache). A `CachingProvider` is
 single-use: once shut down, with the instance or the scope that owns it, installing it again fails with `FatalError`.
-Wrap the delegate in a new one instead. That includes a `FeatureFlagRegistry` retry after the registry's init watchdog
-shut a wrapper down that did not initialize in time: the retry fails with `FatalError` rather than serve a wrapper that
-can no longer deliver its delegate's events.
+That includes a `FeatureFlagRegistry` retry after the registry's init watchdog shut a wrapper down that did not
+initialize in time: the retry fails with `FatalError` rather than serve a wrapper that can no longer deliver its
+delegate's events. Wrap the delegate in a new one instead, once the shut-down wrapper has let go of it: a swap or build
+made while the old wrapper's `shutdown()` of the delegate is still running or still to come waits, then fails with a
+retryable error ([Replace the provider at runtime](providers.md#replace-the-provider-at-runtime)).
 
 ```scala
 --8<-- "Extras.scala:caching"
@@ -159,7 +161,8 @@ event-capable provider, pick `ttl` for the staleness you can afford, or clear th
 
 `CircuitBreakerProvider` stops calling a failing remote provider, so evaluations stop waiting on timeouts and the next
 provider in a `firstSuccessful` chain answers. Like `CachingProvider` it is single-use: once shut down, installing it
-again fails with `FatalError`, and a new wrapper around the delegate is needed:
+again fails with `FatalError`, and a new wrapper around the delegate is needed, under the same condition as for the
+[caching provider](#caching-provider):
 
 ```scala
 --8<-- "Extras.scala:circuit-breaker"

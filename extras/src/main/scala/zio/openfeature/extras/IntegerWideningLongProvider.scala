@@ -11,6 +11,7 @@ import dev.openfeature.sdk.{
   TrackingEventDetails,
   Value
 }
+import zio.openfeature.internal.ProviderWrapper
 
 /** Escape hatch for third-party `FeatureProvider`s that predate SDK 1.22.0 and so do not override `getLongEvaluation`:
   * the interface's default implementation routes it through `getDoubleEvaluation`, which TYPE_MISMATCHes an
@@ -27,7 +28,9 @@ import dev.openfeature.sdk.{
   * default applies rather than this wrapper adding a fresh use of a deprecated API. The delegation law
   * (`WrapperDelegationSpec`) lists it as handled by the wrapper for the same reason.
   */
-final class IntegerWideningLongProvider(underlying: FeatureProvider) extends FeatureProvider {
+final class IntegerWideningLongProvider(underlying: FeatureProvider) extends FeatureProvider with ProviderWrapper {
+
+  override private[openfeature] def wrapped: List[FeatureProvider] = List(underlying)
 
   override def getMetadata: Metadata = underlying.getMetadata
 

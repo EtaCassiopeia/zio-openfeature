@@ -28,6 +28,8 @@ on:
     paths:
       - 'formal/**'
       - '.github/workflows/formal.yml'
+      - 'core/src/main/scala/dev/openfeature/sdk/EventProviderAccess.scala'
+      - 'core/src/main/scala/dev/openfeature/sdk/ProviderStateAccess.scala'
       - 'core/src/main/scala/zio/openfeature/FeatureFlagsLive.scala'
       - 'core/src/main/scala/zio/openfeature/FeatureFlagRegistry.scala'
       - 'core/src/main/scala/zio/openfeature/internal/ApiInstances.scala'
@@ -90,6 +92,8 @@ on:
     paths:
       - 'formal/**'
       - '.github/workflows/formal.yml'
+      - 'core/src/main/scala/dev/openfeature/sdk/EventProviderAccess.scala'
+      - 'core/src/main/scala/dev/openfeature/sdk/ProviderStateAccess.scala'
       - 'core/src/main/scala/zio/openfeature/FeatureFlagsLive.scala'
       - 'core/src/main/scala/zio/openfeature/FeatureFlagRegistry.scala'
       - 'core/src/main/scala/zio/openfeature/internal/ApiInstances.scala'
@@ -282,7 +286,7 @@ jobs:
   lane-acquire-checks:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - name: Set up JDK 21
@@ -295,7 +299,7 @@ jobs:
           scripts/fetch-asset.sh "https://github.com/tlaplus/tlaplus/releases/download/${TLA_TOOLS_VERSION}/tla2tools.jar" "${TLA_TOOLS_SHA256}" tla2tools.jar
       # The event lane (formal/lane): the checked-in translation must match the PlusCal, then ordering, deadlock freedom
       # and no dropped emission (Lane.cfg), the documented limits (witness.py) and the bugs the lane's design excludes
-      # (mutants.py). A few minutes in all, so on every pull request.
+      # (mutants.py). About half an hour, nearly all of it Lane.cfg.
       - name: Check the event lane model
         working-directory: formal/lane
         run: |

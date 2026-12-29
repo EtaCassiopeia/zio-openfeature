@@ -60,7 +60,7 @@ the field name: `withoutEvaluationTimeout`, `withAsyncInit` and `withSyncInit`, 
 |  | Sync (`fromProvider`, default) | Async (`fromProviderAsync`) |
 |:--|:--|:--|
 | The layer is ready | once the provider is `Ready` or `Stale` | at once; evaluations fail with `ProviderNotReady` until then |
-| Slower than `initTimeout` | fails with a `TimeoutException` | status `Fatal`, `Error` event with `ProviderFatal` |
+| Slower than `initTimeout` | fails with a `TimeoutException` | status `Fatal`, `Error` event with `ProviderFatal`; not for a provider that has initialized and reports an error |
 | `initialize()` fails | fails with a `GeneralError` (`FatalError` for a fatal outcome) carrying the provider's message | status `Error`, then `Fatal` once `initTimeout` passes, unless the provider became ready first |
 
 Either way the provider is shut down once it has failed, unless the library is reusing a provider you registered, or
@@ -186,18 +186,49 @@ The strategy decides when the chain moves on:
   `MultiProviderStrategy.FirstSuccessful`. For `track` in a chain, see [Tracking](tracking.md);
   for a `DeferredProvider` member, see [Extras](extras.md#deferred-provider).
 - The chain's status is the worst of its members' (`Fatal`, then `NotReady`, `Error`, `Stale`, `Ready`), as the
-  specification's Multi-Provider appendix prescribes. Once the chain has initialized, a member's `READY`, `STALE` or
-  `ERROR` event reaches your handlers, with that member's details, only when it changes the chain's status; its
-  configuration changes always do. Under `firstSuccessful` one `Fatal` member therefore makes the whole chain `Fatal`,
+  specification's Multi-Provider appendix prescribes. A member's `READY`, `STALE` or `ERROR` event counts from the moment
+  its own `initialize()` has returned, also while another member is still starting. Once the chain has initialized, it
+  reaches your handlers, with that member's details, only when it changes the chain's status; a member's configuration
+  changes always do, also during the start. Under `firstSuccessful` one `Fatal` member therefore makes the whole chain `Fatal`,
   although another member could answer. A member that sends no events (not an `EventProvider`, such as a
   `DeferredProvider`) counts as `Ready` once the chain has initialized. This also holds once a failed initialization
-  of the chain has been retried, for example by a registry's next `getClient`.
+  of the chain has been retried, for example by a registry's next `getClient`. A status a member reported before the
+  chain was initialized again no longer changes the chain's status, however late it is delivered. A late configuration
+  change still reaches your handlers, unless the chain was shut down in between.
+- A chain can therefore come up in another status than `Ready`. A sync build then fails when a member is in `ERROR` or
+  `FATAL` by the time the last one has started, with that member's message, as it does for a single provider. Use
+  `fromProviderAsync` to start anyway: the status is `Error`, evaluations are answered, and it recovers with the member.
+  `setProvider` to such a chain succeeds, and the status is `Error` or `Fatal`. Your ready handlers may run as well,
+  since the Java SDK reports `READY` for every `initialize()` that returns: go by `providerStatus`. A chain you register
+  with the Java SDK yourself reads `READY` there until its status next changes, although its `getState` is right.
+- A chain passes its events on one at a time, in the order its status changed, whichever members caused the changes, so
+  `providerStatus` ends on the chain's last status. None is passed on once the `shutdown()`, or the next `initialize()`,
+  that ended them has returned, unless one is held up for more than 3 seconds or that call was interrupted. For the
+  order in which your own handlers run, see [Lifecycle and events](lifecycle.md).
 - Shutting the chain down shuts down every member, all at the same time, and returns once every member's
-  `shutdown()` has returned, even when the caller is interrupted: one that never returns keeps none of the others from shutting down. If a member's
-  `shutdown()` throws, the chain's `shutdown()` fails with the first member's error once all of them have run.
+  `shutdown()` has returned, even when the caller is interrupted: one that never returns keeps none of the others from
+  shutting down. If a member's `shutdown()` throws, the chain's `shutdown()` fails once all of them have run, with the
+  first member's failure and the others suppressed on it. An exception is thrown as it is; an `Error` arrives as the
+  cause of a `RuntimeException`.
+- A chain shut down while its `initialize()` is running fails that call and is not `Ready`; it can be initialized again.
+  A member that has not started by then is not initialized any more. One whose `initialize()` is running is shut down at
+  once; if it comes up all the same, the chain's next `shutdown()` shuts it down again.
+- Every `shutdown()` of the chain waits until no member is still shutting down, also when another call, or a failed
+  start, told it to. A call fails only with the failures of the members it shut down itself. An interrupt of any of these
+  calls reaches each member still shutting down, once. A `shutdown()` of the chain made from inside a member's own
+  `shutdown()`, or that of a member of a chain nested in it, does nothing. A member must not hand that call, or a
+  shutdown of the API holding the chain, to another thread and wait for it: that thread waits for the member in turn.
+- A chain that fails to initialize, whatever the failure, has shut its members down in the same way. When no thread can
+  be started for a member, as at the process's thread limit, it is shut down on the caller's thread: such members go one
+  after the other, so one that never returns holds up those after it.
 - The chain takes over its members' event channels, as the SDK does for a registered provider. A member whose channel
   something else already holds (it is also registered with an API, sits in another chain, or appears twice in this
   one) keeps it, and counts in this chain as a member that sends no events.
+- A chain with a domain-scoped member, however deeply nested, serves one domain: binding it to a second one fails with
+  the SDK's error, as it does for that member on its own. Give each domain its own chain, with its own instance of that
+  member. One such instance in two different chains is not caught: the SDK sees two providers and accepts both, and the
+  second binding initializes the member again, so both domains then serve the second one's values. A hand-built
+  `MultiProvider` does not report a domain-scoped member either.
 
 ??? note "Hand-built `MultiProvider`"
     Unlike `FeatureFlags.multiProvider`, a `new MultiProvider(...)` fails `long` reads of integer values with
@@ -228,7 +259,7 @@ The layer's error type is `Nothing`: a real provider that never comes up is retr
 | Argument | Meaning |
 |:--|:--|
 | `acquire` | Builds the real provider. The library shuts down every provider it returns, exactly once, so don't call `shutdown()` from a finalizer. Its `Scope` is for the provider's other resources, and closes after that `shutdown()` has returned, even one that outlasts the OpenFeature SDK's 3 s wait (up to 15 s). |
-| `fallback` | Builds a fallback; runs again for the swap, so return a fresh instance each time. Its `Scope` is for that instance's resources: the layer's for the first fallback, and its own for the fresh one, which closes after that fallback's `shutdown()`. |
+| `fallback` | Builds a fallback; runs again for the swap, so return a fresh instance each time. Its `Scope` is for that instance's resources: the layer's for the first fallback, and its own for the fresh one, which closes after that fallback's `shutdown()`. It must not fail: the layer dies when the fallback does not start, also when it is a chain with a member in `ERROR` or `FATAL`. |
 | `config` | A [`FeatureFlagsConfig`](#configure-it-with-featureflagsconfig): domain, version, hooks, timeouts (`initTimeout` bounds the swapped-in provider's initialization), API ownership, context source, fallback logging and `maxAbandonedCalls`. `initMode` does not apply: the fallback serves at once and the real provider always comes later. |
 | `acquireConfig` | An `AcquireConfig`: what only this path takes, below. |
 
@@ -301,7 +332,9 @@ A domain names a client, so different parts of an app can use different provider
   `defaultClient` is the client without a domain. Interrupting a caller does not cancel the build: the other callers,
   and the next one, get its client.
 - A domain without its own provider uses the default one. `setProvider(domain, provider)` registers one, and swaps it in
-  if the client exists.
+  if the client exists. A default provider that is domain-scoped, or a [chain](#ask-several-providers-in-order) with
+  such a member, is not shared: it serves one client, the default client included, and each further domain needs
+  `setProvider`.
 - A provider that fails or is not ready within `initTimeout` (30 seconds by default) gives
   `ProviderInitializationFailed`, and the failed client is released. The next `getClient` runs the provider's
   `initialize()` again (with its own `initTimeout`) unless the failure was `PROVIDER_FATAL`, which is final and fails at
@@ -356,7 +389,9 @@ evaluations keep going. To initialize a provider again, install a new instance.
 - A provider instance already bound to another domain of the same API is reused by the SDK: no `initialize()` runs, and
   the swap or build takes the state the provider has. In `Ready` or `Stale` it serves at once. In `Error` or `Fatal`,
   `setProvider` succeeds with that status, and a sync build fails without shutting the provider down, since it still
-  serves its other domain. A registry's domains share its default provider this way.
+  serves its other domain. A registry's domains share its default provider this way, unless it is domain-scoped, or a
+  chain with such a member: it then serves one client, the default client included, and each further domain needs
+  `setProvider`.
 - If the SDK refuses the new provider before binding it (it is attached to, or registered with, another API), nothing is
   initialized again: the previous provider keeps the state it had, and a provider still starting keeps the status it had
   before the swap (`NotReady` while an async build starts, `Error` for a timed-out swap's provider).
@@ -420,5 +455,18 @@ evaluations keep going. To initialize a provider again, install a new instance.
   wrapper, so a provider that reports `READY` or `ERROR` from inside its `initialize()` does not change how the swap
   reads the outcome. A provider you registered with the API yourself has no wrapper; its outcome is read from the SDK's
   state for it.
+- A provider wrapped again is checked too. A swap or build of a `multiProvider` chain, or of one of the library's
+  wrappers, looks at every provider inside it: while an earlier `shutdown()` of an old wrapper still has to reach one of
+  them, it waits up to three seconds and then fails with a retryable error that names that provider, at once while the
+  registration that replaced the old wrapper is still initializing (for its composed provider, `fromAcquireAsync`
+  instead waits up to `initTimeout`, on its fallback meanwhile; it starts on the first fallback in any case and logs a
+  warning). A chain or wrapper that already serves on the same API is not refused. A chain's members come free one by
+  one, as their own `shutdown()` returns, and `HoconProvider` and `EnvVarProvider`, which have nothing to shut down,
+  never count. The check does not cover a wrapper you wrote, the delegate of a `DeferredProvider`, or a provider you
+  registered with the API directly. A provider belongs to one wrapper at a time: do not replace a wrapper with a new one
+  around the same provider; swap to another provider first, or construct a new one. Swapped straight from one wrapper to
+  the next, the shared provider ends up closed, because the SDK shuts the old wrapper down after it has initialized the
+  new one. For a wrapper the library cannot see into, wait for the provider's own `shutdown()` to return before wrapping
+  it again.
 - `setProvider` is the only way out of `Fatal`. With a wrapper such as `CircuitBreakerProvider`, swap in a new wrapper
   around the new provider.

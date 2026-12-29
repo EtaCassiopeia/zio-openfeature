@@ -11,6 +11,8 @@ import dev.openfeature.sdk.{
   Value
 }
 
+import zio.openfeature.internal.ProviderWrapper
+
 import java.util.concurrent.ConcurrentHashMap
 
 /** A [[dev.openfeature.sdk.FeatureProvider]] decorator that reports the OpenFeature `CACHED` reason (spec 1.4.7) on the
@@ -28,7 +30,9 @@ import java.util.concurrent.ConcurrentHashMap
   * Not to be confused with `zio.openfeature.extras.CachingProvider`, which caches evaluation *results*; this decorator
   * only rewrites the reason and always re-delegates the actual evaluation.
   */
-final class CachingReasonProvider(delegate: OFFeatureProvider) extends EventProvider {
+final class CachingReasonProvider(delegate: OFFeatureProvider) extends EventProvider with ProviderWrapper {
+
+  override private[openfeature] def wrapped: List[OFFeatureProvider] = List(delegate)
 
   // Keys evaluated at least once. `add` returns false when the key was already present, marking a repeat evaluation.
   private val evaluated: java.util.Set[String] = ConcurrentHashMap.newKeySet[String]()

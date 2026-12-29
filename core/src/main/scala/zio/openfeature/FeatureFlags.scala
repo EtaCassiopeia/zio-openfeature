@@ -951,8 +951,16 @@ object FeatureFlags extends FeatureFlagsTransactionAccessors {
     * `zio.openfeature.extras.IntegerWideningLongProvider` for Int-range values.
     *
     * `track` goes to every child, in order, whatever the strategy; a bare `new MultiProvider(...)` drops it. If a child
-    * throws, the rest still receive the event and the call fails with the first error. `shutdown()` reaches every child
-    * at the same time, so a child whose `shutdown()` never returns keeps none of the others from shutting down.
+    * throws, the rest still receive the event and the call fails with the first error; a fatal error, such as a
+    * `LinkageError`, ends the call at once. `shutdown()` reaches every child at the same time, so a child whose
+    * `shutdown()` never returns keeps none of the others from shutting down. Every call waits until no child is still
+    * shutting down, whichever call told it to. It fails with the first failure among the children it shut down itself,
+    * with an `Error` as the cause of an exception. A child that has not started by then is not initialized any more,
+    * and one that comes up after it is shut down by the chain's next `shutdown()`. An `initialize()` still running then
+    * fails, and the chain can be initialized again.
+    *
+    * A chain with a domain-scoped child is domain-scoped too, so it serves one domain: give each domain its own chain
+    * and its own instance of that child.
     */
   def multiProvider(
     providers: List[OFFeatureProvider],

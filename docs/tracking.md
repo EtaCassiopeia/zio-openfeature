@@ -31,6 +31,8 @@ adds an attribute. A provider that does not support tracking ignores the call.
 
 A [multi-provider](providers.md) chain sends every `track` call to each child, in order, whatever the strategy. One
 throwing child does not starve the rest: the call fails with the first error and carries the others as suppressed.
+A fatal error in one child (a `LinkageError`, a `VirtualMachineError`, an `InterruptedException`) is the exception:
+it ends the call at once, so the children after it miss the event.
 
 !!! warning
     A failed `track` may already have reached some providers, so retrying it can count the event twice.

@@ -117,7 +117,8 @@ provider's own emissions.
   provider issues back to back without awaiting, which the SDK's cached emitter pool can swap before any wrapper
   sees them (a provider that needs order awaits its own emissions), and the handler bodies, which the SDK runs on
   its executor, so the bridge keeps reading the slot when a handler runs and the order in which `events` publishes
-  them is as documented. The extras wrappers get the same lane (#700). The lane's ordering and its lock argument
+  them is as documented. The extras wrappers get the same lane (#700), and a multi-provider chain one per
+  initialization (#1193). The lane's ordering and its lock argument
   are checked by a TLA+ model, `formal/lane` (#725). It also keeps both limits reachable as witnesses: the unawaited
   swap, and what calling `setProviderAndWait` would do (a cut-off emission, or a deadlock).
 - A hanging `initialize()` is still not interruptible; the timeout semantics are unchanged.
@@ -154,7 +155,7 @@ library is named by symbol, so the list survives edits. The SDK is cited by file
 
 | Where | What runs there | Probe point that reaches it |
 |:--|:--|:--|
-| `OrderedEmitter`'s thread (`zio-openfeature-emitter`, one per wrapper's lane) | `EventProvider.emit(...).await()`, one emission at a time | None on the lane itself. The emission's delivery reaches `DeliverEvent` on the SDK's handler thread. |
+| `OrderedEmitter`'s thread (`zio-openfeature-emitter`, one per wrapper's lane, and one per initialization of a multi-provider chain) | `EventProvider.emit(...).await()`, one emission at a time | None on the lane itself. The emission's delivery reaches `DeliverEvent` on the SDK's handler thread. |
 | `ProviderRegistration`'s `settleForeign` | A poll of the SDK's state for a provider bound outside the library, every 10 ms on `System.nanoTime`, inside `ZIO.attemptBlocking` | None: it can only be reached by timing. |
 | `ProviderRegistration`'s `awaitWritten` | The wait for the SDK's `READY` write after `initialize()` returns, polled on `System.nanoTime` | `InitReturned`: the SDK writes `READY` once `initialize()` returns, so holding that point keeps the slot `NOT_READY` and this wait polling. |
 | `InitDeadline.default` | `CompletableFuture.orTimeout`, a JDK timer no `TestClock` fires | `SwapTimeout`, after it fires. A test fires it on demand with its own `InitDeadline` (`ScriptedInitDeadline`), which `FeatureFlagsFactories.build`, `buildAsync` and `FeatureFlagRegistry.fromProvider` take. |
@@ -170,7 +171,7 @@ library is named by symbol, so the list survives edits. The SDK is cited by file
 | Provider pool, `ProviderRepository.java:29-30` (`openfeature-provider-thread`) | `initialize()` (submitted at `:191`) and `shutdown()` of a replaced provider (`:309`). `shutdown()` of the API waits up to 3 s for it (`:378-385`) | The wrapper's `InitEntering` to `InitOutcome`, and `ProviderShutDown` with `caller` starting `openfeature-provider-thread-`, then `ShutdownReturned` |
 | Event-handler pool, `EventSupport.java:31-32` (`openfeature-event-handler-thread`) | Every event handler (`:131`) | `DeliverEvent` and the bridge's points after it |
 | Emitter pool, `EventProvider.java:27-28` (`openfeature-event-emitter-thread`), one per `EventProvider` instance | Each `emit` (`:109`), under the API's read lock, which then wakes the emission's `Awaitable` | None. Hold `DeliverEvent` for the handler it hands the event to. |
-| Multi-provider init pool, `multiprovider/MultiProvider.java:141` | The children's `initialize()` calls, a pool local to `initialize` (`invokeAll` at `:154`, `Future.get` at `:157`) | None inside. The chain's own wrapper brackets the call with `InitEntered` and `InitOutcome`. |
+| Multi-provider init pool, `LongAwareMultiProvider.initializeMembers` (a hand-built `MultiProvider` makes its own, `multiprovider/MultiProvider.java:141`) | The children's `initialize()` calls, a pool local to `initialize` | None inside. The chain's own wrapper brackets the call with `InitEntered` and `InitOutcome`. |
 | `Awaitable.await`, `Awaitable.java:27` | The wait for an emission to be handled. Only `OrderedEmitter`'s lane waits on it, and it ignores interrupts | None |
 | The API lock, `OpenFeatureAPI.java:51` | A read-write lock: write for `setProvider` and `shutdown`, read for each emission | None inside. `SwapBind` and `SdkBind` bracket the write-locked registration. |
 | `registerStateManagerLock`, `ProviderRepository.java:31` | Taken by registration (`:167`), the shutdown of a replaced provider (`:278`) and the API's teardown (`:352`) | None |

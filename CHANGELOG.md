@@ -115,6 +115,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Error`. The callback is now bound to the cycle and the delegate it was attached for, checked and enqueued under the
   wrapper's lock, and a new cycle attaches a fresh one even when the last cycle's shutdown still runs. An event an
   earlier cycle's lane still holds when the next `initialize()` enters is dropped rather than emitted.
+- **A `multiProvider` chain's events reach its owner in the order the chain made them, and none after the chain is over**
+  (#1193). Each event was handed to a thread pool, so two status changes made close together could arrive swapped and
+  leave the slot on the older one, and one still on its way could reach the owner after the chain was shut down or
+  initialized again. A chain now sends its events one at a time, and `shutdown()` and `initialize()` wait up to
+  3 seconds for the one on its way. A queued configuration change is still delivered when a failed `setProvider` rolls
+  back to the chain (`docs/providers.md`).
 - **A provider event that arrives between a registration's binding and the SDK's init task no longer costs that
   registration its `initialize()`** (#1136). The SDK calls `initialize()` only if the new registration is still
   `NOT_READY` when its task runs, so a READY the provider reported from its own thread in that window made the SDK
@@ -150,22 +156,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fallback down** (#1127). Nothing owned the first fallback between `fallback` returning it and the switch being bound
   in the API, so an interrupt there, or a build refused while the API's owner tore it down, left its `shutdown()` uncalled.
   Once the switch is bound nothing changes: the API's shutdown, or its owner, still stops it.
+- **A `multiProvider` chain no longer leaves up a member that comes up after the chain was shut down** (#1190). With
+  more members than processors, one still waiting for a thread was initialized after its own `shutdown()`; it is now
+  refused, and the chain's `initialize()` fails. A member that was initializing at the shutdown and came up all the same
+  was out of reach of every later `shutdown()`; the next one now shuts it down. A failed `initialize()` also no longer
+  shuts down the members of one that started after it (`docs/providers.md`).
+- **A second `shutdown()` of a `multiProvider` chain waits for its members** (#1191). It returned at once while an
+  earlier call, or the cleanup of a failed start, was still shutting them down. `fromAcquireAsync` could then close the
+  `Scope` holding a member's resources under a member still using them, when `initTimeout` passed or the layer was
+  released meanwhile. Every call now returns once no member is still shutting down, and an interrupt of a waiting call
+  reaches the members it waits for. A build or acquire whose chain is slow to shut down therefore reports its failure
+  later, bounded as any provider's shutdown is (`docs/providers.md`).
 - **A shutdown or retirement during `fromAcquireAsync` construction is no longer reported as a `setProvider`
   replacement** (#1126). When the instance was shut down, or retired by its API's owner, before the switch, the
   state became `Failed` and `onConstructionError` ran with "provider replaced by setProvider", a call nobody made.
   The cause is now `ProviderSwapFailed(ProviderNotReady(NotReady))`, which a callback can match to skip its own
   shutdown. A user `setProvider` that wins the switch is reported as before (`docs/providers.md`).
+- **A provider swapped back in inside a new chain or wrapper is no longer closed by its previous `shutdown()`**
+  (#1192). Only the object passed in was checked, so a new `multiProvider` or `CachingProvider` around a provider whose
+  earlier `shutdown()` was still running or still owed was installed and then closed under it, with the status `Ready`.
+  Swaps and builds now look inside the library's own wrappers: they wait up to 3 s (`fromAcquireAsync` up to
+  `initTimeout`), then fail with a retryable error. A wrapper you wrote stays opaque (`docs/providers.md`).
+- **A status a member reported before a `multiProvider` chain was initialized again no longer changes the chain's new
+  status** (#1195). An `ERROR`, `FATAL` or `STALE` still on its way when a failed `setProvider` rolled back to the
+  chain, or a registry retried it, was applied to the healthy chain and stayed until that member reported again; after a
+  `FATAL` every evaluation failed until the next `setProvider`. A late configuration change is still forwarded, unless
+  the chain was shut down in between (`docs/providers.md`).
 - **A provider whose `shutdown()` never returns no longer keeps the other members of a `multiProvider` chain from
   shutting down** (#1125). The chain shut its members down one after another on the caller's thread, so a hung real
   provider kept `fromAcquireAsync`'s fresh fallback, the next member of the default compose, from ever being shut
   down. Members now shut down at the same time; the chain's `shutdown()` still returns once all of them have, and an
   interrupt of the caller reaches the ones still running (`docs/providers.md`).
+- **A `multiProvider` chain no longer loses the `Error` a member's `shutdown()` ends with, nor lets it replace the
+  reason the chain did not start** (#1185). A `LinkageError`, a `VirtualMachineError` or an `InterruptedException` on a
+  member's own thread was lost, so the chain's `shutdown()` returned normally and a member listed twice missed its
+  second call. Any other `Error` replaced the start failure when the SDK shut a failed chain down. The chain's
+  `shutdown()` now fails with every member failure: an exception as it is, anything else as the cause of a
+  `RuntimeException`. That includes an `OutOfMemoryError`, which in a chain of one member exited the JVM and is now
+  reported like the rest (`docs/providers.md`).
+- **A `multiProvider` chain whose `initialize()` ends with an `Error` now shuts its members down** (#1186). The SDK
+  cleans up only after an exception, so a `NoClassDefFoundError` from a member's `getMetadata`, a pool that could not
+  start a thread or a failure while attaching left the members without a `shutdown()`. Every failed initialization now
+  shuts them down once, a member whose name cannot be read no longer stops the shutdown part way, and a member whose
+  thread cannot be started is shut down on the caller's thread (`docs/providers.md`).
 - **A `fromAcquireAsync` layer release no longer closes the fresh fallback's `Scope` before the fallback is shut down**
   (#1124). The fresh fallback the composed stack holds was made in the layer's `Scope` after everything else, so its
   resources closed first at release, while the stack still served from them and before its `shutdown()`. It now gets
   a `Scope` of its own, as `acquire`'s provider does, closed after the stack holding it is shut down: right away for a
   stack that does not make it into service, at layer release for the one that does, whether or not the instance
   owns its API (`docs/providers.md`).
+- **A `multiProvider` chain shut down while it initializes no longer ends `Ready`** (#1189). Its `initialize()` carried
+  on and reported `Ready` over members that were shut down, so a build retried after its `initTimeout` could serve that
+  chain. A member it attached to after the shutdown kept its event channel taken, so a build on that member alone was
+  refused, and a new chain over it got none of its events. The overtaken `initialize()` now fails, and every channel is
+  released. The SDK logs that failure as an error, as for any provider (`docs/providers.md`).
 - **A build on a provider whose evicted registration is still attached is refused instead of starting a second
   `initialize()`** (#1123). The refusal of a build on a provider still initializing that no slot holds exempted a
   provider the SDK still held attached, as if a slot the library cannot see held it. The SDK's queued `shutDownOld`
@@ -178,6 +222,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   provider it replaced shut the shared one down, and a provider that cannot restart (the Optimizely provider) then
   failed every later `getClient` of the other domain. The release now leaves a provider any slot still holds, as the
   SDK does when the replacing provider succeeds (`docs/providers.md`).
+- **A multi-provider chain that has never initialized is handled like any other provider when its event channel is
+  taken** (#1184). Such a chain has no metadata, so the SDK failed with a `NullPointerException` while wording its
+  "already attached" refusal. A chain whose first build failed can now be built again, a nested chain whose channel is
+  taken no longer fails the outer one, and a failed swap rolls back to a chain registered with the API directly. A
+  build on a chain attached elsewhere, or an `extras` wrapper over one, is refused with an `IllegalStateException`.
 - **A provider the init watchdog shut down is initialized again by the registry's next `getClient` instead of served
   `Ready`** (#1110). When a domain's provider outlasted `initTimeout`, the watchdog shut it down while its
   `initialize()` still ran; that call then returned normally, the SDK recorded the registration `READY`, and the next
@@ -243,6 +292,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   between was never retired: it bound, reported `Ready`, and on the global API went on to answer with the next owner's
   provider. Such a build now fails with an `IllegalStateException` before it binds anything; build again once the
   owner's shutdown has returned.
+- **A `multiProvider` chain takes into account what a started member reports while another one still initializes**
+  (#1194). Such a report was lost, and the chain came up `Ready` over a member in `ERROR`, `FATAL` or `STALE`. **A sync
+  build of a chain can therefore fail where it used to start**: it does when a member is in `ERROR` or `FATAL` once the
+  last one has started, with that member's message, as a single provider's build does. Use `fromProviderAsync` to start
+  anyway: the status is `Error` and recovers with the member. A registry's `getClient` fails in the same way, and the
+  next one initializes the chain again. So does the start of a `fromAcquireAsync` layer whose fallback is such a chain:
+  give it a fallback that cannot fail. A configuration change reported during the start is
+  delivered too, and the async build's `initTimeout` no longer stops a provider that has initialized and then reported
+  an error (`docs/providers.md`).
 - **A provider shut down before its queued `initialize()` started is no longer initialized afterwards.** A swap that
   timed out while the SDK still held its provider's `initialize()` unstarted left that call queued. When the swap after
   it failed, or succeeded, the provider was shut down first, by the library or by the SDK, and the queued call then
@@ -297,6 +355,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   once with a retryable `ProviderInitializationFailed` ("still initializing"), binding nothing, and a registry's next
   `getClient` builds it once that call has returned. A refused build also no longer shuts the provider down: it was
   never bound, and the registration still initializing it decides (#1017).
+- **A chain with a domain-scoped member is no longer bound to a second domain.** `FeatureFlags.multiProvider` hid that
+  a member was domain-scoped, so a second domain was accepted and served the first domain's values, with no error. Such
+  a chain now serves one domain, and a setup that shares one between domains fails on its second domain: give each
+  domain its own chain, with its own instance of that member (#1187).
 - **A failed swap no longer gets its previous provider shut down by a sibling that bound the provider meanwhile.**
   When another instance on a shared API built, in its own slot, the provider a swap was still initializing, the
   OpenFeature Java SDK (1.23.0) could make the call in the sibling's task; when it threw, the swap's own task still

@@ -18,8 +18,8 @@ object LifecycleCallsGuardSpec extends ZIOSpecDefault {
 
   // ProviderRegistration holds the bounded helpers. ProviderStateAccess is an SDK shim that re-runs a failed
   // initialize() through the SDK's state manager; only ProviderRegistration's bounded helper calls it.
-  // LongAwareMultiProvider is a provider too: its initialize() and shutdown() wrap the SDK
-  // MultiProvider's own, which they call through `super`. OrderedEmitter calls no provider: its shutdown() is its own
+  // LongAwareMultiProvider is a provider too: its initialize() and shutdown() call its members', as the SDK
+  // MultiProvider's own would. OrderedEmitter calls no provider: its shutdown() is its own
   // executor's. ManagedProvider is the provider the SDK registers: its initialize() and shutdown() forward to the user's,
   // or to the one a switchable wrapper was switched to, invoked only by the SDK or by those helpers.
   private val allowed = Set(

@@ -249,7 +249,11 @@ private[openfeature] object ProviderRegistration {
           case _: TimeoutException => new TimeoutException(s"Provider initialization exceeded $timeout")
           case other               => initFailure(other)
         }
-        .zipRight(ZIO.attemptBlocking(fromSlot(awaitWritten(startedAt, timeout), provider.lastErrorMessage)))
+        .zipRight(
+          ZIO.attemptBlocking(
+            fromSlot(awaitWritten(armed.attempt, provider, startedAt, timeout), provider.lastErrorMessage)
+          )
+        )
     }
 
     // Only for a provider registered with the API outside the library and not yet initialized there: no wrapper reports
@@ -275,14 +279,24 @@ private[openfeature] object ProviderRegistration {
     /** The SDK's state for this registration's slot. */
     def slotState: ProviderState = domain.fold(api.getClient())(d => api.getClient(d)).getProviderState
 
-    // The SDK writes READY after `initialize()` returns, on the thread that called it, so a slot read in between is still
-    // NOT_READY, and a starved host can stretch those few microseconds past any fixed bound. Until the write, this
-    // registration is not published: an evaluation would get PROVIDER_NOT_READY. So the wait shares `timeout` with the one
-    // for `initialize()`, and failing it is a timeout like a hung `initialize()`, which the SDK's late READY recovers from.
-    private def awaitWritten(startedAt: Long, timeout: Duration): ProviderState = {
+    // The SDK writes READY after `initialize()` returns, on the thread that called it, so a slot read in between is
+    // still NOT_READY, and a starved host can stretch those few microseconds past any fixed bound. Until the write,
+    // this registration is not published: an evaluation would get PROVIDER_NOT_READY. So the wait shares `timeout` with
+    // the one for `initialize()`, and failing it is a timeout like a hung `initialize()`, which the SDK's late READY
+    // recovers from. A provider that came up in another status has it announced after that write, and the wait covers
+    // that as well.
+    private def awaitWritten(
+      call: ManagedProvider.Attempt,
+      provider: ManagedProvider,
+      startedAt: Long,
+      timeout: Duration
+    ): ProviderState = {
       val limit = if (timeout == Duration.Infinity) Long.MaxValue else timeout.toNanos
-      var state = boundSlotState()
-      while (state == ProviderState.NOT_READY) {
+      // Read before the state, which then has the announced status.
+      def unannounced = call.outcome.isDone && !provider.statusAnnounced.isDone
+      var pending     = unannounced
+      var state       = boundSlotState()
+      while (state == ProviderState.NOT_READY || pending) {
         val elapsed = java.lang.System.nanoTime() - startedAt
         if (elapsed >= limit)
           throw new TimeoutException(
@@ -291,6 +305,7 @@ private[openfeature] object ProviderRegistration {
           )
         // The usual wait is microseconds, so it starts short; a long one should not spin.
         java.util.concurrent.locks.LockSupport.parkNanos(Math.min(MaxWritePollNanos, Math.max(20000L, elapsed / 10)))
+        pending = unannounced
         state = boundSlotState()
       }
       state
@@ -464,7 +479,7 @@ private[openfeature] object ProviderRegistration {
             },
             // A registration bound NOT_READY leads to an initialize() of the wrapper: counted from here.
             (state, replacing, manager) => {
-              wrapper.registered(manager)
+              wrapper.registered(manager, attempt)
               if (state == ProviderState.NOT_READY) {
                 wrapper.submitted(attempt, replacing, manager)
                 val previous = claimed
@@ -783,22 +798,23 @@ private[openfeature] object ProviderRegistration {
     )
 
   /** The retry of a wrapper's registration in `domain`'s slot (null: the default slot), decided when the wrapper had
-    * received `seen` shutdowns. A registration whose wrapper was shut down since its last `initialize()` started is
-    * reset and initialized again, unless that `shutdown()` or an `initialize()` of the wrapper is still running, or
-    * another shutdown has arrived since `seen`: the retry then fails and leaves the registration as it is.
+    * received `seen` shutdowns. A registration whose wrapper was shut down since its last `initialize()` started, or
+    * whose provider came up in `ERROR` and has not recovered, is reset and initialized again, unless that `shutdown()`
+    * or an `initialize()` of the wrapper is still running, or another shutdown has arrived since `seen`: the retry then
+    * fails and leaves the registration as it is. Returns once the slot has the status the provider came up with.
     */
   private[openfeature] def retryWrapped(
     api: OpenFeatureAPI,
     domain: String,
     wrapper: ManagedProvider,
     seen: Long
-  ): Unit =
+  ): Unit = {
     wrapper.unlessShutDownSince(seen)(
       ProviderStateAccess.retryFailedInit(
         api,
         domain,
         wrapper,
-        shutDownSinceInit = () => wrapper.shutDownInCycle,
+        shutDownSinceInit = () => wrapper.shutDownInCycle || wrapper.cameUpInError,
         refuseReset = () =>
           if (wrapper.shutdownsReceived != seen) Some(new ManagedProvider.ShutDownBeforeInitialize(wrapper.delegate))
           else if (wrapper.shutDownRunning) Some(ManagedProvider.stillShuttingDown(wrapper))
@@ -807,6 +823,9 @@ private[openfeature] object ProviderRegistration {
         resetQuietly = reset => wrapper.resettingRegistration(reset())
       )
     )
+    // The slot has the status the provider came up with before a client is built on it.
+    wrapper.statusAnnounced.get()
+  }
 
   /** How long a failure path the caller is waiting on gives the failed provider's `shutdown()`: the initialization
     * budget the caller already granted that provider, capped at [[DefaultShutdownTimeout]].

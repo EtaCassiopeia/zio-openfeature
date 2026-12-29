@@ -174,5 +174,18 @@ class RollbackOutcome(unittest.TestCase):
         self.assertEqual([records[k]["point"] for k in timeouts], ["SwapRollback"])
 
 
+class LateDelivery(unittest.TestCase):
+    """The READY of a build retired before its seed may arrive, and be applied, while the owner's teardown still runs."""
+
+    def test_a_late_ready_does_not_end_the_owners_teardown(self):
+        for name in ("build-retired-before-seed-with-its-ready-undelivered.ndjson",
+                     "build-retired-before-seed-with-its-ready-applied-late.ndjson"):
+            with self.subTest(name):
+                steps = trace_labels.labels(trace_labels.read(os.path.join(here, "traces", "accept", name)))
+                self.assertEqual([s["action"] for s in steps],
+                                 ["InitOutcome", "SiblingOwnerTearDown", "BuildSeed", "ScopeClose"])
+                self.assertEqual((steps[1]["shuts"], steps[1]["returned"], steps[1]["status"]), (1, 1, "NotReady"))
+
+
 if __name__ == "__main__":
     unittest.main()

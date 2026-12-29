@@ -1,5 +1,7 @@
 package dev.openfeature.sdk
 
+import scala.util.Try
+
 /** Access to the package-private provider state manager, so a registration whose initialization failed can be retried.
   *
   * The SDK reuses the state manager of a provider that is already registered and initializes it only while it is
@@ -22,8 +24,9 @@ object ProviderStateAccess {
     *
     * A provider shut down since its last `initialize()` started (`shutDownSinceInit`) is initialized again whatever the
     * manager reports, since a `READY` it records then is the shut-down provider's: the manager is reset through its
-    * `shutdown()`, run inside `resetQuietly`, and initialized afresh. `refuseReset` runs first, under the same lock,
-    * and a failure it returns is thrown instead, with the manager left as it is.
+    * `shutdown()`, run inside `resetQuietly`, and initialized afresh. The caller says the same of a provider whose
+    * `initialize()` returned with it in `ERROR`, which the manager takes for a success. `refuseReset` runs first, under
+    * the same lock, and a failure it returns is thrown instead, with the manager left as it is.
     *
     * Concurrent retries of one manager are serialized: the manager keeps reporting `ERROR` while a retry runs, so a
     * second caller would otherwise skip it and register against that stale `ERROR`. The SDK emits no `PROVIDER_READY`
@@ -62,7 +65,9 @@ object ProviderStateAccess {
     * user's binding, or with its API's shutdown) stays attached to that dead registration, and the SDK, which attaches
     * a provider only when no slot of this API holds it, then refuses it as already attached. Only that refusal is
     * reclaimed, by detaching and binding once more: any other `IllegalStateException` (the provider live in another
-    * API, the API shutting down) propagates untouched, as does a second refusal.
+    * API, the API shutting down) propagates untouched, as does a second refusal. For a provider with no metadata yet (a
+    * `MultiProvider` that has never initialized) the SDK cannot word that refusal and throws a `NullPointerException`
+    * instead, which is reclaimed the same way when the provider has no metadata and is attached.
     *
     * `mayBind` runs first, under the lock, and refuses the binding by throwing, before anything is bound. `bound` runs
     * after it with the slot's state and whether the binding replaced a provider of the slot's own. `mayReclaim` runs on
@@ -118,6 +123,11 @@ object ProviderStateAccess {
   def alreadyAttached(e: Throwable): Boolean =
     e.isInstanceOf[IllegalStateException] && Option(e.getMessage).exists(_.endsWith("is already attached."))
 
+  // The same refusal for a provider with no metadata yet: the SDK fails on the name it words the refusal with.
+  private def refusedWithoutName(e: Throwable, provider: FeatureProvider): Boolean =
+    e.isInstanceOf[NullPointerException] && Try(provider.getMetadata == null).getOrElse(false) &&
+      EventProviderAccess.attached(provider)
+
   // The binding, and on the SDK's refusal of a provider still attached to a registration that ended, the reset and one
   // more binding. Runs under the API's write lock.
   private def bindOrReclaim(
@@ -129,7 +139,7 @@ object ProviderStateAccess {
     def bind(): Unit = if (domain == null) api.setProvider(provider) else api.setProvider(domain, provider)
     try bind()
     catch {
-      case e: IllegalStateException if alreadyAttached(e) =>
+      case e if alreadyAttached(e) || refusedWithoutName(e, provider) =>
         mayReclaim()
         EventProviderAccess.detach(provider)
         bind()
@@ -139,6 +149,12 @@ object ProviderStateAccess {
   /** Whether `domain`'s slot (the default slot when `domain` is null) holds this exact `provider`. */
   def boundIn(api: OpenFeatureAPI, domain: String, provider: FeatureProvider): Boolean =
     api.getFeatureProviderStateManager(domain).getProvider eq provider
+
+  /** The state `manager` holds, when it is one of the SDK's state managers. */
+  def stateOf(manager: AnyRef): Option[ProviderState] = manager match {
+    case known: FeatureProviderStateManager => Some(known.getState)
+    case _                                  => None
+  }
 
   /** A reader for the state of the manager `domain`'s slot (the default slot when `domain` is null) holds for
     * `provider`, or `None` when the slot holds another provider. The reader keeps reporting that manager's state after

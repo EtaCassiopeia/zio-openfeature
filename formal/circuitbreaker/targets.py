@@ -21,6 +21,8 @@ TARGETS = [
     ("stale-trip-cleared", "PROPERTIES", "TripNeverClearsStale"),
     ("stale-outcome-counts", "PROPERTIES", "StaleOutcomeNeverIgnored"),
     ("replaced-probe-late", "PROPERTIES", "LateProbeNeverRecords"),
+    ("interrupted-probe", "PROPERTIES", "InterruptedProbeNeverReleases"),
+    ("interrupted-keeps-failures", "PROPERTIES", "InterruptedNeverKeepsFailures"),
 ]
 
 CONFIG = """CONSTANTS

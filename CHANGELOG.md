@@ -18,7 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The multi-provider chain has a TLA+ model** (#1200, test-only). `formal/multiprovider` covers overlapping
   `initialize()` and `shutdown()` calls, the members' own calls and status events and the chain's re-emission, over
   repeated cycles. CI checks its configs and, with `mutants.py`, that each fix taken back out is caught, on every pull
-  request. It replaces the generated model under `formal/specular/multiprovider/spec/`.
+  request. It replaces the generated model under `formal/specular/multiprovider/spec/`. The runs the chain's specs
+  record are checked against it, and must take its actions.
 - **A race the lifecycle model finds can be replayed on the real runtime** (#1049, test-only). A choreography holds
   several lifecycle probe points at once and lets them go in a scripted order, so a schedule that needs two or three
   steps in one order reproduces in a single run, SDK threads included. `formal/lifecycle/choreography.py` writes the
@@ -125,6 +126,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to the SDK, was written into the new registration after its re-initialization set READY, so the provider stayed
   `Error`. A READY, STALE or ERROR reported under a registration a later binding replaced is now dropped; a
   configuration change is still delivered.
+- **A provider's status from before a failed swap no longer changes it after the rollback** (#1205). An ERROR, FATAL or
+  STALE the previous provider had reported, but its emitter had not yet delivered, was applied after the rollback had
+  initialized it again. A status now counts only if no later `initialize()` had started when it was reported, so the
+  registry's retry of a failed `initialize()` drops an earlier one too. A provider whose event channel something else
+  has taken now fails its `initialize()`.
 - **An event a provider reported in an earlier cycle, or as the fallback `fromAcquireAsync` switched away from, no
   longer lands on the current registration** (#1138, #1135). The provider's emitter runs the library's event callback
   late, and the callback read the lane, the attempt and the last error message when it ran, so an ERROR from before a
@@ -357,6 +363,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   provider's name. Every READY, ERROR, STALE and configuration change from the chain then went out under its real
   name and was dropped as another provider's, so the status never followed it. A wrapper now has no name while the
   provider it wraps has none, at any depth. Introduced in 2.2.1 (#984).
+- **A `CircuitBreakerProvider` no longer counts an interrupted caller as a failure of its provider** (#1221). Five
+  cancelled calls in a row opened the circuit for every caller, and the interrupted caller lost its interrupt flag. An
+  interrupted call now leaves the failure count and the circuit as they are, and a probe it cuts short frees its slot.
+  With a finite `evaluationTimeout` the caller gets a `GeneralError` (`Evaluation was interrupted`, a new message) at
+  once, also through `scoped`, and an already interrupted caller no longer reaches the provider. With
+  `Duration.Infinity` a failure on an interrupted thread is not counted, and an `OutOfMemoryError` from the provider
+  now reaches a caller that uses the SDK directly instead of ending the JVM.
 - **The metrics hooks report one evaluation once** (#1168). When a hook registered before `FeatureHook.metrics` or
   `metricsDetailed` died in `after`, one evaluation was reported as a success and then as a failure. A success was also
   reported for an evaluation interrupted in another hook's `after`, and a success callback that threw was called again

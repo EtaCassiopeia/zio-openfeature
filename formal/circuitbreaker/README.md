@@ -49,6 +49,7 @@ The ghosts are `generation`, the transitions so far, `probesInFlight`, `staleOut
 | `StaleOutcomeIgnored` | invariant | An outcome whose permit is from an earlier state changes nothing (`staleOutcomesApplied = 0`) |
 | `StaleFlag` | invariant | An open circuit is stale exactly when a stale trip opened it and no worse trip has landed since. A stale trip never raises the flag on a circuit that is already open |
 | `ReasonRespected` | action property | The code's rules. `Open(Failures)` never closes. `Open(External)` closes only through an event READY, never a polled one. A step to half-open from open is either a probe after `resetTimeout`, or `transitionToHalfOpen`, and the latter never from `Failures`. An open circuit's reason changes only from `Polled` to `External` |
+| `InterruptTeachesNothing` | action property | Recording a call its caller interrupted only clears `probing` under a current permit, and changes nothing under a stale one |
 | `SlotFreed` | under fairness | `Probing ~> ~Probing`: a dead probe cannot pin the breaker |
 
 The three configurations share the model:
@@ -73,6 +74,7 @@ statement violated. A race that became unreachable would leave its property hold
 | A CAS loses to another thread | `LostCasNeverHappens` |
 | An outcome arrives after its permit has passed | `OutcomesAreNeverLate` |
 | A probe dies holding the slot | `SlotNeverWedges` |
+| A probe's caller is interrupted | `NoProbeIsInterrupted` |
 | A reset meets a circuit that failures opened | `ResetNeverMeetsFailures` |
 | A caller takes over an occupied slot | `NoTakeover` |
 | Probes close the circuit | `ProbesNeverClose` |
@@ -88,6 +90,9 @@ statement violated. A race that became unreachable would leave its property hold
 | `acquire` grants a second probe while probing | `AtMostOneProbe` | `CircuitBreaker.cfg` |
 | `acquire` takes the slot without a CAS | `AtMostOneProbe` | `CircuitBreaker.cfg` |
 | No `probeTimeout` takeover | `SlotFreed` | `Liveness.cfg` |
+| An interrupted call resets the failure count | `InterruptTeachesNothing` | `CircuitBreaker.cfg` |
+| An interrupted probe opens the circuit | `InterruptTeachesNothing` | `CircuitBreaker.cfg` |
+| An interrupted probe keeps the slot | `InterruptTeachesNothing` | `CircuitBreaker.cfg` |
 | `resetIf` resets a circuit that failures opened | `ReasonRespected` | `CircuitBreaker.cfg` |
 | A polled READY closes an event trip | `ReasonRespected` | `Signals.cfg` |
 | `transitionToHalfOpen` moves a circuit that failures opened | `ReasonRespected` | `CircuitBreaker.cfg` |
@@ -106,7 +111,8 @@ terminate.
   as the "no `probeTimeout` takeover" mutant does: a probe that never returns holds the slot. That is a documented limit of
   the config, not a gap in the model: see `evaluationTimeout` in `CircuitBreakerProviderConfig`'s ScalaDoc.
 - **The provider wrapper.** `CircuitBreakerProvider`'s event plumbing, its evaluation timeout and its error
-  classification are not modelled. Signals arrive in any order, at any time. An outcome is any of the three, or a death.
+  classification are not modelled. Signals arrive in any order, at any time. An outcome is a success, a reachable answer, a
+  failure or an interrupted call, or there is none because the caller died.
 - **The permit-less API.** `recordSuccess()`, `recordReachable()` and `recordFailure()` without a permit apply to whatever
   the current state is, by contract. Only direct use of the engine reaches them, so the model records with permits.
 - **The returned booleans.** `didClose` and `didOpen` drive the wrapper's emissions, and are not modelled.
@@ -132,7 +138,7 @@ sbt "-Dzof.breaker.behaviours=/tmp/breaker-behaviours,formal/circuitbreaker/mbt-
 set, when it fails.
 
 `mbt-regressions/` holds the shortest behaviours that reach each case a random walk reaches only by luck (the probes
-that close the circuit, a takeover, a reset that meets `Open(Failures)`), written by `targets.py`, plus any behaviour that
+that close the circuit, a takeover, a reset that meets `Open(Failures)`, an interrupted call), written by `targets.py`, plus any behaviour that
 once failed the replay. They are replayed on every run.
 
 **What stays out of reach.**

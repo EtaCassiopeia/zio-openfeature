@@ -3,8 +3,6 @@ package zio.openfeature
 import java.util.concurrent.{CountDownLatch, LinkedBlockingQueue, TimeUnit}
 import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger, AtomicReference}
 
-import scala.jdk.CollectionConverters._
-
 import zio._
 import zio.test._
 import zio.openfeature.SharedApiFixtures._
@@ -17,7 +15,6 @@ import zio.openfeature.internal.{
 }
 import dev.openfeature.sdk.{
   ErrorCode => OFErrorCode,
-  EventProviderAccess,
   FeatureProvider,
   ImmutableContext,
   OpenFeatureAPI,
@@ -34,6 +31,8 @@ import dev.openfeature.sdk.exceptions.{FatalError, GeneralError}
   * Shared (cross-compiled) test source dir: braces only.
   */
 object MultiProviderStatusAfterInitSpec extends ZIOSpecDefault {
+
+  private val recording = new ChainRecording("status-after-init")
 
   private val Domain = "status-after-init"
 
@@ -246,7 +245,7 @@ object MultiProviderStatusAfterInitSpec extends ZIOSpecDefault {
   }
 
   private def chainOf(members: FeatureProvider*): LongAwareMultiProvider =
-    new LongAwareMultiProvider(members.toList.asJava, MultiProviderStrategy.FirstMatch)
+    recording.chain(members: _*)
 
   private def init(chain: FeatureProvider): Unit = chain.initialize(new ImmutableContext())
 
@@ -484,7 +483,7 @@ object MultiProviderStatusAfterInitSpec extends ZIOSpecDefault {
       val chain  = chainOf(member)
       val told   = new LinkedBlockingQueue[OFProviderEvent]()
       def next() = Option(told.poll(5, TimeUnit.SECONDS))
-      EventProviderAccess.attach(chain, (event, _) => told.put(event))
+      recording.attach(chain, (event, _) => told.put(event))
       blocking(answers(0), answers(1)) {
         val calls   = List(new Call(init(chain)), new Call(init(chain)))
         val running = reached(entered)
@@ -775,5 +774,5 @@ object MultiProviderStatusAfterInitSpec extends ZIOSpecDefault {
         )
       }
     }
-  ) @@ TestAspect.withLiveClock @@ TestAspect.timeout(60.seconds)
+  ) @@ TestAspect.withLiveClock @@ TestAspect.timeout(60.seconds) @@ recording.written
 }

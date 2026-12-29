@@ -58,11 +58,20 @@ mutants = {
         '      await ~Held;\n      await ~Unwritten',
         '      await ~Held;\n  LCapture:\n      await ~Unwritten')]),
     # A shutdown that cancels the queued call releases the held emissions to the manager the bind made.
-    'held emissions of a cancelled call reach the new manager': ('InitNotSkipped', spec, [
+    'held emissions of a cancelled call reach the new manager': (('InitNotSkipped', 'NoStaleStateOverReinit'), spec, [
         ('      if Dropping \\/ Unwritten', '      if FALSE \\/ Unwritten')]),
-    # The lane hands over an emission reported under the registration the bind replaced.
-    'the lane does not check the registration an emission was reported under': ('NoStaleStateOverReinit', spec, [
-        (' \\/ tag[laneCur] # reg then', ' then')]),
+    # The lane hands over an emission reported before the queued call entered.
+    'the lane does not check the epoch an emission was reported under': ('NoStaleStateOverReinit', spec, [
+        (' \\/ tag[laneCur] # epoch then', ' then')]),
+    # The epoch is read when the delegate's pool runs the callback, not when the delegate reported.
+    'the epoch is read when the callback runs': ('NoStaleStateOverReinit', spec, [
+        ('      tag[Ev(i)] := epoch;\n', ''),
+        ('        received := Append(received, e);\n',
+         '        received := Append(received, e);\n        tag[e] := epoch;\n')]),
+    # The epoch is replaced when the binding records its call, before that call enters.
+    'the epoch is replaced when the binding records its call': ('NoStaleStateOverReinit', spec, [
+        ('      epoch := "new";\n', ''),
+        ('      binding := FALSE;\n', '      epoch := "new";\n      binding := FALSE;\n')]),
     # The lane hands over a status reported since initialize() started before the SDK has written READY for the call.
     'the lane does not wait for the SDK to write READY': ('NoReportOverwritten', spec, [
         ('      await ~Unwritten(laneCur) \\/ shut;\n', ''),

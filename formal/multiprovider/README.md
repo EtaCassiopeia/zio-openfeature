@@ -130,6 +130,40 @@ and the chain's note of it (`MemberUp`, `MemberNoted`) shuts the member down fir
 `mutants.py` takes each fix out of the model and requires the one invariant named for it to fail (for the check against
 a call from a member's own `shutdown()`, a deadlock; for one thread per member, `EveryMemberShutdownStarts`).
 
+## What ties this to the code
+
+Trace validation. With `ZOF_TRACE=1`, the chain specs record the runs of the chains they build (`ChainRecording`,
+through a `private[openfeature]` constructor of `LongAwareMultiProvider` that takes a `LifecycleProbe`): the `Chain*`
+probe points and the events the chain's owner received, between a `Begin` line with the chain's members and an `End`
+line with what the test observed: the chain's status, the owner's last status, and for members that report it whether
+each is up and how often its `shutdown()` was called. `trace_labels.py` turns a run into records (`trace-map.md` is the
+map), and `validate.py` has TLC search `MultiProviderTrace.tla` for a behaviour of the model that takes those steps, in
+that order, and ends as `End` says. A record names its cycle and member, never the call, so TLC tries each call.
+`AttachAim`, `AttachTake`, `LanesTake` and `Report` have no record and are free. The `multiprovider-traces` job of the
+`Formal model` workflow records and checks the runs on every pull request.
+
+What makes a rejection mean something:
+
+- `End` is required: a run that leaves a member up, or shuts one down twice, can take the same steps and differ only
+  there.
+- `preconditions.py` deletes each guard the check rests on, a recorded action's precondition or a check
+  `MultiProviderTrace.tla` adds, and requires its reject fixture under `traces/reject`, rejected as the model stands, to
+  be accepted without it.
+- `validate.py --coverage` fails when an action is taken by no accepted run. `LanesTake` and `LanesClosed` are not
+  counted: a close of the lanes is recorded once, when it has ended, so a run that waited also fits a close that came
+  after.
+- The probe costs nothing in production: with `LifecycleProbe.none` no point is built and the runtime is not entered.
+
+`trace_labels.py` skips, naming the reason, a run the model does not cover: a nested chain, a member listed twice or
+stating its own status, a chain something else owns (an API or a wrapper), a `FATAL` report, a chain never initialized,
+and a `shutdown()` before the first `initialize()`. It also skips a chain of more than three members, whose run TLC does
+not decide in time. The specs also build a plain, unrecorded chain where the test itself holds a member's channel or
+makes an attach fail, delivers through a released callback, keeps the owner stuck past the lane's bound or has it call
+the chain back, or runs thousands of rounds on one chain.
+
+The fixtures named `recorded-…` under `traces/accept` are runs of the specs, and together take every counted action. The
+others are written from the model: they hold orders of steps a spec does not force.
+
 ## Left out
 
 | Left out | Why |
@@ -154,4 +188,10 @@ in `formal/lane`.
 
 A change to a file in `code-paths` changes this model too, or says in the pull request description why not
 (`formal/multiprovider: unaffected because <reason>`). Change the action that describes the step, run the configs and
-`mutants.py`, and give a new guard a mutant of its own.
+`mutants.py`, and give a new guard a mutant of its own. A new step needs a probe point, its row in `trace-map.md`, its
+record in `MultiProviderTrace.tla` and a reject fixture that `preconditions.py` names. The runs are checked with:
+
+```sh
+ZOF_TRACE=1 ZOF_TRACE_DIR="$PWD/traces" sbt "core/testOnly zio.openfeature.*MultiProvider*"
+python3 formal/multiprovider/validate.py tla2tools.jar CommunityModules-deps.jar traces/multiprovider --coverage
+```

@@ -26,6 +26,8 @@ import dev.openfeature.sdk.{
   */
 object MultiProviderEventLaneSpec extends ZIOSpecDefault {
 
+  private val recording = new ChainRecording("event-lane")
+
   import OFProviderEvent.{
     PROVIDER_CONFIGURATION_CHANGED => Changed,
     PROVIDER_ERROR => Errored,
@@ -63,7 +65,7 @@ object MultiProviderEventLaneSpec extends ZIOSpecDefault {
     private val first = new AtomicBoolean(true)
     private val seen  = new ConcurrentLinkedQueue[OFProviderEvent]()
 
-    EventProviderAccess.attach(
+    recording.attach(
       chain,
       (event, _) => {
         if (first.compareAndSet(true, false)) {
@@ -86,6 +88,11 @@ object MultiProviderEventLaneSpec extends ZIOSpecDefault {
     catch { case e: Throwable => Some(e) }
 
   private def chainOf(members: FeatureProvider*): LongAwareMultiProvider =
+    recording.chain(members: _*)
+
+  // Not recorded: an owner stuck past the lane's bound or one that calls the chain back, an event delivered through a
+  // released callback, and thousands of rounds are not runs the model check can take.
+  private def unrecorded(members: FeatureProvider*): LongAwareMultiProvider =
     new LongAwareMultiProvider(members.toList.asJava, MultiProviderStrategy.FirstMatch)
 
   private def init(chain: FeatureProvider): Unit = chain.initialize(new ImmutableContext())
@@ -155,7 +162,7 @@ object MultiProviderEventLaneSpec extends ZIOSpecDefault {
   private def contended(rounds: Int): Task[TestResult] = {
     val left    = new SdkPackageChild("left")
     val right   = new SdkPackageChild("right")
-    val chain   = chainOf(left, right)
+    val chain   = unrecorded(left, right)
     val drained = new Semaphore(0)
     val status  = new AtomicReference[OFProviderEvent](Ready)
     ZIO.attemptBlocking {
@@ -200,7 +207,7 @@ object MultiProviderEventLaneSpec extends ZIOSpecDefault {
     call: LongAwareMultiProvider => Unit
   )(check: (LongAwareMultiProvider, SdkPackageChild, Owner) => TestResult): Task[TestResult] = {
     val member  = new SdkPackageChild("member")
-    val chain   = chainOf(member)
+    val chain   = unrecorded(member)
     val done    = new CountDownLatch(1)
     val failure = new AtomicReference[Option[Throwable]](None)
     blocking() {
@@ -225,7 +232,7 @@ object MultiProviderEventLaneSpec extends ZIOSpecDefault {
     between: LongAwareMultiProvider => Unit
   ): (Boolean, List[OFProviderEvent]) = {
     val member = new RecordingChild("member")
-    val chain  = chainOf(member)
+    val chain  = unrecorded(member)
     val owner  = new Owner(chain, () => ())
     init(chain)
     between(chain)
@@ -276,7 +283,7 @@ object MultiProviderEventLaneSpec extends ZIOSpecDefault {
       val release = new CountDownLatch(1)
       val down    = new AtomicLong(0L)
       val member  = new SdkPackageChild("member", onShutdown = () => down.set(java.lang.System.nanoTime()))
-      val chain   = chainOf(member)
+      val chain   = unrecorded(member)
       blocking(release) {
         val owner = holdingOwner(chain, release)
         init(chain)
@@ -293,7 +300,7 @@ object MultiProviderEventLaneSpec extends ZIOSpecDefault {
     test("a stuck owner holds the next initialize() up for 3 s and the one after that not") {
       val release = new CountDownLatch(1)
       val member  = new SdkPackageChild("member")
-      val chain   = chainOf(member)
+      val chain   = unrecorded(member)
       blocking(release) {
         val owner = holdingOwner(chain, release)
         init(chain)
@@ -416,7 +423,7 @@ object MultiProviderEventLaneSpec extends ZIOSpecDefault {
     test("a stuck owner of a nested chain costs its shutdown() one wait") {
       val release = new CountDownLatch(1)
       val member  = new SdkPackageChild("member")
-      val outer   = chainOf(chainOf(member))
+      val outer   = unrecorded(unrecorded(member))
       blocking(release) {
         val owner = holdingOwner(outer, release)
         init(outer)
@@ -497,5 +504,5 @@ object MultiProviderEventLaneSpec extends ZIOSpecDefault {
         assertTrue(result == Some((true, 1, 1, 0)))
       }
     }
-  ) @@ TestAspect.withLiveClock @@ TestAspect.timeout(60.seconds)
+  ) @@ TestAspect.withLiveClock @@ TestAspect.timeout(60.seconds) @@ recording.written
 }

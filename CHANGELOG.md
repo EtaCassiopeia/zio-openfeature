@@ -144,6 +144,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   layer's release return, while that release still ran. The attempt's caller now does the release, before the next
   attempt, the outcome or the layer's release, and the attempt fails with `verify`'s or `acquire`'s own error
   (`docs/providers.md`).
+- **A `LinkageError` or `StackOverflowError` from a provider's `getState()` no longer reaches the application** (#1236).
+  `CircuitBreakerProvider` threw it from flag reads, once per `stateCheckInterval`; it now opens the circuit, as an
+  exception does. A synchronous build whose `getState()` overflows its stack now fails with that error instead of
+  exiting the JVM, and a switch to such a provider goes through.
 - **A transaction keeps one value per flag and kind of read** (#1156, #1157). Two fibers that read a key at the same
   time could each be served their own provider answer, and a read of a key as another type replaced the value already
   cached for it, so a later read could get a different one. The first value recorded now wins: the other read is served

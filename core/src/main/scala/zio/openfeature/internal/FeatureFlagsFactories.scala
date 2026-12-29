@@ -29,7 +29,7 @@ private[openfeature] object FeatureFlagsFactories {
     */
   @scala.annotation.nowarn("msg=deprecated")
   private def verifyProviderState(provider: OFFeatureProvider): ZIO[Any, Throwable, ProviderStatus] =
-    ZIO.attempt(provider.getState).flatMap {
+    ZIO.attempt(ProviderCalls.guard(provider.getState)).mapError(ProviderCalls.unwrap).flatMap {
       case ProviderState.READY => ZIO.succeed(ProviderStatus.Ready)
       case ProviderState.STALE => ZIO.succeed(ProviderStatus.Stale)
       case bad @ (ProviderState.ERROR | ProviderState.FATAL | ProviderState.NOT_READY) =>

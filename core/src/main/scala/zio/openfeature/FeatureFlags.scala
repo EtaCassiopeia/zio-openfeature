@@ -1127,7 +1127,9 @@ object FeatureFlags extends FeatureFlagsTransactionAccessors {
     * @param acquire
     *   the real provider as a scoped effect (typically `ZIO.attemptBlocking(new Provider(...))`). The library owns the
     *   provider it returns; its `Scope` is for that provider's other resources, and closes after the provider's
-    *   `shutdown()` has returned, waiting up to 15 s for one that outlasts the OpenFeature SDK's own 3 s wait
+    *   `shutdown()` has returned, waiting up to 15 s for one that outlasts the OpenFeature SDK's own 3 s wait. Build a
+    *   domain-scoped provider here, one per layer: it is initialized for `config`'s domain, and the SDK cannot refuse
+    *   one instance shared by two layers
     * @param fallback
     *   a scoped effect producing a FRESH fallback instance each time it is run. Its `Scope` is for that instance's
     *   resources: the layer's for the first fallback, and one of the fresh fallback's own, which closes after its

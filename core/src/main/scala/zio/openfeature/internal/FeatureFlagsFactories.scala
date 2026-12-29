@@ -871,6 +871,7 @@ private[openfeature] object FeatureFlagsFactories {
     compose: (OFFeatureProvider, OFFeatureProvider) => OFFeatureProvider,
     ff: FeatureFlagsLive,
     switch: ManagedProvider,
+    domain: Option[String],
     state: SubscriptionRef[AcquireState],
     owned: Ref[Option[OFFeatureProvider]],
     freshScope: Ref[Option[Scope.Closeable]],
@@ -904,7 +905,7 @@ private[openfeature] object FeatureFlagsFactories {
       // wait out an earlier shutdown() of anything inside it: longer than a swap does, and never refused at once, since
       // a refusal here is final.
       _ <- awaitInnerShutDown(composed, initTimeout, _ => false)
-        .zipRight(ProviderRegistration.boundedInitialize(composed, ff.apiEvaluationContext, initTimeout))
+        .zipRight(ProviderRegistration.boundedInitialize(composed, ff.apiEvaluationContext, domain, initTimeout))
         .zipRight(verifyProviderState(composed))
         .tapBoth(
           _ => probe.at(LifecycleProbe.Point.AcquireStackInit(ok = false)),
@@ -1053,6 +1054,7 @@ private[openfeature] object FeatureFlagsFactories {
           compose,
           ff,
           switch,
+          config.domain,
           state,
           owned,
           freshScope,

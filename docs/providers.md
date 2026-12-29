@@ -272,6 +272,9 @@ The layer's error type is `Nothing`: a real provider that never comes up is retr
 | `withOnSwapped(effect)` | nothing | Runs once the real provider serves. |
 | `withOnConstructionError(f)` | nothing | Runs when all attempts or the swap failed. |
 
+The acquired provider and the fresh fallback are initialized for the layer's domain, as the first fallback is. Build a
+domain-scoped provider inside `acquire`, one per layer: the SDK cannot refuse one instance shared by two layers.
+
 ### Verify the candidate
 
 A provider with a wrong key can still answer, with wrong values. `Verify.flagExists[A](key, context)` asks the

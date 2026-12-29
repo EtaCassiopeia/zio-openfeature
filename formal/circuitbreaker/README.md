@@ -7,7 +7,7 @@ read followed by a `compareAndSet` that may fail and decide again, and the model
 other threads interleave between the two.
 
 ```sh
-curl -sSLo tla2tools.jar https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+../fetch-tools.sh   # the jars CI pins
 java -cp tla2tools.jar pcal.trans -nocfg CircuitBreaker.tla   # after editing the algorithm
 java -cp tla2tools.jar tlc2.TLC -workers auto -deadlock -config CircuitBreaker.cfg CircuitBreaker.tla
 java -cp tla2tools.jar tlc2.TLC -workers auto -deadlock -config Signals.cfg CircuitBreaker.tla
@@ -17,7 +17,7 @@ python3 mutants.py tla2tools.jar
 ```
 
 The PlusCal algorithm is in the comment in `CircuitBreaker.tla`, and its translation, between `BEGIN TRANSLATION` and
-`END TRANSLATION`, is checked in. After editing the algorithm, run `pcal.trans` with TLC 1.7.4 and commit both: CI
+`END TRANSLATION`, is checked in. After editing the algorithm, run `pcal.trans` from the pinned jar and commit both: CI
 re-translates and fails on any difference, and other versions translate differently.
 
 TLC runs with `-deadlock`: the budgets end, and every caller then waits at `CArrive`. No step of the breaker itself
@@ -127,7 +127,7 @@ sbt "-Dzof.breaker.behaviours=/tmp/breaker-behaviours,formal/circuitbreaker/mbt-
     "extras/testOnly zio.openfeature.extras.CircuitBreakerReplaySpec"
 ```
 
-`tla2tools.jar` is TLC 1.8 and `CommunityModules-deps.jar` is the community modules' (Json). Without
+`fetch-tools.sh` downloads both jars. Without
 `zof.breaker.behaviours` (or `ZOF_BREAKER_BEHAVIOURS`) the spec is ignored, unless `ZOF_BREAKER_BEHAVIOURS_REQUIRED` is
 set, when it fails.
 

@@ -20,13 +20,13 @@
 (* is empty (Settled).                                                     *)
 (*                                                                         *)
 (* Once every process is done, the step `Done` repeats, counting, so that  *)
-(* every behaviour reaches Depth: TLC's Trace keeps no stuttering step.    *)
+(* every behaviour reaches Depth: TLC takes no stuttering step.            *)
 (* Export writes each behaviour, once it                                   *)
 (* reaches Depth, as one ndjson file of its states in order: every         *)
 (* variable of the model plus `act`.  The file is named by the             *)
 (* behaviour's number.                                                     *)
 (***************************************************************************)
-EXTENDS Caching, Json, TLCExt, Sequences
+EXTENDS Caching, Json, TLC, Sequences
 
 CONSTANTS
     OutDir,  \* the directory the behaviours are written to, absolute
@@ -79,9 +79,16 @@ StrandedNeverMissed ==
 RetryNeverMissedBeside ==
     Settled => \A c, d \in Callers : ~(c # d /\ pc[c] = "CRetryEval" /\ pc[d] = "CEval" /\ ck[c] = ck[d])
 
-\* TLC evaluates this on every step it generates; at the last step of a behaviour, Trace is the whole behaviour.  The
-\* behaviour's number comes from TLC's own count, which is why generate.py runs one worker.
+\* One state as it is written: every variable of the model and of this module.  generate.py checks that none is missing.
+Written ==
+    [pc |-> pc, pv |-> pv, epoch |-> epoch, map |-> map, promise |-> promise, invalidatedAt |-> invalidatedAt,
+     covers |-> covers, ck |-> ck, floor |-> floor, ran |-> ran, joined |-> joined, got |-> got, act |-> act]
+
+\* TLC evaluates this once on each state a walk reaches, before its next step.  Its register 1 holds the walk so far, and
+\* the last state writes it out.  The behaviour's number comes from TLC's own count.  Both are why generate.py runs one
+\* worker.
 Export ==
-    TLCGet("level") = Depth =>
-        ndJsonSerialize(OutDir \o "/" \o ToString(TLCGet("stats").traces) \o ".ndjson", Trace)
+    LET level == TLCGet("level") IN
+    /\ TLCSet(1, IF level = 1 THEN << Written >> ELSE Append(SubSeq(TLCGet(1), 1, level - 1), Written))
+    /\ level = Depth => ndJsonSerialize(OutDir \o "/" \o ToString(TLCGet("stats").traces) \o ".ndjson", TLCGet(1))
 =============================================================================

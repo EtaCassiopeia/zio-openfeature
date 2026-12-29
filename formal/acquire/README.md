@@ -6,14 +6,13 @@ ownership rule: the library shuts down every provider `acquire` returns exactly 
 after that.
 
 ```sh
-curl -sSLo tla2tools.jar https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+../fetch-tools.sh   # the jars CI pins
 java -cp tla2tools.jar tlc2.TLC -config Acquire.cfg Acquire.tla
 java -cp tla2tools.jar tlc2.TLC -config AcquireShared.cfg Acquire.tla
 python3 mutants.py tla2tools.jar
 ```
 
-Trace validation needs TLC 1.8 and the community modules (the workflow's `TRACE_TLA_TOOLS_RELEASE`), from this
-directory:
+Trace validation also needs the community modules, from this directory:
 
 ```sh
 python3 validate.py tla2tools.jar CommunityModules-deps.jar --selftest traces

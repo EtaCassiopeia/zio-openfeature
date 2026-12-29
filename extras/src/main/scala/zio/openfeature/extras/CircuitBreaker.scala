@@ -264,6 +264,23 @@ final class CircuitBreaker private[extras] (
       }
   }
 
+  /** Gives back the permit of a call that says nothing about the delegate: a probe's slot becomes free with the success
+    * count it had, and a closed circuit keeps its failure count. A no-op if the circuit has moved on since.
+    */
+  private[extras] def release(permit: CircuitBreaker.Permit): Unit = {
+    var done = false
+    while (!done)
+      current(Some(permit)) match {
+        case None        => done = true
+        case Some(state) =>
+          state.circuit match {
+            case ho: HalfOpen if ho.probing =>
+              done = stateRef.compareAndSet(state, transition(state, HalfOpen(ho.successes, probing = false, 0L)))
+            case _ => done = true
+          }
+      }
+  }
+
   /** Record a failed call. Increments consecutive failures and opens the circuit when `failureThreshold` is reached.
     *
     * @return

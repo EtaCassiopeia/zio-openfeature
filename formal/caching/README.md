@@ -1,14 +1,16 @@
 # Cache model
 
-`Caching.tla` is a PlusCal model of `CachingProvider` (`extras/.../CachingProvider.scala`) over zio-cache 0.2.8, for one
-flag key and one context. It checks that an invalidation holds against every order of lookup start, write-back, epoch
-bump and joiner, that a failed or `DEFAULT` result is not kept, and that a caller is not handed another lookup's failure.
-It is also a small model to learn from: about 80 lines of PlusCal, with the rest of the file its translation.
+`Caching.tla` is a PlusCal model of `CachingProvider` (`extras/.../CachingProvider.scala`) and its cache
+(`AnswerCache.scala`), for one flag key and one context. It checks that an invalidation holds against every order of
+call start, finish, clear and joiner, that a failed or `DEFAULT` answer is never kept, that calls for one key do not
+overlap, and that a caller is not handed another call's failure. It is also a small model to learn from: about 90 lines
+of PlusCal, with the rest of the file its translation.
 
 ```sh
 ../fetch-tools.sh   # the jars CI pins
 java -cp tla2tools.jar pcal.trans -nocfg Caching.tla   # after editing the algorithm
 java -cp tla2tools.jar tlc2.TLC -workers auto -config Caching.cfg Caching.tla
+java -cp tla2tools.jar tlc2.TLC -workers auto -config Sharing.cfg Caching.tla
 python3 witness.py tla2tools.jar
 python3 mutants.py tla2tools.jar
 ```
@@ -22,99 +24,76 @@ deadlock check stays **on**: every process ends, so a state with no step that is
 | Action | Code |
 |:--|:--|
 | `Change` | the delegate changes its configuration, then emits `PROVIDER_CONFIGURATION_CHANGED`, which queues the event |
-| `IQueued` | the delegate's pool runs `onDelegateEvent` for that event, in any order, and handlers may overlap |
-| `IBump` | `generation.incrementAndGet()` in `invalidateAll` |
-| `IClear` | `cache.invalidateAll`, zio-cache's `map.clear()`. The ghost `invalidatedAt` records that the invalidation completed |
-| `CStart` | `generation.get()`, when `cached` builds its `CacheKey` |
-| `CGet` | zio-cache's `getUnsafe`: a hit takes the entry, an absent key gets a `Pending`, a `Pending` is joined |
-| `CEval` | the `Lookup`'s `ck.evaluate()`: the thunk flips `ran` and calls the delegate |
-| `CWrite` | zio-cache's `lookupValueOf`: the unconditional `map.put`, then `promise.done` |
-| `CAwait` | a joiner's `promise.await` |
-| `CTail` | `onError` and `tap` in `cached`, which `cache.invalidate(ck)`, then the check for a failure with `ran` still false. A caller not retrying returns here (`Done`) |
-| `CRetry` | `cache.invalidate(ck)` before the retry |
-| `CRetryEval` | `Exit.attempt(ck.evaluate())`: the delegate, called directly |
+| `IQueued` | the delegate's pool runs `onDelegateEvent` for that event, in any order |
+| `IClear` | `answers.clear()`. The ghosts `clears` and `invalidatedAt` record that the clear completed |
+| `CGet` | `AnswerCache.get` under its lock: a hit takes the kept answer, an absent key gets the caller's own pending entry, a pending entry is joined |
+| `CEval` | `attempt(call)`: the delegate, on the calling thread |
+| `CFinish` | `finish` in `run`: an answer that is not kept removes the entry, if it is still the caller's own, and the waiters are answered |
+| `CAwait` | `await`: a sharing caller takes the answer, or its thread is interrupted and it gives up (`cut`) |
+| `CShared` | what `cached` does with a shared answer: it returns it, or, for a failure, goes on to evaluate itself |
+| `CRetryEval` | `AnswerCache.attempt(call)` in `cached`: the delegate, called directly |
 
-`CWrite` joins `map.put` and `promise.done` into one step. No behaviour is lost: a joiner's wake-up is its own step
-(`CAwait`), which may come arbitrarily later.
-
-The issue that added this model names its variables `cache`, `inflight` and `callers`. Here `map` follows zio-cache's own
-structure and holds the pending entries too, `promise` holds the finished lookups, and each caller's state is the
-`Caller` process's variables.
+`CFinish` joins the removal and `complete` into one step. No behaviour is lost: a waiter cannot proceed before
+`complete`, and its wake-up is its own step (`CAwait`), which may come arbitrarily later. A kept answer's entry is
+pending until `complete`, so a caller that comes in between joins it, as it would have before `CFinish` in the model.
 
 ## What it checks
 
-`Caching.cfg`: three callers and one configuration change. Three callers are what the retry bug below needs. `witness.py`
-adds two overlapping changes, with two callers.
+`Caching.cfg`: three callers and one configuration change. Three callers are what a retry through the cache needs to be
+answered by another caller's failure. `Sharing.cfg`: four callers and no change, which is what dropping someone else's
+entry after a shared answer needs to make two calls overlap. `witness.py` adds two overlapping changes, with two callers.
 
 | Property | Kind | Meaning |
 |:--|:--|:--|
 | `NoStaleAfterInvalidate` | invariant | A caller that started once an invalidation had completed never returns a value older than the version that invalidation covers. |
-| `NoCachedFailure` | invariant | A failed or `DEFAULT` result is in the map only until the next step of the caller whose lookup wrote it, which removes it. |
+| `OnlyGoodAnswersKept` | invariant | The cache never holds a failed or `DEFAULT` answer, nor one from before the last clear. |
+| `OneLookupPerKey` | invariant | No two calls made through the cache since the same clear run at once. It holds across an invalidation too. |
 | `JoinersGetARun` | invariant | A caller that returns a failure ran the delegate itself. |
 | deadlock | TLC's check | No caller waits forever. |
+
+`soft` is a `DEFAULT` answer: it is shared and not kept. `fail` is an exception or an answer with an error code: it is not
+kept, and a caller that shared it evaluates itself.
 
 `witness.py` checks that the documented limits stay reachable, each with exactly the expected verdict:
 
 | Witness | Expected |
 |:--|:--|
-| `InFlightNeverStale` | violated. A caller already in flight across an invalidation may return its own lookup's older value. This is allowed: it overlapped the invalidation |
-| `MapNeverHoldsBad` | violated. zio-cache writes a result back before the caller removes it, so another caller can hit the entry in that window. A hit on a failure is retried. A hit on a `DEFAULT` result is the class doc's concurrent-window caveat |
-| `NoStrandedWrite` | violated. The epoch does not stop a lookup in flight from writing: it strands the write under a key no later read uses, until TTL or eviction drops it |
+| `InFlightNeverStale` | violated. A caller already in flight across an invalidation may return its own call's older value. This is allowed: it overlapped the invalidation |
+| `NoClearedLookupFinishes` | violated. A call whose entry was cleared still finishes, so `OnlyGoodAnswersKept` is not vacuous |
+| `NoWaiterGivesUp` | violated. An interrupted waiter gives up |
 | `NoJoinerRetries` | violated. The retry is reachable, so `JoinersGetARun` is not vacuous |
-| Clear-then-bump, with the invalidation complete after both steps | no error: see below |
 | Two callers and two changes, with overlapping handlers | no error |
 
 `mutants.py` puts in each bug the design excludes:
 
 | Bug | Caught by |
 |:--|:--|
-| The epoch is dropped from the key | `NoStaleAfterInvalidate`: the documented race |
-| A failure is not invalidated | `NoCachedFailure` |
-| A `DEFAULT` result is not invalidated | `NoCachedFailure` |
+| A failure is not dropped | `OnlyGoodAnswersKept` |
+| A `DEFAULT` answer is not dropped | `OnlyGoodAnswersKept` |
+| A cleared call's answer is written back | `OnlyGoodAnswersKept` |
+| A bad answer drops another caller's entry | `OneLookupPerKey` |
+| A joiner drops the key | `OneLookupPerKey`, with `Sharing.cfg` |
+| An interrupted waiter drops the key | `OneLookupPerKey` |
 | A joiner is not retried | `JoinersGetARun` |
 | The retry goes back through the shared cache | `JoinersGetARun` |
-| Clear-then-bump, for a caller that starts after the clear | `NoStaleAfterInvalidate` |
 
-## Where this differs from the issue that added it
-
-**The retry was a real bug, found by this model.** The retry was `run(cache.invalidate(ck) *> lookup)`, which goes back
-through the shared cache. With three callers, a caller's `lookup` could hit or join another caller's failing lookup
-between the two steps, and return that failure without having called the delegate. Against the real class, with a delegate
-that always throws, about 1 to 3% of the throws came from a thread that never called it. The retry now calls the delegate
-directly, and `CachingJoinedLookupSpec` has the regression test. The old code stays as a mutant.
-
-**`NoCachedFailure` is not "the map never holds a failed or `DEFAULT` result".** That is false of the code: zio-cache's
-write-back comes first, and `cached` removes the entry afterwards. The invariant states the strongest form that holds, that
-the entry lasts only until the writer's next step, so no caller leaves one behind. `MapNeverHoldsBad` keeps the literal
-form as a witness.
-
-**`JoinersGetARun` is stronger than the issue's parenthesis.** The issue glosses it as "no joiner returns another lookup's
-failure as its own success", which nothing could violate here. The invariant is its main clause: a joiner of a failed
-lookup gets its own run.
-
-**The order of the invalidation's two steps does not matter to `NoStaleAfterInvalidate`.** The issue expected to find one
-order wrong. Once both steps have run, the epoch alone protects a new caller, whichever came first: the old epoch's keys
-are unreachable. The clear is what frees their memory. The order matters to a sharper claim, the code comment's, about a
-caller that starts once the map is cleared. With clear-then-bump that caller still reads the old epoch, and a lookup in
-flight can write under it first, so it can return a value older than the clear. With bump-then-clear it reads the new
-epoch. So the mutant counts the invalidation from its clear, and the witness with both steps is the control.
-
-**"Under 100 lines" applies to the PlusCal.** The checked-in translation takes the file past it.
+**The retry was a real bug, found by this model.** It used to go back through the shared cache, where it could be
+answered by another caller's failing call, and return that failure without having called the delegate. The retry calls
+the delegate directly, and `CachingJoinedLookupSpec` has the regression test. The old behaviour stays as a mutant.
 
 ## What is outside the model
 
-- **TTL expiry.** Time is not modelled. An expired entry only ever makes a later read miss.
-- **The context fingerprint.** There is one flag key and one context, since the epoch is the interesting dimension.
-- **zio-cache's capacity eviction.** Like expiry, it only removes entries. It can also end a stranded write's stay.
-- **A retry's interrupted thread.** A caller whose own thread is interrupted does not retry and takes the failure as its
-  answer. `JoinersGetARun` is about the other callers.
-- **Fiber interruption of a lookup.** zio-cache's `isInterruptedOnly` path removes the entry and interrupts the promise.
-  Nothing interrupts the fiber `runtime.unsafe.run` starts here. A thread interrupt reaches the lookup as an ordinary
-  failure, which the model has.
+- **TTL expiry.** Time is not modelled. Only a finished, kept answer expires, so expiry only makes a later read miss.
+- **Capacity eviction.** It can drop a pending entry, so that a second call for one key runs beside the first. The first
+  still answers its own waiters and never puts its entry back.
+- **The context fingerprint.** There is one flag key and one context.
+- **An interrupted thread that is not waiting.** The delegate is called on the caller's thread and sees the flag; what it
+  does with it is one of the answers `CEval` has. A sharing caller whose thread is already interrupted does not retry
+  and takes a shared failure as its answer. `JoinersGetARun` is about the other callers.
+- **A reentrant read.** A delegate call that reads its own key through the same cache waits for itself.
 - **A delegate that emits before it applies its change.** `Change` comes first. A delegate that emits early can be read
   at its old version after the invalidation, and no cache could tell.
-- **`shutdown` and direct `invalidateAll` calls.** They run the same two steps as `Invalidator`, whose `covers` reads the
-  version at the first step, so a call with no change is a weaker case of the one modelled.
+- **`shutdown` and direct `invalidateAll` calls.** They run the same clear as `Invalidator`.
 
 ## The replay through the code
 
@@ -130,17 +109,10 @@ sbt -Dzof.caching.behaviours=formal/caching/behaviours,formal/caching/mbt-regres
 python3 codemutants.py formal/caching/behaviours,formal/caching/mbt-regressions
 ```
 
-The community modules are needed for `generate.py` and `targets.py`. The replay cannot split some steps, so
-`GNext` lets only the processes in the middle of one step until it ends; every generated behaviour is still one of
-`Caching`. What stays out of reach of the replay:
-
-- **Clear-then-bump ordering.** The invalidation is one fused step, so the model's mutant for the order cannot be caught
-  from code.
-- **The window between write-back and tail** (`MapNeverHoldsBad`). An owner's `CWrite` and `CTail` are fused, so no
-  caller hits a failed or `DEFAULT` result in between. The same holds for a caller's `CStart` and `CGet`: no
-  invalidation falls between reading the epoch and asking the map.
-- **Late joiner wake-ups.** A joiner wakes as soon as the lookup it joined writes, not arbitrarily later.
-- **TTL and eviction**, which the model does not have either.
+The community modules are needed for `generate.py` and `targets.py`. The replay cannot split a joiner's wake-up, so
+`GNext` lets only the joiners in the middle of one step until it ends, and a waiter gives up only before the call it
+shares has finished; every generated behaviour is still one of `Caching`. Late joiner wake-ups, TTL and eviction stay out
+of reach of the replay.
 
 ## When its code changes
 

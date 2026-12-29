@@ -83,6 +83,7 @@ on:
       - 'testkit/src/test/scala/zio/openfeature/testkit/OrphanedProviderSpec.scala'
       - 'testkit/src/test/scala/zio/openfeature/testkit/ProviderNameSpec.scala'
       - 'extras/src/main/scala/zio/openfeature/extras/CachingProvider.scala'
+      - 'extras/src/main/scala/zio/openfeature/extras/AnswerCache.scala'
       - 'core/src/test/scala/zio/openfeature/RegistryRecording.scala'
       - 'core/src/test/scala/zio/openfeature/RegistryReplaySpec.scala'
       - 'core/src/test/resources/registry-replay/**'
@@ -162,6 +163,7 @@ on:
       - 'testkit/src/test/scala/zio/openfeature/testkit/OrphanedProviderSpec.scala'
       - 'testkit/src/test/scala/zio/openfeature/testkit/ProviderNameSpec.scala'
       - 'extras/src/main/scala/zio/openfeature/extras/CachingProvider.scala'
+      - 'extras/src/main/scala/zio/openfeature/extras/AnswerCache.scala'
       - 'core/src/test/scala/zio/openfeature/RegistryRecording.scala'
       - 'core/src/test/scala/zio/openfeature/RegistryReplaySpec.scala'
       - 'core/src/test/resources/registry-replay/**'
@@ -928,9 +930,9 @@ jobs:
           BODY: ${{ github.event.pull_request.body }}
         run: python3 model_or_reason.py "$BASE" "$HEAD"
 
-  # The cache model (formal/caching): the checked-in translation must match the PlusCal, then the epoch, failed-lookup and
-  # joiner properties (Caching.cfg), the documented limits (witness.py) and the bugs the cache's design excludes
-  # (mutants.py). A few minutes at most, so on every pull request.
+  # The cache model (formal/caching): the checked-in translation must match the PlusCal, then the invalidation, kept-answer
+  # and shared-call properties (Caching.cfg, and Sharing.cfg with four callers), the documented limits (witness.py) and
+  # the bugs the cache's design excludes (mutants.py). A few minutes at most, so on every pull request.
   cache:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
@@ -952,5 +954,6 @@ jobs:
           rm -f Caching.old
           git diff --exit-code -- Caching.tla
           java -XX:+UseParallelGC -cp ../../tla2tools.jar tlc2.TLC -workers auto -config Caching.cfg Caching.tla
+          java -XX:+UseParallelGC -cp ../../tla2tools.jar tlc2.TLC -workers auto -config Sharing.cfg Caching.tla
           python3 witness.py ../../tla2tools.jar
           python3 mutants.py ../../tla2tools.jar

@@ -3,7 +3,7 @@
 Usage: python3 generate.py <tla2tools.jar> <CommunityModules-deps.jar> <out dir> --topology registry|shared
        [--num N] [--depth D] [--seed S] [--close-from L]
 
-TLC (1.8, for `-generate` and the community modules' Json) walks Generate.tla at random: `num` behaviours of `depth`
+TLC (with the community modules' Json) walks Generate.tla at random: `num` behaviours of `depth`
 states each, from `seed`, of one topology. "registry" is one FeatureFlagRegistry, whose API is private; "shared" is
 instances built on one shared API. Each behaviour is written to `<out dir>/<n>.ndjson`, one state per line with every
 variable of the model, the ghosts `ready`, `inFlight`, `total` and `then`, and `act`, the action that produced the state.

@@ -29,7 +29,7 @@ private[openfeature] object FeatureFlagsFactories {
     */
   @scala.annotation.nowarn("msg=deprecated")
   private def verifyProviderState(provider: OFFeatureProvider): ZIO[Any, Throwable, ProviderStatus] =
-    ZIO.attempt(provider.getState).flatMap {
+    ZIO.attempt(ProviderCalls.guard(provider.getState)).mapError(ProviderCalls.unwrap).flatMap {
       case ProviderState.READY => ZIO.succeed(ProviderStatus.Ready)
       case ProviderState.STALE => ZIO.succeed(ProviderStatus.Stale)
       case bad @ (ProviderState.ERROR | ProviderState.FATAL | ProviderState.NOT_READY) =>
@@ -871,6 +871,7 @@ private[openfeature] object FeatureFlagsFactories {
     compose: (OFFeatureProvider, OFFeatureProvider) => OFFeatureProvider,
     ff: FeatureFlagsLive,
     switch: ManagedProvider,
+    domain: Option[String],
     state: SubscriptionRef[AcquireState],
     owned: Ref[Option[OFFeatureProvider]],
     freshScope: Ref[Option[Scope.Closeable]],
@@ -904,7 +905,7 @@ private[openfeature] object FeatureFlagsFactories {
       // wait out an earlier shutdown() of anything inside it: longer than a swap does, and never refused at once, since
       // a refusal here is final.
       _ <- awaitInnerShutDown(composed, initTimeout, _ => false)
-        .zipRight(ProviderRegistration.boundedInitialize(composed, ff.apiEvaluationContext, initTimeout))
+        .zipRight(ProviderRegistration.boundedInitialize(composed, ff.apiEvaluationContext, domain, initTimeout))
         .zipRight(verifyProviderState(composed))
         .tapBoth(
           _ => probe.at(LifecycleProbe.Point.AcquireStackInit(ok = false)),
@@ -1053,6 +1054,7 @@ private[openfeature] object FeatureFlagsFactories {
           compose,
           ff,
           switch,
+          config.domain,
           state,
           owned,
           freshScope,

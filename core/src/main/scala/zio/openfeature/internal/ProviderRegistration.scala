@@ -835,12 +835,18 @@ private[openfeature] object ProviderRegistration {
 
   /** A provider's `initialize()` run by us rather than by the SDK, failing with a `TimeoutException` after `timeout`.
     * `.disconnect` lets the timeout fire although a blocking `initialize()` cannot be interrupted; the call may keep
-    * running in the background, and a failure it reports after the timeout is still logged.
+    * running in the background, and a failure it reports after the timeout is still logged. It makes the call the SDK
+    * makes, `initialize(context, domain)`, with a `null` domain for the default slot.
     */
-  def boundedInitialize(provider: OFFeatureProvider, context: OFEvaluationContext, timeout: Duration): Task[Unit] =
+  def boundedInitialize(
+    provider: OFFeatureProvider,
+    context: OFEvaluationContext,
+    domain: Option[String],
+    timeout: Duration
+  ): Task[Unit] =
     Timeouts.failAfter(
       ProviderCalls
-        .blocking(provider.initialize(context))
+        .blocking(provider.initialize(context, domain.orNull))
         .tapError(e => ZIO.logWarning(s"provider initialize failed: $e"))
         .disconnect,
       timeout,

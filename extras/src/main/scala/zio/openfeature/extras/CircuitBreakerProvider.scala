@@ -444,7 +444,13 @@ final class CircuitBreakerProvider private (
   // This call is isolated in a single method so it can be updated if the SDK
   // provides a replacement API for provider wrappers in the future.
   @scala.annotation.nowarn("msg=deprecated")
-  private def delegateState(): ProviderState = underlying.getState
+  private def delegateState(): ProviderState =
+    try ProviderCalls.guard(underlying.getState)
+    catch {
+      case e: VirtualMachineError => throw e
+      // The SDK's client catches `Exception` only, so an error would reach the application from every poll.
+      case e: Error => throw new GeneralError(s"getState() failed: $e", e)
+    }
 
   // Sentinel meaning "never checked" so the very first evaluation (and initialize) always polls,
   // regardless of where the configured clock starts.

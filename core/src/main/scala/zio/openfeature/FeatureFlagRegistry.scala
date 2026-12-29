@@ -365,7 +365,7 @@ final private class FeatureFlagRegistryLive(
     */
   private def awaitReady(client: FeatureFlags, provider: OFFeatureProvider): IO[FeatureFlagError, Unit] = {
     val pollMillis = FeatureFlagRegistry.AwaitReadyPollInterval.toMillis
-    val maxPolls   = math.max(1L, config.initTimeout.toMillis / pollMillis)
+    val maxPolls   = math.max(1L, config.initTimeout.min(Duration.Infinity).toMillis / pollMillis)
 
     val failed = ZIO.fail(
       FeatureFlagError.ProviderInitializationFailed(

@@ -101,7 +101,7 @@ final class CircuitBreakerProviderConfig private (
       // A probe should never be considered wedged before the evaluation it runs could itself time out; add a
       // margin so a legitimately slow probe is not stolen out from under itself. With no evaluation timeout this is
       // infinite and there is no takeover, for the same reason: a slow probe cannot be told from a dead one.
-      .withProbeTimeout(evaluationTimeout + CircuitBreakerProvider.ProbeTimeoutMargin)
+      .withProbeTimeout(evaluationTimeout.min(Duration.Infinity) + CircuitBreakerProvider.ProbeTimeoutMargin)
 
   override def toString: String =
     "CircuitBreakerProviderConfig(" +
@@ -356,7 +356,7 @@ final class CircuitBreakerProvider private (
               case OpenReason.Polled if stale   => "delegate state poll reported STALE"
               case OpenReason.Polled            => "delegate state poll reported unhealthy"
             }
-            s"open for ${ago}ms due to $cause, resets after ${config.resetTimeout.toMillis}ms"
+            s"open for ${ago}ms due to $cause, resets after ${config.resetTimeout.min(Duration.Infinity).toMillis}ms"
           case CircuitState.HalfOpen(_, _, _) => "half-open, probe in progress"
           case CircuitState.Closed            => "closed"
         }
@@ -519,7 +519,7 @@ final class CircuitBreakerProvider private (
   // Rate-limit delegate state polling on the evaluation hot path. Whichever caller wins the CAS
   // performs the poll; losers skip it — the next winner after the interval re-polls.
   private def checkDelegateState(): Unit = {
-    val interval = config.stateCheckInterval.toNanos
+    val interval = config.stateCheckInterval.min(Duration.Infinity).toNanos
     if (interval <= 0L) doCheckDelegateState()
     else {
       val last = lastStateCheckAt.get()

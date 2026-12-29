@@ -235,6 +235,8 @@ call, and the interrupt flag stays set unless the provider clears it.
 | `stalePolicy` | `StalePolicy.Open` | `withStalePolicy(p)` | what a `STALE` provider does: `Open`, `HalfOpen` or `Ignore` |
 | `stateCheckInterval` | `1.second` | `withStateCheckInterval(d)` | state poll interval; `Duration.Zero` polls every call, `Duration.Infinity` once |
 
+A duration longer than `Duration.Infinity` (about 292 years) means the same as `Duration.Infinity`.
+
 ??? note "Timeouts and provider hooks"
     A finite `evaluationTimeout` runs the wrapped provider on another thread, so a wrapped `MultiProvider`'s members see
     the hook domain `"multiprovider"`. Wrap each member in its own breaker, or set `evaluationTimeout = Duration.Infinity`

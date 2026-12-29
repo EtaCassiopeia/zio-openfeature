@@ -84,6 +84,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ArithmeticException: long overflow` where it was used: `booleanOrDefault` could serve the default for a huge
   `evaluationTimeout`, and a huge OFREP `requestTimeout` could leave requests waiting. A config still reads back what
   it was given.
+- **A `CircuitBreakerProvider` announces a circuit that a state poll opens or closes** (#1233). It sends
+  `PROVIDER_STALE` when a poll opens the circuit, also for a polled `ERROR` or `FATAL`, and `PROVIDER_READY` when a poll
+  closes it; before, the status could stay `Ready` over a circuit that rejected every read, or stay `Stale` or `Error`
+  after it had closed. The poll at the end of `initialize()` announces nothing over a chain, whose own status the client
+  gets. The provider's next event with the status a poll has just announced is not passed on. A poll's
+  answer that is older than an event or an `initialize()` is dropped. One poll runs at a time, so
+  `stateCheckInterval = Duration.Zero` no longer polls on a call made while another call's poll runs, and a circuit that
+  failures opened is not polled.
 - **Joining another request's fiber no longer takes over its transaction or scoped context** (#1159). A fiber that
   joined a fiber forked in another request's transaction or `withContext` block was then evaluated with that request's
   targeting and overrides, recorded its reads there, or stayed in a transaction that nothing ended. With a registry

@@ -296,11 +296,10 @@ the lifecycle mutants run on `main` and by hand.
 
 A pull request checks smaller bounds for the lifecycle model than `main` does. `LifecyclePR.cfg` allows one provider
 event and `Lifecycle.cfg` two, and the full bounds outgrew a pull request's wait: the pull request check takes about 14
-minutes in CI (limit 30 minutes), the full one roughly 65 to 80 minutes on `main` (limit 150 minutes). A break only the
+minutes in CI (limit 30 minutes), the full one two hours or more on `main` (limit 240 minutes). A break only the
 full bounds can find shows up in `main`'s run, so read it after a merge that touches the model. The other lifecycle
-configs and the registry, lane, caching and breaker models are small enough to run in full on every pull request; the
-workflow puts its group of small lifecycle and lane checks at about 25 minutes in all, and the registry model takes under
-a second.
+configs and the registry, lane, caching and breaker models are small enough to run in full on every pull request. The
+small lifecycle checks take about 25 minutes in all, `Lane.cfg` about 50, and the registry model under a second.
 
 Every check uses TLC 1.8, and trace validation and the replay also need the community modules, whose `Json` reads the
 traces. CI takes the TLA+ tools from a `tooling/tla2tools-*` prerelease of this repository, and TLAPS from a

@@ -190,7 +190,7 @@ jobs:
   tlc:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ github.event_name == 'pull_request' && 30 || 150 }}
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 30 || 240 }}
     steps:
       - uses: actions/checkout@v7
       - name: Set up JDK 21
@@ -281,11 +281,12 @@ jobs:
           java -XX:+UseParallelGC -cp ../../tla2tools.jar tlc2.TLC -workers auto -deadlock -config Branches.cfg Lifecycle.tla
           java -XX:+UseParallelGC -cp ../../tla2tools.jar tlc2.TLC -workers auto -deadlock -config Siblings.cfg Lifecycle.tla
 
-  # The two small models.
-  lane-acquire-checks:
+  # The event lane (formal/lane): the checked-in translation must match the PlusCal, then ordering, deadlock freedom
+  # and no dropped emission. About 50 minutes, so the lane's other checks have a job of their own.
+  lane-checks:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
       - name: Set up JDK 21
@@ -296,9 +297,6 @@ jobs:
       - name: Download the TLA+ tools
         run: |
           scripts/fetch-asset.sh "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TLA_TOOLS_RELEASE}/tla2tools.jar" "${TLA_TOOLS_SHA256}" tla2tools.jar
-      # The event lane (formal/lane): the checked-in translation must match the PlusCal, then ordering, deadlock freedom
-      # and no dropped emission (Lane.cfg), the documented limits (witness.py) and the bugs the lane's design excludes
-      # (mutants.py). About half an hour, nearly all of it Lane.cfg.
       - name: Check the event lane model
         working-directory: formal/lane
         run: |
@@ -306,8 +304,42 @@ jobs:
           rm -f Lane.old
           git diff --exit-code -- Lane.tla
           java -XX:+UseParallelGC -cp ../../tla2tools.jar tlc2.TLC -workers auto -config Lane.cfg Lane.tla
+
+  # The lane's documented limits (witness.py) and the bugs its design excludes (mutants.py).
+  lane-mutants:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+      - name: Download the TLA+ tools
+        run: |
+          scripts/fetch-asset.sh "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TLA_TOOLS_RELEASE}/tla2tools.jar" "${TLA_TOOLS_SHA256}" tla2tools.jar
+      - name: Check the event lane's limits and mutants
+        working-directory: formal/lane
+        run: |
           python3 witness.py ../../tla2tools.jar
           python3 mutants.py ../../tla2tools.jar
+
+  acquire-checks:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+      - name: Download the TLA+ tools
+        run: |
+          scripts/fetch-asset.sh "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TLA_TOOLS_RELEASE}/tla2tools.jar" "${TLA_TOOLS_SHA256}" tla2tools.jar
       # The acquire hand-off (formal/acquire): the ownership design, owning and shared, then the code at 2.0.0 and the bugs
       # the design excludes (mutants.py). Under a minute, so on every pull request.
       - name: Check the acquire model
@@ -356,7 +388,7 @@ jobs:
     runs-on: ubuntu-latest
     # On main it also runs the cache's code mutants, each an extras recompile, and last the lifecycle's, each a core
     # recompile and a simulation run.
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
       - name: Set up JDK 21

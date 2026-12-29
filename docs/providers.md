@@ -221,6 +221,14 @@ The strategy decides when the chain moves on:
 - A chain that fails to initialize, whatever the failure, has shut its members down in the same way. When no thread can
   be started for a member, as at the process's thread limit, it is shut down on the caller's thread: such members go one
   after the other, so one that never returns holds up those after it.
+- A chain fails to start with a member's own exception, the first `PROVIDER_FATAL` one in list order or else the first
+  failure, and the others suppressed on it. It waits for every member's `initialize()` first. A member that came up and
+  then reported `FATAL` counts too, unless it has reported `READY` again: the chain then fails with a `FatalError`
+  carrying that message. An `Error` thrown by a member arrives as the cause of an `ExecutionException`.
+- A registry therefore does not initialize a chain with a fatal member again. Because a failed start shuts the members
+  down, and `CachingProvider`, `CircuitBreakerProvider` and `DeferredProvider` cannot start again after a shutdown,
+  any failed start of a chain with such a member becomes final at the registry's next `getClient`, also the retry of a
+  chain that came up in `ERROR`.
 - The chain takes over its members' event channels, as the SDK does for a registered provider. A member whose channel
   something else already holds (it is also registered with an API, sits in another chain, or appears twice in this
   one) keeps it, and counts in this chain as a member that sends no events.
@@ -341,8 +349,9 @@ A domain names a client, so different parts of an app can use different provider
 - A provider that fails or is not ready within `initTimeout` (30 seconds by default) gives
   `ProviderInitializationFailed`, and the failed client is released. The next `getClient` runs the provider's
   `initialize()` again (with its own `initTimeout`) unless the failure was `PROVIDER_FATAL`, which is final and fails at
-  once. A retry that times out leaves that `initialize()` running, and later attempts fail until it returns. Closing
-  the registry refuses retries still waiting to run, so no provider is initialized after the close. If the init
+  once, also for a [chain](#ask-several-providers-in-order) with a member that failed that way. A retry that times out
+  leaves that `initialize()` running, and later attempts fail until it returns. Closing the registry refuses retries
+  still waiting to run, so no provider is initialized after the close. If the init
   watchdog shut the provider down, the next `getClient` runs its `initialize()` again rather than serve it, and fails
   while that provider's earlier `initialize()` or its `shutdown()` is still running. A provider that cannot start again
   after a shutdown then fails that retry.

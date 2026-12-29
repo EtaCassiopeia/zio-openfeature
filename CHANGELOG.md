@@ -41,6 +41,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   check turns every branch on: a new recorded suite, `LifecycleBranchesSpec`, runs each branch through the code, its
   runs of two instances on one API are checked as the instance under test sees them, and a `setProvider` a run saw
   refused is checked against the guard that refuses it. New reject fixtures show each new guard's run.
+- **A test for a rollback refused because the previous provider's shutdown is queued** (#1207, test-only). No test
+  failed when a rollback stopped refusing such a provider, which the SDK then closes while it serves.
+  `RollbackRefusedSpec` forces both orders: a provider the library wraps, owed the SDK's shutdown, and a provider the
+  user registered, which another swap is moving off.
 - **The registry model takes the branches the fixes from its last bug hunt live in** (#1113, test-only).
   `formal/registry/Registry.tla` gains, behind a new constant `Branches`, the SDK running the shutdown of a replaced
   provider later than the swap or build that replaced it, an API built on again after its owner tore it down, with the
@@ -211,6 +215,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a `Scope` of its own, as `acquire`'s provider does, closed after the stack holding it is shut down: right away for a
   stack that does not make it into service, at layer release for the one that does, whether or not the instance
   owns its API (`docs/providers.md`).
+- **A registry no longer initializes a `multiProvider` chain again after a member failed with `PROVIDER_FATAL`**
+  (#1199). The member's failure reached the SDK inside an `ExecutionException`, so the chain was `Error` rather than
+  `Fatal`, and every `getClient` ran the member's `initialize()` again. **Behaviour change:** a chain that fails to start
+  throws the member's own exception (the first fatal one, or else the first failure, with the others suppressed), so
+  code that calls `initialize()` itself or reads `onConstructionError` no longer sees an `ExecutionException`. A
+  registry no longer retries a chain with a fatal member, and an async build of one is `Fatal` instead of `Error`.
 - **A `multiProvider` chain shut down while it initializes no longer ends `Ready`** (#1189). Its `initialize()` carried
   on and reported `Ready` over members that were shut down, so a build retried after its `initTimeout` could serve that
   chain. A member it attached to after the shutdown kept its event channel taken, so a build on that member alone was

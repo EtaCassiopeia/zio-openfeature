@@ -35,7 +35,7 @@ Topologies:
 | `CloseInstance(i)` | closes the instance's scope (shared), or `shutdown` (a registry client) | the close returning |
 | `OwnerRetire` | waits for the SDK's executor to finish its queued work (`drainSdk`), arms a hold at the owner's `ScopeClose` and forks the close of its scope | the hold reached: the other instances are retired and the API is still up |
 | `OwnerClose` | releases the hold | the close returning |
-| `SdkShutOld(q)`, `RollbackRefused(i)`, `ApiReuse`, `StaleClose(i)` | not generated (`Branches` is empty): the replay would have to park the SDK's thread between a provider's READY and its shutdown of the replaced one, and to split an owner's `shutdown` from its scope close. `Registry.cfg` checks them and `RegistryBranchesSpec` records all but `RollbackRefused` | |
+| `SdkShutOld(q)`, `RollbackRefused(i)`, `ApiReuse`, `StaleClose(i)` | not generated (`Branches` is empty): the replay would have to park the SDK's thread between a provider's READY and its shutdown of the replaced one, and to split an owner's `shutdown` from its scope close. `Registry.cfg` checks them and `RegistryBranchesSpec` records all but `RollbackRefused`, which `RollbackRefusedSpec` forces, unrecorded | |
 | `RegistryClose` | `drainSdk`, then closes the registry's scope | the close returning |
 | `Init`, `Done` | nothing | nothing |
 

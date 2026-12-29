@@ -391,15 +391,17 @@ object LifecycleBranchesSpec extends ZIOSpecDefault {
             failed <- ff.setProvider(incoming).either
             asked  <- await(previous.asked)
             status <- ff.providerStatus
-            shut   <- shutdownsSettled(faulty)
-            inits  <- faulty.calls(Op.Initialize).map(_.size)
-            kept   <- shutdowns(incoming)
-            later  <- ff.setProvider(next).either
-            st     <- ff.providerStatus
-          } yield (failed.isLeft, asked, status, shut, inits, kept, later.isRight, st)
+            bound = ff.lifecycleSnapshot.installed eq ff.sdkBound
+            shut  <- shutdownsSettled(faulty)
+            inits <- faulty.calls(Op.Initialize).map(_.size)
+            kept  <- shutdowns(incoming)
+            later <- ff.setProvider(next).either
+            st    <- ff.providerStatus
+          } yield (failed.isLeft, asked, status, bound, shut, inits, kept, later.isRight, st)
         }
-        (failed, asked, status, shut, inits, kept, later, after) = result
-      } yield assertTrue(
+        (failed, asked, status, bound, shut, inits, kept, later, after) = result
+        // Labelled as the simulation names its checks: `formal/lifecycle/codemutants.py` looks for it.
+      } yield (assertTrue(bound) ?? "model invariant: InstalledIsBound") && assertTrue(
         failed,
         asked,
         status == ProviderStatus.Error,

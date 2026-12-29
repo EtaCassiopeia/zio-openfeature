@@ -8,6 +8,7 @@ import zio._
 import zio.openfeature._
 import zio.openfeature.internal.{EvaluationProbe, FeatureFlagsFactories}
 import zio.openfeature.internal.EvaluationProbe.Point
+import zio.openfeature.testkit.EvaluationRecording.{Answer, Run}
 import zio.openfeature.testsupport.LeakCheck
 import zio.test._
 
@@ -22,6 +23,8 @@ import zio.test._
   * competitor then acts: `Interrupt` interrupts the caller, `Timeout` lets the evaluation timeout elapse (only where
   * the race exists, at `CallForked`), and `Release` is the control row. The `ErrorHooks` rows use a provider that
   * throws, since only a failure reaches that stage.
+  *
+  * With `ZOF_TRACE=1` each row also records its run, for `formal/evaluation/validate.py`.
   */
 object EvaluationInterruptionSpec extends ZIOSpecDefault {
 
@@ -74,11 +77,13 @@ object EvaluationInterruptionSpec extends ZIOSpecDefault {
   private def runRow(point: Point, competitor: Competitor): ZIO[Any, Nothing, Observed] =
     for {
       baseline <- LeakCheck.snapshot
-      observed <- ZIO.scoped(observe(point, competitor))
-      leaks    <- LeakCheck.awaitNoLeaks(baseline, 5.seconds)
+      observed <- EvaluationRecording.recorded(s"interruption-${point.name}-$competitor", Key) { rec =>
+        ZIO.scoped(observe(rec, point, competitor))
+      }
+      leaks <- LeakCheck.awaitNoLeaks(baseline, 5.seconds)
     } yield observed.copy(leaks = leaks)
 
-  private def observe(point: Point, competitor: Competitor): ZIO[Scope, Nothing, Observed] =
+  private def observe(rec: Run, point: Point, competitor: Competitor): ZIO[Scope, Nothing, Observed] =
     for {
       provider <- FaultyProvider.scoped(Map(Key -> "served", Other -> "other"), name = "parked")
       // The cached flag's call comes first and is served; the evaluated one throws on the ErrorHooks rows.
@@ -95,19 +100,20 @@ object EvaluationInterruptionSpec extends ZIOSpecDefault {
       timeout = if (competitor == Competitor.Timeout) ShortTimeout else LongTimeout
       ff <- FeatureFlagsFactories
         .build(
-          provider,
+          rec.provider(provider),
           domain = Some(s"interruption-${java.util.UUID.randomUUID()}"),
           version = None,
-          initialHooks = List(hook),
+          initialHooks = List(rec.hook("h2", hook)),
           statusRef = None,
           addShutdownFinalizer = true,
           apiOverride = Some(OpenFeatureAPI.createIsolated()),
           evaluationTimeout = Some(timeout),
-          evaluationProbe = probe
+          evaluationProbe = rec.around(probe)
         )
         .orDie
-      result <- ff
-        .transactionEither() {
+      _      <- rec.setup(FeatureFlags.DefaultMaxAbandonedCalls, api = false, client = true)
+      result <- rec
+        .transaction(ff) {
           for {
             // The other flag is cached first, so the evaluated one still reaches the provider.
             _            <- ff.string(Other, "none").orDieWith(e => new RuntimeException(e.toString))
@@ -115,20 +121,23 @@ object EvaluationInterruptionSpec extends ZIOSpecDefault {
             _            <- hook.clear
             entered0     <- provider.entered(Op.EvaluateString)
             _            <- ZIO.succeed(probe.armed.set(true))
-            caller       <- ff.string(Key, "default").fork
-            _            <- held.await
-            _            <- competitor match {
+            _            <- ZIO.when(competitor == Competitor.Timeout)(rec.timerDue("C"))
+            caller       <- rec.fork("C")(
+              rec.evaluation("S", timed = true)(ff.string(Key, "default", _))(Answer(_))
+            )
+            _ <- held.await
+            _ <- competitor match {
               // The held call fiber is a separate one, so waiting for the caller to end waits for its abandon step
               // (which skips a call that has not started) and not for the hold; at other points the hold is on the
               // caller itself, possibly in an uninterruptible region.
               case Competitor.Interrupt =>
-                if (point == Point.CallStarting) caller.interrupt.unit else caller.interruptFork
+                rec.interrupting("C")(if (point == Point.CallStarting) caller.interrupt else caller.interruptFork)
               case Competitor.Timeout => ZIO.sleep(ShortTimeout * 2)
               case Competitor.Release => ZIO.unit
             }
             _          <- release.succeed(())
             exit       <- caller.await
-            abandoned0 <- ZIO.succeed(ff.abandonedCallCount)
+            abandoned0 <- rec.abandoned(ff.abandonedCallCount)
             // The released call returns at once; its finalizer then clears the abandoned count.
             abandoned1 <- ZIO
               .succeed(ff.abandonedCallCount)
@@ -137,7 +146,7 @@ object EvaluationInterruptionSpec extends ZIOSpecDefault {
               .map(_.getOrElse(ff.abandonedCallCount))
             entered1    <- provider.entered(Op.EvaluateString)
             calls       <- hook.calls
-            cachedAfter <- ff.transactionEvaluations.map(_.fold(Set.empty[String])(_.keySet))
+            cachedAfter <- rec.observe(ff).map(_.fold(Set.empty[String])(_.keySet))
           } yield Observed(
             exit,
             calls.count(_.isInstanceOf[HookCall.Finally]),
@@ -151,8 +160,9 @@ object EvaluationInterruptionSpec extends ZIOSpecDefault {
             Nil
           )
         }
-        .orDieWith(e => new RuntimeException(e.toString))
-    } yield result.result
+        .someOrElseZIO(ZIO.dieMessage("the transaction was refused"))
+      _ <- rec.end(ff.abandonedCallCount)
+    } yield result
 
   private def rows: List[(Point, Competitor)] =
     Point.all.flatMap(p => List(p -> Competitor.Interrupt, p -> Competitor.Release)) :+

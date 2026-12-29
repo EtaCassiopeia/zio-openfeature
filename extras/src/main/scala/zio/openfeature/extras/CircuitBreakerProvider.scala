@@ -17,7 +17,7 @@ import zio._
 import zio.openfeature.FeatureFlagError
 import zio.openfeature.internal.{OrderedEmitter, ProviderCalls, ProviderWrapper, StatusAfterInit, Timeouts}
 import java.util.concurrent.CompletableFuture
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.{AtomicBoolean, AtomicReference}
 
 /** Policy for how the circuit breaker reacts to `STALE` provider state. */
 sealed trait StalePolicy extends Product with Serializable
@@ -56,10 +56,12 @@ object StalePolicy {
   *   How to react when the delegate provider is in STALE state. `HalfOpen` lets the next call probe a circuit the
   *   delegate's own signal opened; on a closed circuit, or one that failures opened, it changes nothing.
   * @param stateCheckInterval
-  *   Minimum time between polls of the delegate's `getState()` on the evaluation path. The state-driven trip mechanism
-  *   only needs periodic freshness; polling on every evaluation puts delegate-defined work (locks, computed state) on
-  *   the hot path. `Duration.Zero` checks on every evaluation. Failure-count tripping is unaffected and reacts to every
-  *   evaluation outcome immediately. Must be `>= 0`; `Duration.Infinity` polls only once.
+  *   Minimum time between the end of one poll of the delegate's `getState()` and the next, on the evaluation path. The
+  *   state-driven trip mechanism only needs periodic freshness; polling on every evaluation puts delegate-defined work
+  *   (locks, computed state) on the hot path. `Duration.Zero` checks on every evaluation, except while another call's
+  *   poll runs: one poll runs at a time, and other calls go on without waiting. A circuit that failures opened is not
+  *   polled. Failure-count tripping is unaffected and reacts to every evaluation outcome immediately. Must be `>= 0`;
+  *   `Duration.Infinity` polls only once per `initialize()`, not counting a poll whose answer was dropped.
   */
 final class CircuitBreakerProviderConfig private (
   val failureThreshold: Int,
@@ -133,13 +135,16 @@ object CircuitBreakerProviderConfig {
   *   - '''State-driven''': before an evaluation (rate-limited by `stateCheckInterval`), the delegate's `getState()` is
   *     checked. If `ERROR` or `FATAL`, the circuit opens immediately without waiting for failures; a later polled
   *     `READY` closes only a circuit a poll opened, since a delegate that reports health by event usually polls as the
-  *     SDK's `READY` default.
+  *     SDK's `READY` default. A poll that opens the circuit emits `PROVIDER_STALE`, and one that closes it emits
+  *     `PROVIDER_READY`. A poll's answer is dropped if the delegate sent `READY`, `STALE` or `ERROR`, or an
+  *     `initialize()` started, after the poll did.
   *   - '''Event-driven''': events emitted by the delegate feed the breaker directly — `PROVIDER_ERROR` trips it,
   *     `PROVIDER_READY` resets an externally-opened circuit, `PROVIDER_STALE` applies `stalePolicy`. Delegate events
-  *     are also re-emitted through this wrapper so downstream subscribers still see them, except a `PROVIDER_READY`
-  *     while the circuit stays open: the probe that closes it emits the `READY` instead. The wrapper takes ownership of
-  *     the delegate's event channel on `initialize`; do not register the same delegate instance directly with an
-  *     `OpenFeatureAPI` while it is wrapped. This mechanism requires an `EventProvider` delegate — see below.
+  *     are also re-emitted through this wrapper so downstream subscribers still see them, with two exceptions: a
+  *     `PROVIDER_READY` while the circuit stays open, where the probe that closes it emits the `READY` instead, and an
+  *     event that only repeats what a poll has just announced. The wrapper takes ownership of the delegate's event
+  *     channel on `initialize`; do not register the same delegate instance directly with an `OpenFeatureAPI` while it
+  *     is wrapped. This mechanism requires an `EventProvider` delegate — see below.
   *
   * '''Plain providers''': the delegate is a `FeatureProvider`, so a provider that does not extend `EventProvider` can
   * be wrapped too. Only the event-driven mechanism needs the richer type, and it degrades cleanly: nothing is attached,
@@ -211,18 +216,26 @@ final class CircuitBreakerProvider private (
 
   private[extras] def laneRunning: Boolean = lane.isRunning
 
+  import CircuitBreakerProvider.Poll
+
   private val channel = new DelegateEventChannel(underlying, onDelegateEvent)
 
   // Forward delegate emissions upward (the delegate is never registered with an API, so without this its
   // events go nowhere) and feed them into the breaker so an unhealthy delegate is detected as soon as it
   // says so, not only via polling or evaluation failures.
   // Every transition that emits decides and enqueues under this lock, so the lane's enqueue order is the order the
-  // decisions were made in; a transition that emits nothing does not take it. Taken before the lane's own monitor,
-  // never after it, and never held across a wait.
+  // decisions were made in; a state poll also applies its answer under it, so that no event falls in between. Taken
+  // before the lane's own monitor, never after it, and never held across a wait or a call to the delegate.
   private val emissionLock = new Object
+
+  // The status a state poll announced, until another status is sent; null for none. Guarded by emissionLock.
+  private var announcedByPoll: JavaProviderEvent = null
+
+  private val poll = new AtomicReference[Poll](Poll.Idle(None))
 
   private def onDelegateEvent(event: JavaProviderEvent, details: ProviderEventDetails): Unit =
     emissionLock.synchronized {
+      if (event != JavaProviderEvent.PROVIDER_CONFIGURATION_CHANGED) supersede(poll.get())
       val forward = event match {
         case JavaProviderEvent.PROVIDER_ERROR => breaker.trip(); true
         // A READY the breaker cannot honour (failures keep the circuit open) is held: the probe that closes the circuit
@@ -237,7 +250,11 @@ final class CircuitBreakerProvider private (
           true
         case _ => true
       }
-      if (forward) lane.enqueue(event, details)
+      // The status a poll has just announced is not sent a second time.
+      if (forward) {
+        if (announcedByPoll == event) announcedByPoll = null
+        else send(event, details)
+      }
     }
 
   private def doInitialize(runDelegateInit: => Unit): Unit = {
@@ -246,18 +263,25 @@ final class CircuitBreakerProvider private (
     // lock, so a shutdown cannot fall between them and leave the delegate's channel held for a closed lane.
     lifecycleLock.synchronized {
       if (shutdownRan.get()) throw new FatalError("CircuitBreakerProvider was shut down; create a new instance")
+      restartPolling()
       channel.attach()
     }
     try {
       runDelegateInit
-      checkDelegateState()
+      pollNow()
     } catch {
       // An External trip: a failed initialize is not undone by the next getState() poll, which for most providers is
       // the SDK's READY default. It recovers through the reset-timeout probe or an event READY.
       case e: Exception =>
-        breaker.trip()
+        // A poll another call started meanwhile is older than the failure.
+        emissionLock.synchronized {
+          supersede(poll.get())
+          breaker.trip()
+        }
         throw e
-    }
+    } finally
+      // The SDK writes the status itself once initialize() ends, so the next event is sent whatever a poll announced.
+      emissionLock.synchronized { announcedByPoll = null }
   }
 
   override def initialize(context: OFEvaluationContext): Unit =
@@ -511,28 +535,61 @@ final class CircuitBreakerProvider private (
       case e: Error => throw new GeneralError(s"getState() failed: $e", e)
     }
 
-  // Sentinel meaning "never checked" so the very first evaluation (and initialize) always polls,
-  // regardless of where the configured clock starts.
-  private val NeverChecked     = Long.MinValue
-  private val lastStateCheckAt = new java.util.concurrent.atomic.AtomicLong(NeverChecked)
+  private def openedByFailures: Boolean = breaker.currentState match {
+    case CircuitState.Open(_, OpenReason.Failures, _) => true
+    case _                                            => false
+  }
 
-  // Rate-limit delegate state polling on the evaluation hot path. Whichever caller wins the CAS
-  // performs the poll; losers skip it — the next winner after the interval re-polls.
-  private def checkDelegateState(): Unit = {
+  private def isDue(idle: Poll.Idle): Boolean = {
     val interval = config.stateCheckInterval.min(Duration.Infinity).toNanos
-    if (interval <= 0L) doCheckDelegateState()
-    else {
-      val last = lastStateCheckAt.get()
-      val now  = breaker.ticker.nanos()
-      if ((last == NeverChecked || now - last >= interval) && lastStateCheckAt.compareAndSet(last, now))
-        doCheckDelegateState()
+    interval <= 0L || idle.endedAt.forall(ended => breaker.ticker.nanos() - ended >= interval)
+  }
+
+  // Rate-limits polling on the evaluation hot path, one poll at a time: a caller that finds one running goes on.
+  // No answer changes a circuit that failures opened, so it is not polled.
+  private def checkDelegateState(): Unit = poll.get() match {
+    case idle: Poll.Idle if isDue(idle) && !openedByFailures =>
+      val running = new Poll.Running(idle)
+      if (poll.compareAndSet(idle, running)) runPoll(running)
+    case _ => ()
+  }
+
+  private def supersede(current: Poll): Unit = current match {
+    case running: Poll.Running => running.superseded = true
+    case _: Poll.Idle          => ()
+  }
+
+  // A poll still running is older than this initialize(), and so is what any poll announced before it.
+  private def restartPolling(): Unit = emissionLock.synchronized {
+    supersede(poll.getAndSet(Poll.Idle(None)))
+    announcedByPoll = null
+  }
+
+  private def pollNow(): Unit = {
+    val running = new Poll.Running(Poll.Idle(None))
+    emissionLock.synchronized(supersede(poll.getAndSet(running)))
+    runPoll(running)
+  }
+
+  // A poll that is superseded, or that says nothing about the delegate, leaves the next read due to poll.
+  private def runPoll(running: Poll.Running): Unit = {
+    var counted = false
+    try
+      polledState().foreach { state =>
+        counted = emissionLock.synchronized {
+          val current = !running.superseded
+          if (current) applyPolled(state)
+          current
+        }
+      }
+    finally {
+      val next = if (counted) Poll.Idle(Some(breaker.ticker.nanos())) else running.from
+      val _    = poll.compareAndSet(running, next)
     }
   }
 
-  // A poll trips with OpenReason.Polled, and a polled READY clears only such a trip: since SDK 1.22 `getState()`
-  // defaults to READY, so a delegate that reports health only by event would otherwise have its event-driven trip
-  // undone by the next poll.
-  private def doCheckDelegateState(): Unit =
+  // None when the poll says nothing about the delegate; Some(None) when getState() threw.
+  private def polledState(): Option[Option[ProviderState]] =
     scala.util.Try {
       try Some(delegateState())
       catch {
@@ -543,25 +600,51 @@ final class CircuitBreakerProvider private (
       }
     } match {
       // A poll that fails on an interrupted thread says nothing about the delegate either.
-      case scala.util.Failure(_)           => if (!Thread.currentThread().isInterrupted) breaker.trip(OpenReason.Polled)
-      case scala.util.Success(None)        => ()
-      case scala.util.Success(Some(state)) =>
-        if (state == ProviderState.ERROR || state == ProviderState.FATAL) breaker.trip(OpenReason.Polled)
-        else if (state == ProviderState.STALE) config.stalePolicy match {
-          case StalePolicy.Open     => breaker.trip(OpenReason.Polled, stale = true)
-          case StalePolicy.HalfOpen => breaker.transitionToHalfOpen()
-          case StalePolicy.Ignore   => ()
-        }
-        else if (state == ProviderState.READY) breaker.resetIfOpenedBy(OpenReason.Polled)
+      case scala.util.Failure(_)     => if (Thread.currentThread().isInterrupted) None else Some(None)
+      case scala.util.Success(state) => state.map(Some(_))
     }
+
+  // A poll trips with OpenReason.Polled, and a polled READY clears only such a trip: since SDK 1.22 `getState()`
+  // defaults to READY, so a delegate that reports health only by event would otherwise have its event-driven trip
+  // undone by the next poll. Called under emissionLock.
+  private def applyPolled(state: Option[ProviderState]): Unit = state match {
+    case None | Some(ProviderState.ERROR) | Some(ProviderState.FATAL) =>
+      if (breaker.open(OpenReason.Polled, stale = false)) sendPolledUnhealthy()
+    case Some(ProviderState.STALE) =>
+      val moved = config.stalePolicy match {
+        case StalePolicy.Open     => breaker.open(OpenReason.Polled, stale = true)
+        case StalePolicy.HalfOpen => breaker.halfOpen()
+        case StalePolicy.Ignore   => false
+      }
+      if (moved) sendPolledUnhealthy()
+    case Some(ProviderState.READY) =>
+      if (breaker.close(OpenReason.Polled))
+        sendPolled(JavaProviderEvent.PROVIDER_READY, "A state poll reported the provider ready")
+    case Some(_) => ()
+  }
 
   // --- Event emission ---
 
+  // Every event leaves through here. Called under emissionLock.
+  private def send(event: JavaProviderEvent, details: ProviderEventDetails, byPoll: Boolean = false): Unit = {
+    if (event != JavaProviderEvent.PROVIDER_CONFIGURATION_CHANGED) announcedByPoll = if (byPoll) event else null
+    lane.enqueue(event, details)
+  }
+
+  private def sendPolled(event: JavaProviderEvent, message: String): Unit =
+    if (announcedByPoll != event)
+      send(event, ProviderEventDetails.builder().message(message).build(), byPoll = true)
+
+  // STALE also for a polled ERROR: polls run on reads, and ERROR would turn readers away from a circuit that only a
+  // read can close.
+  private def sendPolledUnhealthy(): Unit =
+    sendPolled(JavaProviderEvent.PROVIDER_STALE, "A state poll reported the provider unhealthy")
+
   private def emitReady(): Unit =
-    lane.enqueue(JavaProviderEvent.PROVIDER_READY, ProviderEventDetails.builder().build())
+    send(JavaProviderEvent.PROVIDER_READY, ProviderEventDetails.builder().build())
 
   private def emitStale(message: String): Unit =
-    lane.enqueue(JavaProviderEvent.PROVIDER_STALE, ProviderEventDetails.builder().message(message).build())
+    send(JavaProviderEvent.PROVIDER_STALE, ProviderEventDetails.builder().message(message).build())
 }
 
 object CircuitBreakerProvider {
@@ -577,6 +660,15 @@ object CircuitBreakerProvider {
     * must not hang scope teardown.
     */
   private[extras] val ShutdownTimeout: Duration = 10.seconds
+
+  // The state poll: none running, or one. Outside the class, as 2.13 cannot match on a type nested in it.
+  sealed private trait Poll
+  private object Poll {
+    final case class Idle(endedAt: Option[Long]) extends Poll
+
+    // `superseded` is guarded by the instance's emissionLock.
+    final class Running(val from: Idle) extends Poll { var superseded = false }
+  }
 
   /** Wrap `underlying` in a circuit breaker.
     *

@@ -3,8 +3,6 @@ package zio.openfeature
 import java.util.concurrent.{CountDownLatch, TimeUnit}
 import java.util.concurrent.atomic.AtomicBoolean
 
-import scala.jdk.CollectionConverters._
-
 import zio._
 import zio.test._
 import zio.openfeature.internal.LongAwareMultiProvider
@@ -18,8 +16,10 @@ import dev.openfeature.sdk.{FeatureProvider, ImmutableContext, SdkPackageChild}
   */
 object MultiProviderMemberLeftUpSpec extends ZIOSpecDefault {
 
+  private val recording = new ChainRecording("member-left-up")
+
   private def chainOf(members: List[FeatureProvider]): LongAwareMultiProvider =
-    new LongAwareMultiProvider(members.asJava, MultiProviderStrategy.FirstMatch)
+    recording.chain(members: _*)
 
   private def await(latch: CountDownLatch): UIO[Boolean] =
     ZIO.attemptBlocking(latch.await(10, TimeUnit.SECONDS)).orDie
@@ -140,5 +140,5 @@ object MultiProviderMemberLeftUpSpec extends ZIOSpecDefault {
     test("a nested chain's member that comes up after an interrupted initialize() is reached by the outer shutdown()") {
       interruptedInitialize(nested)
     }
-  ) @@ TestAspect.withLiveClock @@ TestAspect.timeout(60.seconds)
+  ) @@ TestAspect.withLiveClock @@ TestAspect.timeout(60.seconds) @@ recording.written
 }

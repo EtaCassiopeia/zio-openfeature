@@ -18,7 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The multi-provider chain has a TLA+ model** (#1200, test-only). `formal/multiprovider` covers overlapping
   `initialize()` and `shutdown()` calls, the members' own calls and status events and the chain's re-emission, over
   repeated cycles. CI checks its configs and, with `mutants.py`, that each fix taken back out is caught, on every pull
-  request. It replaces the generated model under `formal/specular/multiprovider/spec/`.
+  request. It replaces the generated model under `formal/specular/multiprovider/spec/`. The runs the chain's specs
+  record are checked against it, and must take its actions.
 - **A race the lifecycle model finds can be replayed on the real runtime** (#1049, test-only). A choreography holds
   several lifecycle probe points at once and lets them go in a scripted order, so a schedule that needs two or three
   steps in one order reproduces in a single run, SDK threads included. `formal/lifecycle/choreography.py` writes the

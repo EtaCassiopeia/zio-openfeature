@@ -25,6 +25,8 @@ import dev.openfeature.sdk.{
   */
 object MultiProviderShutdownWaitSpec extends ZIOSpecDefault {
 
+  private val recording = new ChainRecording("shutdown-wait")
+
   /** Counts its calls. `onInit` and `onDown` are given the number of the call, from 1. */
   final private class Member(name: String, onInit: Int => Unit = _ => (), onDown: Int => Unit = _ => ())
       extends SdkPackageChild(name) {
@@ -59,7 +61,7 @@ object MultiProviderShutdownWaitSpec extends ZIOSpecDefault {
     catch { case e: Throwable => Some(e) }
 
   private def chainOf(members: FeatureProvider*): LongAwareMultiProvider =
-    new LongAwareMultiProvider(members.toList.asJava, MultiProviderStrategy.FirstMatch)
+    recording.chain(members: _*)
 
   private def init(chain: FeatureProvider): Unit = chain.initialize(new ImmutableContext())
 
@@ -739,5 +741,5 @@ object MultiProviderShutdownWaitSpec extends ZIOSpecDefault {
         )
       }
     }
-  ) @@ TestAspect.withLiveClock @@ TestAspect.timeout(60.seconds)
+  ) @@ TestAspect.withLiveClock @@ TestAspect.timeout(60.seconds) @@ recording.written
 }

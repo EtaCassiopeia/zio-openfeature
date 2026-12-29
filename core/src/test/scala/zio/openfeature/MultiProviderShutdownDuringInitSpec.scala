@@ -26,8 +26,10 @@ import dev.openfeature.sdk.{
   */
 object MultiProviderShutdownDuringInitSpec extends ZIOSpecDefault {
 
+  private val recording = new ChainRecording("shutdown-during-init")
+
   private def chainOf(members: FeatureProvider*): LongAwareMultiProvider =
-    new LongAwareMultiProvider(members.toList.asJava, MultiProviderStrategy.FirstMatch)
+    recording.chain(members: _*)
 
   private def await(latch: CountDownLatch): UIO[Boolean] =
     ZIO.attemptBlocking(latch.await(10, TimeUnit.SECONDS)).orDie
@@ -93,8 +95,10 @@ object MultiProviderShutdownDuringInitSpec extends ZIOSpecDefault {
           super.getMetadata
         }
       }
-      val next  = new SdkPackageChild("next")
-      val chain = chainOf(taken, next)
+      val next = new SdkPackageChild("next")
+      // Not recorded: the model has no channel that something else holds.
+      val chain =
+        new LongAwareMultiProvider(List[FeatureProvider](taken, next).asJava, MultiProviderStrategy.FirstMatch)
       EventProviderAccess.attach(taken, (_, _) => ())
       armed.set(true)
       ZIO.scoped {
@@ -108,5 +112,5 @@ object MultiProviderShutdownDuringInitSpec extends ZIOSpecDefault {
         } yield assertTrue(reached, canAttach(next))
       }
     }
-  ) @@ TestAspect.withLiveClock @@ TestAspect.timeout(60.seconds)
+  ) @@ TestAspect.withLiveClock @@ TestAspect.timeout(60.seconds) @@ recording.written
 }

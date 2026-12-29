@@ -3,12 +3,9 @@ package zio.openfeature
 import java.util.concurrent.{CountDownLatch, TimeUnit}
 import java.util.concurrent.atomic.AtomicBoolean
 
-import scala.jdk.CollectionConverters._
-
 import zio._
 import zio.test._
-import zio.openfeature.internal.LongAwareMultiProvider
-import dev.openfeature.sdk.{FeatureProvider, ImmutableContext, SdkPackageChild}
+import dev.openfeature.sdk.{ImmutableContext, SdkPackageChild}
 
 /** Every `shutdown()` of a chain returns once every member's `shutdown()` has returned, also one that finds another
   * call already shutting the members down.
@@ -16,6 +13,8 @@ import dev.openfeature.sdk.{FeatureProvider, ImmutableContext, SdkPackageChild}
   * Shared (cross-compiled) test source dir: braces only.
   */
 object MultiProviderOverlappingShutdownSpec extends ZIOSpecDefault {
+
+  private val recording = new ChainRecording("overlapping-shutdown")
 
   private def await(latch: CountDownLatch): UIO[Boolean] =
     ZIO.attemptBlocking(latch.await(10, TimeUnit.SECONDS)).orDie
@@ -38,8 +37,7 @@ object MultiProviderOverlappingShutdownSpec extends ZIOSpecDefault {
         "member",
         onShutdown = () => { entered.countDown(); release.await(); memberDown.set(true) }
       )
-      val chain =
-        new LongAwareMultiProvider(List[FeatureProvider](member).asJava, MultiProviderStrategy.FirstMatch)
+      val chain  = recording.chain(member)
       val second = new Thread(() => { chain.shutdown(); returnedEarly.set(!memberDown.get()) })
       ZIO.scoped {
         for {
@@ -55,5 +53,5 @@ object MultiProviderOverlappingShutdownSpec extends ZIOSpecDefault {
         } yield assertTrue(reached, settled, !second.isAlive, !returnedEarly.get())
       }
     }
-  ) @@ TestAspect.withLiveClock @@ TestAspect.timeout(60.seconds)
+  ) @@ TestAspect.withLiveClock @@ TestAspect.timeout(60.seconds) @@ recording.written
 }

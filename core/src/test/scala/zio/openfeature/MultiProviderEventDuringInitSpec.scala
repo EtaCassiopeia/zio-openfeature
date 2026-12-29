@@ -3,14 +3,10 @@ package zio.openfeature
 import java.util.concurrent.{CountDownLatch, TimeUnit}
 import java.util.concurrent.atomic.AtomicReference
 
-import scala.jdk.CollectionConverters._
-
 import zio._
 import zio.test._
-import zio.openfeature.internal.LongAwareMultiProvider
 import dev.openfeature.sdk.{
   ErrorCode => OFErrorCode,
-  FeatureProvider,
   ImmutableContext,
   ProviderEvent => OFProviderEvent,
   ProviderEventDetails,
@@ -25,6 +21,8 @@ import dev.openfeature.sdk.{
   */
 object MultiProviderEventDuringInitSpec extends ZIOSpecDefault {
 
+  private val recording = new ChainRecording("event-during-init")
+
   private def await(latch: CountDownLatch): UIO[Boolean] =
     ZIO.attemptBlocking(latch.await(10, TimeUnit.SECONDS)).orDie
 
@@ -37,8 +35,7 @@ object MultiProviderEventDuringInitSpec extends ZIOSpecDefault {
     val up        =
       new SdkPackageChild("up", onInitialize = () => { startedOn.set(Thread.currentThread()); started.countDown() })
     val slow  = new SdkPackageChild("slow", onInitialize = () => { entered.countDown(); answer.await() })
-    val chain =
-      new LongAwareMultiProvider(List[FeatureProvider](up, slow).asJava, MultiProviderStrategy.FirstMatch)
+    val chain = recording.chain(up, slow)
     ZIO.scoped {
       for {
         _    <- ZIO.addFinalizer(ZIO.succeed(answer.countDown()))
@@ -69,5 +66,5 @@ object MultiProviderEventDuringInitSpec extends ZIOSpecDefault {
         ProviderEventDetails.builder().errorCode(OFErrorCode.PROVIDER_FATAL).build()
       ).map(state => assertTrue(state == ProviderState.FATAL))
     }
-  ) @@ TestAspect.withLiveClock @@ TestAspect.timeout(60.seconds)
+  ) @@ TestAspect.withLiveClock @@ TestAspect.timeout(60.seconds) @@ recording.written
 }

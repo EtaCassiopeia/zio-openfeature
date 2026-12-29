@@ -24,6 +24,8 @@ import dev.openfeature.sdk.{
   */
 object MultiProviderCycleChannelSpec extends ZIOSpecDefault {
 
+  private val recording = new ChainRecording("cycle-channel")
+
   /** A call on a thread of its own. */
   final private class Call(body: => Unit) {
     private val result = new AtomicReference[Option[Throwable]](None)
@@ -41,6 +43,11 @@ object MultiProviderCycleChannelSpec extends ZIOSpecDefault {
     catch { case e: Throwable => Some(e) }
 
   private def chainOf(member: FeatureProvider): LongAwareMultiProvider =
+    recording.chain(member)
+
+  // Not recorded: an event delivered through a callback the chain has released, and a channel the test takes, are not
+  // the model's.
+  private def unrecorded(member: FeatureProvider): LongAwareMultiProvider =
     new LongAwareMultiProvider(List(member).asJava, MultiProviderStrategy.FirstMatch)
 
   private def init(chain: FeatureProvider): Unit = chain.initialize(new ImmutableContext())
@@ -60,7 +67,7 @@ object MultiProviderCycleChannelSpec extends ZIOSpecDefault {
   // The messages of the configuration changes the chain itself emits. Attach before the chain is initialized.
   private def changesOf(chain: LongAwareMultiProvider): LinkedBlockingQueue[String] = {
     val seen = new LinkedBlockingQueue[String]()
-    EventProviderAccess.attach(
+    recording.attach(
       chain,
       (event, details) =>
         if (event == OFProviderEvent.PROVIDER_CONFIGURATION_CHANGED) {
@@ -78,7 +85,7 @@ object MultiProviderCycleChannelSpec extends ZIOSpecDefault {
   def spec = suite("MultiProviderCycleChannelSpec")(
     test("after a second initialize() a member's STALE counts, and an earlier READY does not undo it") {
       val member = new RecordingChild("member")
-      val chain  = chainOf(member)
+      val chain  = unrecorded(member)
       blocking() {
         init(chain)
         init(chain)
@@ -91,7 +98,7 @@ object MultiProviderCycleChannelSpec extends ZIOSpecDefault {
     },
     test("a configuration change outlives a second initialize() but not a shutdown()") {
       val member = new RecordingChild("member")
-      val chain  = chainOf(member)
+      val chain  = unrecorded(member)
       val seen   = changesOf(chain)
       blocking() {
         init(chain)
@@ -162,7 +169,7 @@ object MultiProviderCycleChannelSpec extends ZIOSpecDefault {
             )
       )
       holder.set(member)
-      val chain = chainOf(member)
+      val chain = unrecorded(member)
       blocking() {
         init(chain)
         armed.set(true)
@@ -245,5 +252,5 @@ object MultiProviderCycleChannelSpec extends ZIOSpecDefault {
         )
       }
     }
-  ) @@ TestAspect.withLiveClock @@ TestAspect.timeout(60.seconds)
+  ) @@ TestAspect.withLiveClock @@ TestAspect.timeout(60.seconds) @@ recording.written
 }

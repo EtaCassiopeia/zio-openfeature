@@ -5,7 +5,7 @@ Java SDK (1.23.0) as its environment. TLC, the TLA+ model checker, explores ever
 for a small configuration, and checks a set of invariants in every state it reaches.
 
 ```sh
-curl -sSLo tla2tools.jar https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+../fetch-tools.sh   # the jars CI pins
 java -cp tla2tools.jar tlc2.TLC -workers auto -deadlock -config Lifecycle.cfg Lifecycle.tla
 ```
 
@@ -465,13 +465,12 @@ says neither way, is a tool error, never a rejection, and fails the run and both
 (`test_validate.py` checks this without the TLC jars).
 
 ```sh
-curl -sSLo tla2tools-1.8.0.jar https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
-curl -sSLo CommunityModules-deps.jar https://github.com/tlaplus/CommunityModules/releases/download/202610262215/CommunityModules-deps.jar
-python3 validate.py tla2tools-1.8.0.jar CommunityModules-deps.jar --selftest traces
-python3 validate.py tla2tools-1.8.0.jar CommunityModules-deps.jar ../../testkit/target/traces
+../fetch-tools.sh
+python3 validate.py tla2tools.jar CommunityModules-deps.jar --selftest traces
+python3 validate.py tla2tools.jar CommunityModules-deps.jar ../../testkit/target/traces
 ```
 
-Reading the traces needs the community modules' `Json`, which needs TLC 1.8.0; the model check itself stays on 1.7.4.
+Reading the traces needs the community modules' `Json`.
 `--selftest` checks the checker: the runs under `traces/accept` must be accepted and those under `traces/reject`
 rejected, among them a run recorded with shutdown's lock removed from `FeatureFlagsLive`. The `Formal model` workflow
 runs the self-test, and records these suites and validates every run (its `recorded-traces` job), on every pull
@@ -531,7 +530,7 @@ other steps are free.
 Trace validation checks the order of a run's library steps; it does not compare states, and it checks only the runs
 the suites produce. The replay checks the other direction, with states. `Generate.tla` is `Lifecycle` with every
 disjunct of `LifecycleNext` labelled by a ghost variable `act` (the action and its parameters), and `generate.py` runs
-TLC in generation mode on it (`-generate`, TLC 1.8): random behaviours of 20 states, written as one ndjson file each,
+TLC in generation mode on it (`-generate`): random behaviours of 20 states, written as one ndjson file each,
 with every variable of the model after every step. Shutdown and the scope close are held back to the last levels
 unless nothing else is enabled, so the sample is not spent in the shut-down state; that only removes choices, so every
 behaviour is a behaviour of `Lifecycle`. `generate.py` fails if an action of `LifecycleNext` has no label, and if an
@@ -553,7 +552,7 @@ a bridge that follows the event's type instead of the SDK's state must each fail
 needs no generated behaviours replays one hand-written behaviour under six planted bugs, each of which must fail it.
 
 ```sh
-python3 generate.py tla2tools-1.8.0.jar CommunityModules-deps.jar /tmp/behaviours --num 2000 --depth 20 --seed 7
+python3 generate.py tla2tools.jar CommunityModules-deps.jar /tmp/behaviours --num 2000 --depth 20 --seed 7
 cd ../.. && sbt "-Dzof.lifecycle.behaviours=/tmp/behaviours" "core/testOnly zio.openfeature.LifecycleReplaySpec"
 ```
 

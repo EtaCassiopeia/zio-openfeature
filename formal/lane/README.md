@@ -14,7 +14,7 @@ reach the new one, since the new one's `initialize()` supersedes it (CR-7). Last
 for this write, which would otherwise overwrite it.
 
 ```sh
-curl -sSLo tla2tools.jar https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+../fetch-tools.sh   # the jars CI pins
 java -cp tla2tools.jar pcal.trans -nocfg Lane.tla   # after editing the algorithm
 java -cp tla2tools.jar tlc2.TLC -workers auto -config Lane.cfg Lane.tla
 python3 witness.py tla2tools.jar
@@ -22,8 +22,8 @@ python3 mutants.py tla2tools.jar
 ```
 
 The PlusCal algorithm is in the comment at the top of `Lane.tla`, and its translation, between `BEGIN TRANSLATION`
-and `END TRANSLATION`, is checked in. After editing the algorithm, run `pcal.trans` and commit both. TLC's deadlock
-check stays **on**, unlike in the lifecycle model: a state where some thread waits forever is an error here.
+and `END TRANSLATION`, is checked in. After editing the algorithm, run `pcal.trans` from the pinned jar and commit both.
+TLC's deadlock check stays **on**, unlike in the lifecycle model: a state where some thread waits forever is an error here.
 
 ## Processes and the code
 

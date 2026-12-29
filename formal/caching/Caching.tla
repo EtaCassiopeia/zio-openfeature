@@ -111,10 +111,10 @@ end process;
 
 end algorithm; *)
 \* BEGIN TRANSLATION
-VARIABLES pv, epoch, map, promise, invalidatedAt, pc, covers, ck, floor, ran, 
+VARIABLES pc, pv, epoch, map, promise, invalidatedAt, covers, ck, floor, ran, 
           joined, got
 
-vars == << pv, epoch, map, promise, invalidatedAt, pc, covers, ck, floor, ran, 
+vars == << pc, pv, epoch, map, promise, invalidatedAt, covers, ck, floor, ran, 
            joined, got >>
 
 ProcSet == {0} \cup ({MaxCallers + k : k \in 1..MaxChanges}) \cup (Callers)

@@ -69,7 +69,7 @@ The repository carries two other kinds of tag:
 
 - **`tooling/*`** — prereleases that mirror a tool the CI downloads, such as the TLC 1.8 jar
   (`tooling/tla2tools-…`) and TLAPS (`tooling/tlapm-…`). The `Formal model` workflow names them in
-  `TRACE_TLA_TOOLS_RELEASE` and `TLAPM_RELEASE` and downloads their assets from this repository's releases. Put such a
+  `TLA_TOOLS_RELEASE` and `TLAPM_RELEASE` and downloads their assets from this repository's releases. Put such a
   tag on a parentless anchor commit, never on a commit of `main`, because the build derives its version from tags.
   Never overwrite a published asset; to move to a newer build, publish a new tag and change the pins in
   [`formal.yml`](.github/workflows/formal.yml). Both tags the workflow names exist on `origin`, each with its release;

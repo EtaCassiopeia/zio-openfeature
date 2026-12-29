@@ -8,7 +8,7 @@ often, one client per domain under the registry's semaphore, and that a provider
 registration the library never shuts down.
 
 ```sh
-curl -sSLo tla2tools.jar https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+../fetch-tools.sh   # the jars CI pins
 java -cp tla2tools.jar tlc2.TLC -workers auto -deadlock -config Registry.cfg Registry.tla
 python3 mutants.py tla2tools.jar
 ```
@@ -306,7 +306,7 @@ python3 validate.py tla2tools.jar CommunityModules-deps.jar --selftest traces
 python3 preconditions.py tla2tools.jar CommunityModules-deps.jar
 ```
 
-It needs TLC 1.8 and the community modules' `Json`, as `formal/lifecycle`'s check does. `--reached` fails when an action
+It needs the community modules' `Json`, as `formal/lifecycle`'s check does. `--reached` fails when an action
 is taken by no accepted run, but for `Lookup` (unprobed: the memoized `getClient`) and the refusals (`CreateRefused`,
 `SwapRefused`, `RollbackRefused`), which the labeler does not read. The selftest requires each fixture
 under `traces/accept` accepted and each under `traces/reject` rejected, and `preconditions.py` that deleting each guard

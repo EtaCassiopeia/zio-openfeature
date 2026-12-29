@@ -227,21 +227,17 @@ and writes the behaviour to `formal/lifecycle/choreographies/` and the script to
 `formal/lifecycle/README.md`, "Choreographies". To turn one into a regression, from the repository root:
 
 ```sh
-pin() { sed -n "s/^  $1: '\{0,1\}\([^' ]*\)'\{0,1\}$/\1/p" .github/workflows/formal.yml; }
-scripts/fetch-asset.sh "https://github.com/EtaCassiopeia/zio-openfeature/releases/download/$(pin TRACE_TLA_TOOLS_RELEASE)/tla2tools.jar" \
-  "$(pin TRACE_TLA_TOOLS_SHA256)" formal/lifecycle/tla2tools.jar
-scripts/fetch-asset.sh "https://github.com/tlaplus/CommunityModules/releases/download/$(pin COMMUNITY_MODULES_VERSION)/CommunityModules-deps.jar" \
-  "$(pin COMMUNITY_MODULES_SHA256)" formal/lifecycle/CommunityModules-deps.jar
 cd formal/lifecycle
+../fetch-tools.sh
 python3 choreography.py reach tla2tools.jar CommunityModules-deps.jar 'swap = None /\ status = "Stale"' my-race
 python3 -m unittest test_choreography
 cd ../..
 sbt "testkit/testOnly zio.openfeature.testkit.ChoreographyReplaySpec"
 ```
 
-The jars are the TLC 1.8 build and community modules CI pins, checked against their SHA-256 (`formal/.gitignore`
-keeps them out of git). The replay spec then fails once, on purpose: "the code keeps to every committed choreography"
-lists the committed scripts by name, so a new one is added to that list, which makes it a deliberate regression rather
+`fetch-tools.sh` downloads the TLA+ tools and community modules CI pins, checked against their SHA-256
+(`formal/.gitignore` keeps them out of git). The replay spec then fails once, on purpose: "the code keeps to every
+committed choreography" lists the committed scripts by name, so a new one is added to that list, which makes it a deliberate regression rather
 than a stray file.
 
 A reported race the model does not reach, or one quicker to state than to find in TLC, is written by hand in a testkit
@@ -306,10 +302,10 @@ configs and the registry, lane, caching and breaker models are small enough to r
 workflow puts its group of small lifecycle and lane checks at about 25 minutes in all, and the registry model takes under
 a second.
 
-Trace validation and the replay need TLC 1.8, which reads the traces with the community modules' `Json`. CI takes it
-from a `tooling/tla2tools-*` prerelease of this repository, and TLAPS from a `tooling/tlapm-*` one; the workflow's
-`TRACE_TLA_TOOLS_RELEASE` and `TLAPM_RELEASE` name them. The other checks use TLC 1.7.4, so running `validate.py` or
-`generate.py` with that jar will not work. A `tooling/*` tag goes on a parentless anchor commit, never on a commit of
+Every check uses TLC 1.8, and trace validation and the replay also need the community modules, whose `Json` reads the
+traces. CI takes the TLA+ tools from a `tooling/tla2tools-*` prerelease of this repository, and TLAPS from a
+`tooling/tlapm-*` one; the workflow's `TLA_TOOLS_RELEASE` and `TLAPM_RELEASE` name them, and `formal/fetch-tools.sh`
+downloads the same tools. A `tooling/*` tag goes on a parentless anchor commit, never on a commit of
 `main`; see [RELEASING.md](https://github.com/EtaCassiopeia/zio-openfeature/blob/main/RELEASING.md#tags). On a pull
 request the traces job checks the checker's fixtures and replays 2000 generated behaviours from a fixed seed, and the
 recorded-traces job validates the runs the lifecycle suites record, as on `main`, nightly and by hand; nightly the traces
@@ -325,11 +321,11 @@ summary of the `Formal model` workflow run: on a pull request that runs the work
 code a model maps), on `main`, and nightly at ten times the simulation budget.
 
 To check a model change locally, run a pull request's bounds first. These are the commands for the lifecycle and
-registry models with TLC 1.7.4; the traces and the replay have their own in `formal/lifecycle/README.md`:
+registry models; the traces and the replay have their own in `formal/lifecycle/README.md`:
 
 ```sh
 cd formal/lifecycle
-curl -sSLo tla2tools.jar https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+../fetch-tools.sh
 java -cp tla2tools.jar tlc2.TLC -workers auto -deadlock -config LifecyclePR.cfg Lifecycle.tla   # a pull request's bounds
 java -cp tla2tools.jar tlc2.TLC -workers auto -deadlock -config Lifecycle.cfg Lifecycle.tla      # main's bounds, about an hour
 python3 mutants.py tla2tools.jar

@@ -38,7 +38,6 @@ def tlc(jar, module, config):
     named = re.search(r'(?:Invariant|Action property) (\w+) is violated', out)
     if named:
         return named.group(1), out[-1500:]
-    # TLC 1.7.4 does not name the property and 1.8 does, so a config checks one temporal property per run.
-    if re.search(r'Temporal (?:properties were|property \w+ was) violated', out):
+    if re.search(r'Temporal property \w+ was violated', out):
         return 'temporal', out[-1500:]
     return ('ok' if 'Model checking completed. No error has been found.' in out else 'error'), out[-1500:]

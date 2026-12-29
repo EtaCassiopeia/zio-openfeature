@@ -161,18 +161,17 @@ permissions:
 env:
   # As in ci.yml: a job that Maven Central rate-limits fails with an error that names the 429, not at its timeout.
   COURSIER_MAX_THROTTLE_WAIT: 60s
-  TLA_TOOLS_VERSION: v1.7.4
-  TLA_TOOLS_SHA256: 936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
-  # Trace validation reads the traces with the community modules' Json, which needs TLC 1.8. Upstream has no
-  # immutable 1.8 artifact: it re-publishes the v1.8.0 prerelease asset on every build, and Central purges its
-  # 1.8.0-SNAPSHOT builds after about 90 days. So the jar comes from this repository's own prerelease, a mirror of
-  # one verified build. Its release notes give the provenance: upstream commit, Central build and verification.
-  # To move to a newer build: verify its distribution jar with `validate.py --selftest traces` and
-  # `preconditions.py`, publish it as a new `tooling/tla2tools-<version>` prerelease, and change both lines below.
+  # The TLA+ tools (TLC, SANY, the PlusCal translator) for every job. Upstream has no immutable 1.8 artifact: it
+  # replaces the v1.8.0 release's jar on every build, and Central purges its 1.8.0-SNAPSHOT builds after about 90 days.
+  # So the jar comes from this repository's own prerelease, a mirror of one verified build. Its release notes give the
+  # provenance: upstream commit, Central build and verification.
+  # To move to a newer build: re-translate the PlusCal models with it (formal/lane, circuitbreaker and caching; the
+  # jobs below fail on a stale translation), publish it as a new `tooling/tla2tools-<version>` prerelease, change both
+  # lines below, and run this workflow by hand on the branch, which checks the full bounds.
   # Never overwrite a published asset. Put the prerelease's tag on a parentless anchor commit, never on a commit of
   # main: the build derives its version from tags.
-  TRACE_TLA_TOOLS_RELEASE: tooling/tla2tools-1.8.0-20261102.144740-119
-  TRACE_TLA_TOOLS_SHA256: 8f719a6126a0922cf5a243f6c0ce73193b5c2e0a4e4cd29288ecc57a547f629d
+  TLA_TOOLS_RELEASE: tooling/tla2tools-1.8.0-20261227.015413-151
+  TLA_TOOLS_SHA256: 660e7b331afbf57249801377f8352d12d953c838bf94e1dedd6b4c42bc6766c8
   # TLAPS for the proofs (LifecycleProofs.tla). Upstream has no immutable artifact: it re-publishes the 1.6.0-pre
   # prerelease asset on pushes to its main branch. So the tarball comes from this repository's own prerelease, a mirror
   # of one build, whose release notes give the provenance. To move to a newer build: publish it as a new
@@ -201,7 +200,7 @@ jobs:
           distribution: 'temurin'
       - name: Download the TLA+ tools
         run: |
-          scripts/fetch-asset.sh "https://github.com/tlaplus/tlaplus/releases/download/${TLA_TOOLS_VERSION}/tla2tools.jar" "${TLA_TOOLS_SHA256}" tla2tools.jar
+          scripts/fetch-asset.sh "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TLA_TOOLS_RELEASE}/tla2tools.jar" "${TLA_TOOLS_SHA256}" tla2tools.jar
       - name: Check the lifecycle model
         working-directory: formal/lifecycle
         env:
@@ -234,7 +233,7 @@ jobs:
           distribution: 'temurin'
       - name: Download the TLA+ tools
         run: |
-          scripts/fetch-asset.sh "https://github.com/tlaplus/tlaplus/releases/download/${TLA_TOOLS_VERSION}/tla2tools.jar" "${TLA_TOOLS_SHA256}" tla2tools.jar
+          scripts/fetch-asset.sh "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TLA_TOOLS_RELEASE}/tla2tools.jar" "${TLA_TOOLS_SHA256}" tla2tools.jar
       # Recovery: the temporal properties under FairSpec, on Liveness.cfg's small bounds and without symmetry, which
       # TLC's liveness checking does not support soundly.
       - name: Check the lifecycle model's recovery properties
@@ -266,7 +265,7 @@ jobs:
           distribution: 'temurin'
       - name: Download the TLA+ tools
         run: |
-          scripts/fetch-asset.sh "https://github.com/tlaplus/tlaplus/releases/download/${TLA_TOOLS_VERSION}/tla2tools.jar" "${TLA_TOOLS_SHA256}" tla2tools.jar
+          scripts/fetch-asset.sh "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TLA_TOOLS_RELEASE}/tla2tools.jar" "${TLA_TOOLS_SHA256}" tla2tools.jar
       # Providers whose shutdown() throws or hangs (Shutdowns.cfg): every invariant, on the liveness bounds; and the
       # teardown still ends against a hung shutdown (ShutdownsLiveness.cfg).
       - name: Check the lifecycle model with providers whose shutdown throws or hangs
@@ -296,7 +295,7 @@ jobs:
           distribution: 'temurin'
       - name: Download the TLA+ tools
         run: |
-          scripts/fetch-asset.sh "https://github.com/tlaplus/tlaplus/releases/download/${TLA_TOOLS_VERSION}/tla2tools.jar" "${TLA_TOOLS_SHA256}" tla2tools.jar
+          scripts/fetch-asset.sh "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TLA_TOOLS_RELEASE}/tla2tools.jar" "${TLA_TOOLS_SHA256}" tla2tools.jar
       # The event lane (formal/lane): the checked-in translation must match the PlusCal, then ordering, deadlock freedom
       # and no dropped emission (Lane.cfg), the documented limits (witness.py) and the bugs the lane's design excludes
       # (mutants.py). About half an hour, nearly all of it Lane.cfg.
@@ -332,7 +331,7 @@ jobs:
           distribution: 'temurin'
       - name: Download the TLA+ tools
         run: |
-          scripts/fetch-asset.sh "https://github.com/tlaplus/tlaplus/releases/download/${TLA_TOOLS_VERSION}/tla2tools.jar" "${TLA_TOOLS_SHA256}" tla2tools.jar
+          scripts/fetch-asset.sh "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TLA_TOOLS_RELEASE}/tla2tools.jar" "${TLA_TOOLS_SHA256}" tla2tools.jar
       - name: Check that the model catches each fixed lifecycle bug and each progress bug
         working-directory: formal/lifecycle
         run: python3 mutants.py ../../tla2tools.jar
@@ -375,7 +374,7 @@ jobs:
         uses: sbt/setup-sbt@v1
       - name: Download the TLA+ tools and community modules
         run: |
-          scripts/fetch-asset.sh "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TRACE_TLA_TOOLS_RELEASE}/tla2tools.jar" "${TRACE_TLA_TOOLS_SHA256}" tla2tools.jar
+          scripts/fetch-asset.sh "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TLA_TOOLS_RELEASE}/tla2tools.jar" "${TLA_TOOLS_SHA256}" tla2tools.jar
           scripts/fetch-asset.sh "https://github.com/tlaplus/CommunityModules/releases/download/${COMMUNITY_MODULES_VERSION}/CommunityModules-deps.jar" "${COMMUNITY_MODULES_SHA256}" CommunityModules-deps.jar
       - name: Check that the checker reports a TLC that cannot run as a tool error, and the generator's never-generated rule
         working-directory: formal/lifecycle
@@ -532,7 +531,7 @@ jobs:
         uses: sbt/setup-sbt@v1
       - name: Download the TLA+ tools and community modules
         run: |
-          scripts/fetch-asset.sh "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TRACE_TLA_TOOLS_RELEASE}/tla2tools.jar" "${TRACE_TLA_TOOLS_SHA256}" tla2tools.jar
+          scripts/fetch-asset.sh "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TLA_TOOLS_RELEASE}/tla2tools.jar" "${TLA_TOOLS_SHA256}" tla2tools.jar
           scripts/fetch-asset.sh "https://github.com/tlaplus/CommunityModules/releases/download/${COMMUNITY_MODULES_VERSION}/CommunityModules-deps.jar" "${COMMUNITY_MODULES_SHA256}" CommunityModules-deps.jar
       - name: Record the lifecycle test suites' runs
         env:
@@ -610,7 +609,7 @@ jobs:
         uses: sbt/setup-sbt@v1
       - name: Download the TLA+ tools and community modules
         run: |
-          scripts/fetch-asset.sh "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TRACE_TLA_TOOLS_RELEASE}/tla2tools.jar" "${TRACE_TLA_TOOLS_SHA256}" tla2tools.jar
+          scripts/fetch-asset.sh "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TLA_TOOLS_RELEASE}/tla2tools.jar" "${TLA_TOOLS_SHA256}" tla2tools.jar
           scripts/fetch-asset.sh "https://github.com/tlaplus/CommunityModules/releases/download/${COMMUNITY_MODULES_VERSION}/CommunityModules-deps.jar" "${COMMUNITY_MODULES_SHA256}" CommunityModules-deps.jar
       - name: Check that the checker accepts and rejects its fixtures, and that each guard is exercised by one
         working-directory: formal/acquire
@@ -665,7 +664,7 @@ jobs:
         uses: sbt/setup-sbt@v1
       - name: Download the TLA+ tools and community modules
         run: |
-          scripts/fetch-asset.sh "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TRACE_TLA_TOOLS_RELEASE}/tla2tools.jar" "${TRACE_TLA_TOOLS_SHA256}" tla2tools.jar
+          scripts/fetch-asset.sh "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TLA_TOOLS_RELEASE}/tla2tools.jar" "${TLA_TOOLS_SHA256}" tla2tools.jar
           scripts/fetch-asset.sh "https://github.com/tlaplus/CommunityModules/releases/download/${COMMUNITY_MODULES_VERSION}/CommunityModules-deps.jar" "${COMMUNITY_MODULES_SHA256}" CommunityModules-deps.jar
       - name: Check that the checker accepts and rejects its fixtures, and that each guard is exercised by one
         working-directory: formal/registry
@@ -739,7 +738,7 @@ jobs:
           distribution: 'temurin'
       - name: Download the TLA+ tools
         run: |
-          scripts/fetch-asset.sh "https://github.com/tlaplus/tlaplus/releases/download/${TLA_TOOLS_VERSION}/tla2tools.jar" "${TLA_TOOLS_SHA256}" tla2tools.jar
+          scripts/fetch-asset.sh "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TLA_TOOLS_RELEASE}/tla2tools.jar" "${TLA_TOOLS_SHA256}" tla2tools.jar
       - name: Check the circuit breaker model
         working-directory: formal/circuitbreaker
         run: |
@@ -792,7 +791,7 @@ jobs:
           distribution: 'temurin'
       - name: Download the TLA+ tools
         run: |
-          scripts/fetch-asset.sh "https://github.com/tlaplus/tlaplus/releases/download/${TLA_TOOLS_VERSION}/tla2tools.jar" "${TLA_TOOLS_SHA256}" tla2tools.jar
+          scripts/fetch-asset.sh "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TLA_TOOLS_RELEASE}/tla2tools.jar" "${TLA_TOOLS_SHA256}" tla2tools.jar
       - name: Check the cache model
         working-directory: formal/caching
         run: |

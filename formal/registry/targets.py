@@ -2,7 +2,7 @@
 
 Usage: python3 targets.py <tla2tools.jar> <CommunityModules-deps.jar> <out dir>
 
-Each target is a statement in Targets.tla that a step never happens, checked by TLC (1.8) on `GSpec` with the
+Each target is a statement in Targets.tla that a step never happens, checked by TLC on `GSpec` with the
 target's topology and the smallest constants that reach it. Its counterexample is written to
 `<out dir>/<topology>/target-<name>.ndjson` in the format `generate.py` writes (the replay reads a behaviour's topology
 from that path segment). A statement TLC finds no counterexample to is reported by name and fails the run: the shape

@@ -1,7 +1,7 @@
 package zio.openfeature.internal
 
 import java.util.{ArrayList, Collections, HashMap}
-import java.util.concurrent.{Callable, CountDownLatch, Executors}
+import java.util.concurrent.{Callable, CountDownLatch, ExecutionException, Executors, Future}
 import java.util.function.{BiFunction, Function => JFunction}
 
 import dev.openfeature.sdk.{
@@ -23,7 +23,7 @@ import dev.openfeature.sdk.{
   ProviderState,
   TrackingEventDetails => OFTrackingEventDetails
 }
-import dev.openfeature.sdk.exceptions.GeneralError
+import dev.openfeature.sdk.exceptions.{FatalError, GeneralError, OpenFeatureError}
 import dev.openfeature.sdk.multiprovider.{MultiProvider, MultiProviderMetadata, Strategy => SdkStrategy}
 import zio.openfeature.MultiProviderStrategy
 
@@ -57,7 +57,8 @@ import scala.util.Try
   *
   * It calls its children's `initialize()` itself, as the SDK's `MultiProvider` would, because it has to know where each
   * call is: a child that has not started when the chain is shut down is not initialized any more, and one that comes up
-  * after that is shut down by the chain's next `shutdown()`.
+  * after that is shut down by the chain's next `shutdown()`. Unlike the SDK's, its `initialize()` fails with a member's
+  * own exception, a fatal one before any other.
   */
 final private[openfeature] class LongAwareMultiProvider(
   providers: java.util.List[OFFeatureProvider],
@@ -195,8 +196,8 @@ final private[openfeature] class LongAwareMultiProvider(
     }
   }
 
-  // What the SDK's `initialize` does: every member at once, on a pool of at most `INIT_THREADS_COUNT` threads, and the
-  // first failure in member order thrown in its ExecutionException.
+  // As the SDK's `initialize` does, every member at once, on a pool of at most `INIT_THREADS_COUNT` threads. Unlike it,
+  // a failure is thrown as the member's own exception, so the SDK sees a fatal one for what it is.
   private def initializeMembers(cycle: Cycle, ctx: OFEvaluationContext, domain: String): Unit = {
     val members   = children.asScala.toList
     val originals = new ArrayList[OFMetadata](members.size)
@@ -206,15 +207,46 @@ final private[openfeature] class LongAwareMultiProvider(
       members.zipWithIndex.foreach { case (member, index) =>
         tasks.add(() => initializeMember(cycle, member, index, ctx, domain))
       }
-      val pool = Executors.newFixedThreadPool(math.min(MultiProvider.INIT_THREADS_COUNT, members.size))
-      try pool.invokeAll(tasks).asScala.foreach(_.get())
-      finally pool.shutdown()
+      val pool  = Executors.newFixedThreadPool(math.min(MultiProvider.INIT_THREADS_COUNT, members.size))
+      val calls =
+        try pool.invokeAll(tasks).asScala.toList
+        finally pool.shutdown()
+      failStart(cycle, calls.flatMap(initializeFailure))
     }
     metadata = MultiProviderMetadata
       .builder()
       .name(MultiProvider.getNAME)
       .originalMetadata(Collections.unmodifiableList(originals))
       .build()
+  }
+
+  // What a member's initialize() threw, without the pool's ExecutionException around it: one of the member's own stays.
+  // The SDK catches `Exception` around a provider's initialize(), so anything else leaves as the cause of one.
+  private def initializeFailure(call: Future[Unit]): Option[Throwable] =
+    try { call.get(); None }
+    catch {
+      case e: ExecutionException =>
+        e.getCause match {
+          case own: Exception => Some(own)
+          case _              => Some(e)
+        }
+    }
+
+  // The chain's outcome is its worst member's, so a fatal one comes before any other failure. The others are attached
+  // to it as suppressed.
+  private def failStart(cycle: Cycle, failures: List[Throwable]): Unit =
+    if (failures.nonEmpty) {
+      val fatal = failures.find(isFatal).orElse(reportedFatal(cycle))
+      rethrowFirst(fatal.toList ::: failures)(identity)
+    }
+
+  // A member that came up and then reported FATAL: nothing was thrown for it, and another member's failure must not
+  // make the chain's outcome any better.
+  private def reportedFatal(cycle: Cycle): Option[Throwable] = {
+    val report = lock.synchronized {
+      cycle.members.indices.find(i => cycle.members(i) == ProviderState.FATAL).map(i => cycle.reports(i))
+    }
+    report.map(r => new FatalError(r.message.getOrElse("a member of the multi-provider chain reported FATAL")))
   }
 
   // A member that was waiting for a thread when the chain was shut down is refused: it would come up after its own
@@ -683,6 +715,12 @@ private[openfeature] object LongAwareMultiProvider {
   // The chains whose member is being shut down on this thread, innermost first.
   private val shuttingDown: ThreadLocal[List[LongAwareMultiProvider]] =
     ThreadLocal.withInitial[List[LongAwareMultiProvider]](() => Nil)
+
+  // The SDK's own test for a failure that is final.
+  private def isFatal(failure: Throwable): Boolean = failure match {
+    case e: OpenFeatureError => e.getErrorCode == OFErrorCode.PROVIDER_FATAL
+    case _                   => false
+  }
 
   // Called holding an outer chain's `lock`; a chain's members are fixed when it is built, so the order never reverses.
   private def leftUp(member: OFFeatureProvider): Boolean = member match {

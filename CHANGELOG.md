@@ -148,6 +148,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   layer's release return, while that release still ran. The attempt's caller now does the release, before the next
   attempt, the outcome or the layer's release, and the attempt fails with `verify`'s or `acquire`'s own error
   (`docs/providers.md`).
+- **A `fromAcquireAsync` layer now initializes the acquired provider and the fresh fallback for its domain** (#1206).
+  The library initialized the composed stack with `initialize(context)`, so a domain-scoped provider set itself up as
+  if for the default client. It now calls `initialize(context, domain)`, with `null` without a domain, as the SDK
+  does. **Behaviour change:** a provider that overrides only the two-argument `initialize` is now initialized when
+  `compose` returns it bare; an error it throws there ends in `Failed` with the fallback serving, where the state was
+  `Live`.
 - **A transaction keeps one value per flag and kind of read** (#1156, #1157). Two fibers that read a key at the same
   time could each be served their own provider answer, and a read of a key as another type replaced the value already
   cached for it, so a later read could get a different one. The first value recorded now wins: the other read is served
@@ -209,6 +215,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a `Scope` of its own, as `acquire`'s provider does, closed after the stack holding it is shut down: right away for a
   stack that does not make it into service, at layer release for the one that does, whether or not the instance
   owns its API (`docs/providers.md`).
+- **A registry no longer initializes a `multiProvider` chain again after a member failed with `PROVIDER_FATAL`**
+  (#1199). The member's failure reached the SDK inside an `ExecutionException`, so the chain was `Error` rather than
+  `Fatal`, and every `getClient` ran the member's `initialize()` again. **Behaviour change:** a chain that fails to start
+  throws the member's own exception (the first fatal one, or else the first failure, with the others suppressed), so
+  code that calls `initialize()` itself or reads `onConstructionError` no longer sees an `ExecutionException`. A
+  registry no longer retries a chain with a fatal member, and an async build of one is `Fatal` instead of `Error`.
 - **A `multiProvider` chain shut down while it initializes no longer ends `Ready`** (#1189). Its `initialize()` carried
   on and reported `Ready` over members that were shut down, so a build retried after its `initTimeout` could serve that
   chain. A member it attached to after the shutdown kept its event channel taken, so a build on that member alone was

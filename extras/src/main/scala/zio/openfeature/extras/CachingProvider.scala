@@ -16,7 +16,7 @@ import dev.openfeature.sdk.exceptions.FatalError
 import zio._
 import zio.cache.{Cache, CacheStats, Lookup}
 import zio.openfeature.FeatureFlagError
-import zio.openfeature.internal.{OrderedEmitter, ProviderCalls}
+import zio.openfeature.internal.{OrderedEmitter, ProviderCalls, StatusAfterInit}
 import java.util.concurrent.atomic.AtomicBoolean
 import scala.jdk.CollectionConverters._
 
@@ -150,7 +150,8 @@ final class CachingProvider private (
   val config: CachingConfig,
   private val cache: Cache[CacheKey, Throwable, ProviderEvaluation[Any]],
   private val runtime: Runtime[Any]
-) extends EventProvider {
+) extends EventProvider
+    with StatusAfterInit {
 
   // No name while the wrapped provider has none, as a MultiProvider before it has initialized, or a wrapper around one:
   // null, which the library reads as a name still to come, rather than a throw or a name built around "null".
@@ -162,6 +163,10 @@ final class CachingProvider private (
 
   @scala.annotation.nowarn("msg=deprecated")
   override def getState: ProviderState = underlying.getState
+
+  override private[openfeature] def statusAfterInit: Option[StatusAfterInit.Status] = StatusAfterInit.of(underlying)
+
+  override private[openfeature] def statesStatus: Boolean = StatusAfterInit.isStatedBy(underlying)
 
   // Forward the delegate's provider hooks and tracking so wrapping a provider in caching doesn't silently drop its
   // telemetry/validation hooks or discard `track` events (spec: a decorator must not swallow these).

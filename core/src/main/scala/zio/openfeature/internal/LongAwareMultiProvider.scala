@@ -46,13 +46,14 @@ import scala.util.Try
   * It also does what the specification's Multi-Provider appendix asks of a multi-provider's status, which the SDK's
   * `MultiProvider` (1.23.0) does not: it never attaches to its children, so their events went nowhere. Each child that
   * is an `EventProvider` is attached while the chain is initialized; its status is tracked the way the SDK tracks a
-  * provider's (`NOT_READY`, then `READY` once initialization succeeds, then whatever its events say), and the chain's
-  * own status is the worst of them, by the appendix's precedence `FATAL` > `NOT_READY` > `ERROR` > `STALE` > `READY`. A
-  * child's status event is re-emitted, with that child's details, only when it changes the chain's status; a
-  * configuration change is re-emitted either way, unless the chain was shut down since. `getState` reports the chain's
-  * status. A chain shut down and initialized again, as a retry of a failed initialization does, keeps forwarding its
-  * children's events. Its children shut down at the same time, so one whose `shutdown()` never returns keeps none of
-  * the others from shutting down.
+  * provider's (`NOT_READY`, then `READY` once its own `initialize()` succeeds, then whatever its events say), and the
+  * chain's own status is the worst of them, by the appendix's precedence `FATAL` > `NOT_READY` > `ERROR` > `STALE` >
+  * `READY`. So a chain can come up in another status than `READY`, which it states in [[statusAfterInit]]. A child's
+  * status event is re-emitted, with that child's details, only when it changes the chain's status; a configuration
+  * change is re-emitted either way, unless the chain was shut down since. `getState` reports the chain's status. A
+  * chain shut down and initialized again, as a retry of a failed initialization does, keeps forwarding its children's
+  * events. Its children shut down at the same time, so one whose `shutdown()` never returns keeps none of the others
+  * from shutting down.
   *
   * It calls its children's `initialize()` itself, as the SDK's `MultiProvider` would, because it has to know where each
   * call is: a child that has not started when the chain is shut down is not initialized any more, and one that comes up
@@ -61,7 +62,8 @@ import scala.util.Try
 final private[openfeature] class LongAwareMultiProvider(
   providers: java.util.List[OFFeatureProvider],
   strategy: MultiProviderStrategy.Strategy
-) extends MultiProvider(providers, MultiProviderStrategy.toSdk(strategy)) {
+) extends MultiProvider(providers, MultiProviderStrategy.toSdk(strategy))
+    with StatusAfterInit {
 
   import LongAwareMultiProvider._
 
@@ -121,13 +123,15 @@ final private[openfeature] class LongAwareMultiProvider(
         catch { case s: Throwable => if (s ne e) e.addSuppressed(s) }
         throw e
     }
-    // Initialization succeeding makes every child READY, as the SDK does for a provider whatever it emitted meanwhile,
-    // so a child's status event during it is not re-emitted. Nor is the chain's READY: the SDK reports it once this
-    // returns.
+    // The status is what the members have reported since each came up. It is not re-emitted here: the SDK writes READY
+    // once this returns, over anything emitted before, so whoever called this asks for the status then. A call that
+    // joined a running one and returns after it changes nothing: the owner has been told of every change since.
     val overtaken = lock.synchronized {
       if (!cycle.ended) {
-        cycle.setAll(ProviderState.READY)
-        cycle.running = true
+        if (!cycle.running) {
+          cycle.running = true
+          cycle.state = aggregateOf(cycle.members.toSeq)
+        }
         cycle.initializing -= 1
       }
       cycle.ended
@@ -213,9 +217,22 @@ final private[openfeature] class LongAwareMultiProvider(
   ): Unit = {
     if (lock.synchronized(cycle.ended)) throw new ManagedProvider.ShutDownBeforeInitialize(member)
     member.initialize(ctx, domain)
-    // Marked on the current cycle, not this call's: a member that a newer initialization has taken over is that one's
-    // to shut down.
-    lock.synchronized { if (current.ended) current.upSince(index) = true }
+    lock.synchronized {
+      // Marked on the current cycle, not this call's: a member that a newer initialization has taken over is that one's
+      // to shut down.
+      if (current.ended) current.upSince(index) = true
+      // The member is READY now whatever it reported before, as the SDK has it for a provider on its own. Once: a
+      // second return, of a member started twice, must not undo what it has reported since the first.
+      if (!cycle.returned(index)) {
+        cycle.returned(index) = true
+        cycle.members(index) = ProviderState.READY
+        if (attachedTo(index))
+          StatusAfterInit.of(member).foreach { status =>
+            cycle.members(index) = status.state
+            cycle.reports(index) = status
+          }
+      }
+    }
   }
 
   // The first call of a cycle shuts every member down. A later one shuts down only the members that have come up since:
@@ -343,6 +360,19 @@ final private[openfeature] class LongAwareMultiProvider(
   // domain too: the SDK would otherwise bind it to a second one and never initialize the member for it.
   override def isDomainScoped(): Boolean = children.asScala.exists(_.isDomainScoped())
 
+  override private[openfeature] def statesStatus: Boolean = true
+
+  // With the details of the first member in that status.
+  override private[openfeature] def statusAfterInit: Option[StatusAfterInit.Status] = lock.synchronized {
+    val cycle = current
+    if (!cycle.running) None
+    else
+      cycle.members.indices
+        .find(i => cycle.members(i) == cycle.state)
+        .flatMap(i => Option(cycle.reports(i)))
+        .orElse(Some(StatusAfterInit.Status(cycle.state, null, None)))
+  }
+
   // Called holding `lock`.
   private def detach(index: Int): Unit =
     if (attachedTo(index)) {
@@ -355,23 +385,27 @@ final private[openfeature] class LongAwareMultiProvider(
   private def onChildEvent(cycle: Cycle, index: Int, event: OFProviderEvent, details: ProviderEventDetails): Unit =
     event match {
       case OFProviderEvent.PROVIDER_CONFIGURATION_CHANGED =>
-        // Still true after a new initialization, unless the member was shut down in between and has loaded its flags
-        // again. On the current cycle's lane: this event's own cycle may have been replaced, and its lane closed.
-        lock.synchronized(if (current.running && cycle.after == shutDowns) current.lane.enqueue(event, details))
+        // Also while the chain initializes: nothing repeats a lost change, as the SDK's READY makes up for a lost
+        // status. Still true after a new initialization, unless the member was shut down in between and has loaded its
+        // flags again. On the current cycle's lane: this event's own cycle may have been replaced, and its lane closed.
+        lock.synchronized(if (!current.ended && cycle.after == shutDowns) current.lane.enqueue(event, details))
       case status =>
         // Read outside `lock`: the details are the member's.
-        val reported = status match {
+        val state = status match {
           case OFProviderEvent.PROVIDER_READY                                             => ProviderState.READY
           case OFProviderEvent.PROVIDER_STALE                                             => ProviderState.STALE
           case _ if details != null && details.getErrorCode == OFErrorCode.PROVIDER_FATAL => ProviderState.FATAL
           case _                                                                          => ProviderState.ERROR
         }
+        val report = StatusAfterInit.Status(state, details, Option(details).flatMap(d => Option(d.getMessage)))
         lock.synchronized {
-          // A status from before the chain was initialized again is superseded by that initialization.
-          if ((cycle eq current) && cycle.running) {
-            cycle.members(index) = reported
+          // A status from before the chain was initialized again is superseded by that initialization, and one from
+          // before the member's own initialize() returned by that return.
+          if ((cycle eq current) && cycle.returned(index)) {
+            cycle.members(index) = state
+            cycle.reports(index) = report
             val next = aggregateOf(cycle.members.toSeq)
-            if (next != cycle.state) {
+            if (cycle.running && next != cycle.state) {
               cycle.state = next
               eventFor(next).foreach(cycle.lane.enqueue(_, details))
             }
@@ -586,17 +620,15 @@ private[openfeature] object LongAwareMultiProvider {
     var ended = false
     // The initialize() calls of this cycle that have not succeeded yet.
     var initializing = 0
-    // Every member initialized, and not shut down. Members' events are re-emitted only then.
+    // Every member initialized, and not shut down. Members' status events are re-emitted only then.
     var running                       = false
     var state: ProviderState          = ProviderState.NOT_READY
     val members: Array[ProviderState] = Array.fill[ProviderState](size)(ProviderState.NOT_READY)
+    // Whether the member's initialize() has returned, and the last status it reported since; `null` before one.
+    val returned: Array[Boolean]               = Array.fill(size)(false)
+    val reports: Array[StatusAfterInit.Status] = Array.fill[StatusAfterInit.Status](size)(null)
     // initialize() succeeded after the chain was shut down, and nothing has shut the member down since.
     val upSince: Array[Boolean] = Array.fill(size)(false)
-
-    def setAll(to: ProviderState): Unit = {
-      members.indices.foreach(members(_) = to)
-      state = to
-    }
   }
 
   /** One round of member shutdowns in `cycle`: the members at `due`. `ends` when the call that made it ended the cycle.

@@ -321,7 +321,7 @@ final private class FeatureFlagRegistryLive(
         // An async registry hands the client out at once; it reports its own status while the provider starts.
         .tap(client =>
           ZIO
-            .unless(config.initMode == InitMode.Async)(awaitReady(client))
+            .unless(config.initMode == InitMode.Async)(awaitReady(client, provider))
             .tapError(_ =>
               releaseReplacedFailure(domain, provider) *> ZIO.succeed(lastFailed.put(domain, (provider, client)))
             )
@@ -359,20 +359,25 @@ final private class FeatureFlagRegistryLive(
     *
     * Polls on the live clock rather than the environment's: registry construction must stay bounded inside zio-test
     * suites whose TestClock is frozen. The loop is bounded by the init timeout.
+    *
+    * A provider that came up in an error state reads Ready for a moment first: the SDK writes READY for every
+    * `initialize()` that returns.
     */
-  private def awaitReady(client: FeatureFlags): IO[FeatureFlagError, Unit] = {
+  private def awaitReady(client: FeatureFlags, provider: OFFeatureProvider): IO[FeatureFlagError, Unit] = {
     val pollMillis = FeatureFlagRegistry.AwaitReadyPollInterval.toMillis
     val maxPolls   = math.max(1L, config.initTimeout.toMillis / pollMillis)
 
+    val failed = ZIO.fail(
+      FeatureFlagError.ProviderInitializationFailed(
+        new IllegalStateException("Provider entered an error state during initialization")
+      )
+    )
+
     val check: IO[FeatureFlagError, Option[Unit]] = client.providerStatus.flatMap {
-      case ProviderStatus.Ready | ProviderStatus.Stale => ZIO.some(())
-      case ProviderStatus.Fatal | ProviderStatus.Error =>
-        ZIO.fail(
-          FeatureFlagError.ProviderInitializationFailed(
-            new IllegalStateException("Provider entered an error state during initialization")
-          )
-        )
-      case _ => ZIO.none
+      case ProviderStatus.Ready | ProviderStatus.Stale =>
+        if (ManagedProvider.existing(provider).exists(_.cameUpFailed)) failed else ZIO.some(())
+      case ProviderStatus.Fatal | ProviderStatus.Error => failed
+      case _                                           => ZIO.none
     }
 
     def loop(remaining: Long): IO[FeatureFlagError, Unit] =

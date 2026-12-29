@@ -15,7 +15,7 @@ import dev.openfeature.sdk.{
 import dev.openfeature.sdk.exceptions.{FatalError, GeneralError}
 import zio._
 import zio.openfeature.FeatureFlagError
-import zio.openfeature.internal.{OrderedEmitter, ProviderCalls, Timeouts}
+import zio.openfeature.internal.{OrderedEmitter, ProviderCalls, StatusAfterInit, Timeouts}
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Policy for how the circuit breaker reacts to `STALE` provider state. */
@@ -162,7 +162,8 @@ final class CircuitBreakerProvider private (
   val config: CircuitBreakerProviderConfig,
   private[extras] val breaker: CircuitBreaker,
   private val runtime: Runtime[Any]
-) extends EventProvider {
+) extends EventProvider
+    with StatusAfterInit {
 
   // No name while the wrapped provider has none, as a MultiProvider before it has initialized, or a wrapper around one:
   // null, which the library reads as a name still to come, rather than a throw or a name built around "null".
@@ -183,6 +184,10 @@ final class CircuitBreakerProvider private (
     case _: CircuitState.Open          => ProviderState.ERROR
     case _: CircuitState.HalfOpen      => ProviderState.STALE
   }
+
+  override private[openfeature] def statusAfterInit: Option[StatusAfterInit.Status] = StatusAfterInit.of(underlying)
+
+  override private[openfeature] def statesStatus: Boolean = StatusAfterInit.isStatedBy(underlying)
 
   // Every emission of this wrapper, forwarded or its own, goes through one lane, so the SDK applies them in the order
   // they were decided here.

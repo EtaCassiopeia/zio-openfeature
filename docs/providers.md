@@ -60,7 +60,7 @@ the field name: `withoutEvaluationTimeout`, `withAsyncInit` and `withSyncInit`, 
 |  | Sync (`fromProvider`, default) | Async (`fromProviderAsync`) |
 |:--|:--|:--|
 | The layer is ready | once the provider is `Ready` or `Stale` | at once; evaluations fail with `ProviderNotReady` until then |
-| Slower than `initTimeout` | fails with a `TimeoutException` | status `Fatal`, `Error` event with `ProviderFatal` |
+| Slower than `initTimeout` | fails with a `TimeoutException` | status `Fatal`, `Error` event with `ProviderFatal`; not for a provider that has initialized and reports an error |
 | `initialize()` fails | fails with a `GeneralError` (`FatalError` for a fatal outcome) carrying the provider's message | status `Error`, then `Fatal` once `initTimeout` passes, unless the provider became ready first |
 
 Either way the provider is shut down once it has failed, unless the library is reusing a provider you registered, or
@@ -186,14 +186,21 @@ The strategy decides when the chain moves on:
   `MultiProviderStrategy.FirstSuccessful`. For `track` in a chain, see [Tracking](tracking.md);
   for a `DeferredProvider` member, see [Extras](extras.md#deferred-provider).
 - The chain's status is the worst of its members' (`Fatal`, then `NotReady`, `Error`, `Stale`, `Ready`), as the
-  specification's Multi-Provider appendix prescribes. Once the chain has initialized, a member's `READY`, `STALE` or
-  `ERROR` event reaches your handlers, with that member's details, only when it changes the chain's status; its
-  configuration changes always do. Under `firstSuccessful` one `Fatal` member therefore makes the whole chain `Fatal`,
+  specification's Multi-Provider appendix prescribes. A member's `READY`, `STALE` or `ERROR` event counts from the moment
+  its own `initialize()` has returned, also while another member is still starting. Once the chain has initialized, it
+  reaches your handlers, with that member's details, only when it changes the chain's status; a member's configuration
+  changes always do, also during the start. Under `firstSuccessful` one `Fatal` member therefore makes the whole chain `Fatal`,
   although another member could answer. A member that sends no events (not an `EventProvider`, such as a
   `DeferredProvider`) counts as `Ready` once the chain has initialized. This also holds once a failed initialization
   of the chain has been retried, for example by a registry's next `getClient`. A status a member reported before the
   chain was initialized again no longer changes the chain's status, however late it is delivered. A late configuration
   change still reaches your handlers, unless the chain was shut down in between.
+- A chain can therefore come up in another status than `Ready`. A sync build then fails when a member is in `ERROR` or
+  `FATAL` by the time the last one has started, with that member's message, as it does for a single provider. Use
+  `fromProviderAsync` to start anyway: the status is `Error`, evaluations are answered, and it recovers with the member.
+  `setProvider` to such a chain succeeds, and the status is `Error` or `Fatal`. Your ready handlers may run as well,
+  since the Java SDK reports `READY` for every `initialize()` that returns: go by `providerStatus`. A chain you register
+  with the Java SDK yourself reads `READY` there until its status next changes, although its `getState` is right.
 - A chain passes its events on one at a time, in the order its status changed, whichever members caused the changes, so
   `providerStatus` ends on the chain's last status. None is passed on once the `shutdown()`, or the next `initialize()`,
   that ended them has returned, unless one is held up for more than 3 seconds or that call was interrupted. For the
@@ -252,7 +259,7 @@ The layer's error type is `Nothing`: a real provider that never comes up is retr
 | Argument | Meaning |
 |:--|:--|
 | `acquire` | Builds the real provider. The library shuts down every provider it returns, exactly once, so don't call `shutdown()` from a finalizer. Its `Scope` is for the provider's other resources, and closes after that `shutdown()` has returned, even one that outlasts the OpenFeature SDK's 3 s wait (up to 15 s). |
-| `fallback` | Builds a fallback; runs again for the swap, so return a fresh instance each time. Its `Scope` is for that instance's resources: the layer's for the first fallback, and its own for the fresh one, which closes after that fallback's `shutdown()`. |
+| `fallback` | Builds a fallback; runs again for the swap, so return a fresh instance each time. Its `Scope` is for that instance's resources: the layer's for the first fallback, and its own for the fresh one, which closes after that fallback's `shutdown()`. It must not fail: the layer dies when the fallback does not start, also when it is a chain with a member in `ERROR` or `FATAL`. |
 | `config` | A [`FeatureFlagsConfig`](#configure-it-with-featureflagsconfig): domain, version, hooks, timeouts (`initTimeout` bounds the swapped-in provider's initialization), API ownership, context source, fallback logging and `maxAbandonedCalls`. `initMode` does not apply: the fallback serves at once and the real provider always comes later. |
 | `acquireConfig` | An `AcquireConfig`: what only this path takes, below. |
 

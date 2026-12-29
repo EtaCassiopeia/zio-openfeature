@@ -14,6 +14,7 @@ import dev.openfeature.sdk.{
   ProviderEvent,
   ProviderEventDetails,
   ProviderState,
+  ProviderStateAccess,
   TrackingEventDetails,
   Value
 }
@@ -51,8 +52,11 @@ import zio._
   *     successor initializes it afresh; a configuration change is delivered. The lane holds them back from a binding's
   *     start until the `initialize()` it hands the SDK has entered or been refused ([[holdEventsForBind]]): an event
   *     emitted in between would reach the state manager the binding made and move it off NOT_READY, and the SDK would
-  *     then skip that call. Not covered: two emissions the provider issues back to back without awaiting them, which
-  *     its own emitter pool can swap before they arrive here.
+  *     then skip that call. A provider that states the status it came up with ([[StatusAfterInit]]: a multi-provider
+  *     chain) is announced in it: when its `initialize()` returns, the lane emits that status once the SDK has written
+  *     READY for the call, which would otherwise overwrite it. A status the provider reports from the call's start on
+  *     waits for that write as well, and is dropped if the call fails. Not covered: two emissions the provider issues
+  *     back to back without awaiting them, which its own emitter pool can swap before they arrive here.
   *
   * Locks: the attachment to the provider carries a lock of its own, so the provider's emitter tasks never take the
   * API's lock; only this wrapper's emissions do, from the lane. The attachment's callback takes `cycleLock` briefly to
@@ -92,6 +96,20 @@ final private[openfeature] class ManagedProvider private (
   private val managersSeen = new java.util.WeakHashMap[AnyRef, java.lang.Boolean]()
   // Guarded by cycleLock. The SDK state manager the last binding of this wrapper was handed: its registration.
   private var registration: AnyRef = null
+  // Guarded by cycleLock. For a provider that states the status it came up with: its `initialize()` that runs, and the
+  // last one of this cycle that returned, until another call enters or the wrapper is bound to another state manager;
+  // null for none. What is reported from the call's start on is tagged with the call instead of `registration`, which
+  // its binding may record only after the call has returned.
+  private var running: Attempt = null
+  private var settled: Attempt = null
+  // Guarded by cycleLock. Completes once the slot has every status that waited for the SDK's READY of the last
+  // `initialize()`: the one it came up with, and those reported since.
+  private var announced: CompletableFuture[Unit] = CompletableFuture.completedFuture(())
+  // Guarded by cycleLock. An initialize() of this cycle has returned normally.
+  private var initialized = false
+  // Guarded by cycleLock. The ERROR or FATAL the last `initialize()` returned with, until the provider has reported a
+  // status that is neither; null for none.
+  private var startedIn: ProviderState = null
   // Guarded by cycleLock. Whether the delegate's events are dropped, ahead of a switch away from it.
   private var muted = false
   // Guarded by cycleLock. The state this cycle's forwarded events, or a switch's announcement, move the slot to; null
@@ -160,6 +178,9 @@ final private[openfeature] class ManagedProvider private (
       if (shutDown) throw new IllegalStateException("the provider was shut down; it no longer switches")
       attachEvents(next)
       val old = current.getAndSet(next)
+      // The replaced delegate's call no longer decides the status.
+      running = null
+      startedIn = null
       muted = false
       EventProviderAccess.detach(old)
       // Read after the flip: an event of `next` that passed its callback's check is enqueued after this, so it is newer
@@ -173,7 +194,7 @@ final private[openfeature] class ManagedProvider private (
       ManagedProvider.announcement(state).filterNot(_ => quiet) match {
         case Some((event, details)) =>
           slotState = state
-          lane.get().enqueue(event, details, () => delivered.complete(()): Unit, registration)
+          lane.get().enqueue(event, details, () => delivered.complete(()): Unit, reportedNow)
           ManagedProvider.Switched(old, Some(state), delivered)
         case None =>
           // `slotState` is what was enqueued: the slot may still read the state before the replaced delegate's READY.
@@ -233,9 +254,14 @@ final private[openfeature] class ManagedProvider private (
     }
 
   /** Records `manager`, the SDK's state manager of the slot a binding of this wrapper just made or reused, as the
-    * wrapper's registration. Under the API's lock, right after the SDK installed it.
+    * wrapper's registration, and that `armed`, the attempt the binding armed, runs for it. Under the API's lock, right
+    * after the SDK installed it.
     */
-  private[internal] def registered(manager: AnyRef): Unit = cycleLock.synchronized { registration = manager }
+  private[internal] def registered(manager: AnyRef, armed: Attempt = null): Unit = cycleLock.synchronized {
+    registration = manager
+    if (armed != null) armed.manager = manager
+    if (settled != null && (settled.manager ne manager)) settled = null
+  }
 
   /** Holds the wrapper's events back from now until the binding about to start has recorded what it handed the SDK
     * ([[submitted]]), and then while that `initialize()` is queued. Under the API's lock, before the binding installs
@@ -272,27 +298,67 @@ final private[openfeature] class ManagedProvider private (
   // a later one has replaced is dropped too: its lane still drains after the next initialize() has entered, and the
   // emission would reach that cycle's registration. A READY, STALE or ERROR the provider reported under an earlier
   // registration is dropped as well: the later registration's initialize() supersedes it, as it would have, had the
-  // SDK received it when reported. A configuration change is still true afterwards, and goes through.
+  // SDK received it when reported. A configuration change is still true afterwards, and goes through. A status tagged
+  // with the call it follows waits until the SDK has written that call's READY: the SDK gives no signal for it, so the
+  // state is read, and nothing but this lane and another initialize() moves it on.
   @scala.annotation.tailrec
   private def emitWhenReleased(
     cycle: Long,
     reportedUnder: AnyRef,
     event: ProviderEvent,
-    details: ProviderEventDetails
-  ): Awaitable =
-    cycleLock.synchronized {
-      if (generation != cycle) Right(Awaitable.FINISHED)
-      else if (eventsHeld) Left(eventsReleased)
-      else if (event != ProviderEvent.PROVIDER_CONFIGURATION_CHANGED && (registration ne reportedUnder))
-        Right(Awaitable.FINISHED)
-      else if (queuedCall.exists(_.holdsEvents)) Right(Awaitable.FINISHED)
-      else Right(emit(event, details))
-    } match {
-      case Right(sent)    => sent
-      case Left(released) =>
+    details: ProviderEventDetails,
+    pollNanos: Long = ManagedProvider.MinWritePollNanos
+  ): Awaitable = {
+    val status = event != ProviderEvent.PROVIDER_CONFIGURATION_CHANGED
+    val step   = cycleLock.synchronized {
+      if (generation != cycle) ManagedProvider.Emit.Sent(Awaitable.FINISHED)
+      else if (eventsHeld) ManagedProvider.Emit.Held(eventsReleased)
+      else if (status && isSuperseded(reportedUnder)) ManagedProvider.Emit.Sent(Awaitable.FINISHED)
+      else if (queuedCall.exists(_.holdsEvents)) ManagedProvider.Emit.Sent(Awaitable.FINISHED)
+      else if (status && awaitsReady(reportedUnder))
+        // The provider has been shut down: nobody will serve from the registration again before its next initialize().
+        if (shutDown) ManagedProvider.Emit.Sent(Awaitable.FINISHED) else ManagedProvider.Emit.Unwritten
+      else ManagedProvider.Emit.Sent(emit(event, details))
+    }
+    step match {
+      case ManagedProvider.Emit.Sent(sent)     => sent
+      case ManagedProvider.Emit.Held(released) =>
         released.get()
         emitWhenReleased(cycle, reportedUnder, event, details)
+      case ManagedProvider.Emit.Unwritten =>
+        java.util.concurrent.locks.LockSupport.parkNanos(pollNanos)
+        // How closing the lane ends a wait that outlasts its bound.
+        if (Thread.interrupted()) throw new InterruptedException
+        emitWhenReleased(
+          cycle,
+          reportedUnder,
+          event,
+          details,
+          math.min(pollNanos * 2, ManagedProvider.MaxWritePollNanos)
+        )
     }
+  }
+
+  // Under cycleLock. What an event reported now is tagged with.
+  private def reportedNow: AnyRef =
+    if (running != null) running else if (settled != null) settled else registration
+
+  // Under cycleLock. Whether a later initialize(), run or to come, supersedes a status reported under `tag`.
+  private def isSuperseded(tag: AnyRef): Boolean = tag match {
+    case call: Attempt => (settled ne call) && (running ne call)
+    // Reported before the call that runs or has settled started, or under an earlier registration.
+    case manager => running != null || settled != null || (registration ne manager)
+  }
+
+  // Under cycleLock. Whether the SDK has yet to write READY for the call `tag` is. Every status is tagged with the call
+  // until then, so the lane moves the slot on only after the write has been seen.
+  private def awaitsReady(tag: AnyRef): Boolean = tag match {
+    case call: Attempt if running eq call => true
+    case call: Attempt if !call.written   =>
+      call.written = ProviderStateAccess.stateOf(call.manager).forall(_ == ProviderState.READY)
+      !call.written
+    case _ => false
+  }
 
   /** What a registration about to bind waits on: the attempt the next `initialize()` enters (the running one's, when
     * one runs), and the signal of the cycle that call belongs to. Taken before the binding, so nothing a later
@@ -303,6 +369,22 @@ final private[openfeature] class ManagedProvider private (
       if (attempt.get().outcome.isDone) attempt.set(new Attempt)
       new Armed(attempt.get(), shutDowns)
     }
+
+  /** Completes once the slot has the status the provider came up with in its last `initialize()`, and what it reported
+    * before the SDK's READY for that call was seen; at once when there is nothing to wait for, and when nothing will
+    * announce it any more.
+    */
+  private[internal] def statusAnnounced: CompletableFuture[Unit] = cycleLock.synchronized(announced)
+
+  /** Whether an `initialize()` has returned normally since the provider was last shut down. */
+  private[openfeature] def initializedInCycle: Boolean = cycleLock.synchronized(initialized && !shutDown)
+
+  /** Whether the provider's last `initialize()` returned with it in ERROR, and it has not recovered since. */
+  private[openfeature] def cameUpInError: Boolean =
+    cycleLock.synchronized(startedIn == ProviderState.ERROR && !shutDown)
+
+  /** [[cameUpInError]], or in FATAL. Known before the SDK writes READY for that `initialize()`. */
+  private[openfeature] def cameUpFailed: Boolean = cycleLock.synchronized(startedIn != null && !shutDown)
 
   /** Completes when the current attempt's `initialize()` returns, failing with what it threw; waits for that call when
     * it has not started. Each wait gets its own stage, so interrupting one cancels nothing shared.
@@ -530,6 +612,8 @@ final private[openfeature] class ManagedProvider private (
         val cycle = (current.get(), lane.get(), shutDowns, generation)
         lastEnded = shutDowns
         shutDowns = new CompletableFuture[Unit]()
+        // Dropped with the rest of the lane if it is still held back.
+        announced.complete(()): Unit
         Some(cycle)
       }
     }
@@ -566,13 +650,18 @@ final private[openfeature] class ManagedProvider private (
         else {
           startCycle()
           // A second initialize() alongside a running one, or one after the last completed, gets an attempt of its own.
-          if (!armed.outcome.isDone && armed.enter()) Right(armed)
-          else {
-            val fresh = new Attempt
-            fresh.enter(): Unit
-            attempt.set(fresh)
-            Right(fresh)
-          }
+          val entered =
+            if (!armed.outcome.isDone && armed.enter()) armed
+            else {
+              val fresh = new Attempt
+              fresh.enter(): Unit
+              attempt.set(fresh)
+              fresh
+            }
+          settled = null
+          startedIn = null
+          running = if (StatusAfterInit.isStatedBy(current.get())) entered else null
+          Right(entered)
         }
       // The SDK has read the registration's state by now; events the provider emits from here, inside its initialize()
       // too, reach the slot as they always did.
@@ -610,7 +699,9 @@ final private[openfeature] class ManagedProvider private (
       catch { case e: Throwable => Some(e) }
     // Recorded before the in-flight count drops: a swap's admission reads that count, so a swap admitted once it has
     // dropped finds the outcome already recorded.
-    try at(LifecycleProbe.Point.InitOutcome(target, ok = failure.isEmpty))
+    try
+      try at(LifecycleProbe.Point.InitOutcome(target, ok = failure.isEmpty))
+      finally settle(current, target, ok = failure.isEmpty)
     finally {
       // Before the in-flight count drops, so no reader sees a call neither running nor ended.
       ended.incrementAndGet()
@@ -625,6 +716,60 @@ final private[openfeature] class ManagedProvider private (
     failure.foreach(e => throw e)
   }
 
+  // `call` has ended. When it returned normally the SDK is about to write READY for it: a status of the provider's own
+  // is read under cycleLock, which orders it against what the provider reports later, as in switchTo, and enqueued to
+  // follow that write.
+  private def settle(call: Attempt, target: OFFeatureProvider, ok: Boolean): Unit = cycleLock.synchronized {
+    if (running eq call) {
+      running = null
+      call.failed = !ok
+    }
+    if (ok && !shutDown) {
+      initialized = true
+      // Another call has entered since, or the wrapper was switched: that one's status counts.
+      if ((attempt.get() eq call) && (current.get() eq target))
+        StatusAfterInit.of(target).foreach { status =>
+          if (call.manager == null) call.manager = registration
+          settled = call
+          startedIn =
+            if (status.state == ProviderState.ERROR || status.state == ProviderState.FATAL) status.state else null
+          // Unless the provider has reported that same status itself during the call: it is on the lane already.
+          if (status.state != ProviderState.READY && status.state != call.reported)
+            ManagedProvider.announcement(status.state).foreach { case (event, details) =>
+              status.message.orElse(Some("")).filter(_ => event == ProviderEvent.PROVIDER_ERROR).foreach(lastError.set)
+              slotState = status.state
+              call.stated = status.state
+              enqueueStatus(lane.get(), event, Option(status.details).getOrElse(details), () => ())
+            }
+        }
+    }
+  }
+
+  // Under cycleLock. `statusAnnounced` waits for a status the lane holds back until the SDK's READY has been seen.
+  private def enqueueStatus(
+    on: OrderedEmitter,
+    event: ProviderEvent,
+    details: ProviderEventDetails,
+    delivered: () => Unit
+  ): Unit =
+    reportedNow match {
+      case call: Attempt if !call.written && !shutDown =>
+        val earlier = announced
+        val done    = new CompletableFuture[Unit]()
+        done.thenRun(() => earlier.complete(()): Unit): Unit
+        announced = done
+        on.enqueue(
+          event,
+          details,
+          () => {
+            delivered()
+            done.complete(()): Unit
+          },
+          call
+        )
+      case tag => on.enqueue(event, details, delivered, tag)
+    }
+
   // Under cycleLock. A new cycle after a shutdown: a fresh lane, and the provider's events attached again, for this
   // cycle. A shutdown that overlaps this initialize() has not detached the last cycle's callback, and never will.
   private def startCycle(): Unit = {
@@ -633,6 +778,7 @@ final private[openfeature] class ManagedProvider private (
       generation += 1
       val cycle = generation
       slotState = null
+      initialized = false
       muted = false
       lane.set(new OrderedEmitter((e, d, at) => emitWhenReleased(cycle, at, e, d)))
       if (attached.compareAndSet(true, false)) EventProviderAccess.detach(current.get())
@@ -653,7 +799,8 @@ final private[openfeature] class ManagedProvider private (
 
   // Under cycleLock. The callback acts for this cycle and `provider` only: an event the provider's emitter delivers
   // after a new cycle started, or after a switch away from `provider`, is dropped. Checked and enqueued under cycleLock,
-  // so neither can happen in between; the provider's message is read before, so its code never runs under the lock.
+  // so neither can happen in between; the event's message and error code are read before, so the provider's code never
+  // runs under the lock.
   private def attachEvents(provider: OFFeatureProvider): Unit = {
     val boundGeneration = generation
     val boundLane       = lane.get()
@@ -664,15 +811,31 @@ final private[openfeature] class ManagedProvider private (
           if (event == dev.openfeature.sdk.ProviderEvent.PROVIDER_ERROR)
             Some(Option(details).flatMap(d => Option(d.getMessage)).getOrElse(""))
           else None
+        // Only a provider that states its own status needs FATAL told from ERROR.
+        val fatal = StatusAfterInit.isStatedBy(provider) && ManagedProvider.reportsFatal(event, details)
         cycleLock.synchronized {
           if (generation == boundGeneration && !muted && (current.get() eq provider)) {
             // Recorded before the event reaches the slot, so a wait that reads the slot's ERROR finds its message.
             message.foreach(lastError.set)
-            ManagedProvider.stateAfter(event).foreach(slotState = _)
-            val running = attempt.get()
-            if (event == dev.openfeature.sdk.ProviderEvent.PROVIDER_STALE && running.entered && !running.outcome.isDone)
-              boundLane.enqueue(event, details, () => running.stale.complete(()): Unit, registration)
-            else boundLane.enqueue(event, details, () => (), registration)
+            ManagedProvider.stateAfter(event) match {
+              case None        => boundLane.enqueue(event, details, () => (), reportedNow)
+              case Some(state) =>
+                slotState = state
+                if (state != ProviderState.ERROR) startedIn = null
+                val call     = attempt.get()
+                val reported = if (fatal) ProviderState.FATAL else state
+                if (running eq call) call.reported = reported
+                // The provider's own event for the status its call returned with, which that call's end has sent
+                // already.
+                val repeated = (settled eq call) && call.stated == reported
+                call.stated = null
+                // Not when the lane dropped it because the call has failed.
+                val delivered: () => Unit =
+                  if (state == ProviderState.STALE && call.entered && !call.outcome.isDone)
+                    () => { if (!call.failed) call.stale.complete(()): Unit }
+                  else () => ()
+                if (!repeated) enqueueStatus(boundLane, event, details, delivered)
+            }
           }
         }
       }
@@ -792,11 +955,41 @@ private[openfeature] object ManagedProvider {
 
     private[ManagedProvider] def holdEvents(): Unit = holding.set(true)
 
+    // Guarded by the wrapper's cycleLock. The SDK's state manager this call runs for, once known, and whether the SDK
+    // has been seen to have written READY to it after the call.
+    private[ManagedProvider] var manager: AnyRef  = null
+    private[ManagedProvider] var written: Boolean = false
+
+    // Guarded by the wrapper's cycleLock. The last status the provider reported while this call ran, for a provider
+    // that states the status it came up with; null for none.
+    private[ManagedProvider] var reported: ProviderState = null
+
+    // Guarded by the wrapper's cycleLock. The status sent when this call returned, until the provider reports one; null
+    // for none.
+    private[ManagedProvider] var stated: ProviderState = null
+
+    // Whether such a provider's call has thrown. Set under cycleLock, read on the lane's thread.
+    @volatile private[ManagedProvider] var failed: Boolean = false
+
     private[internal] def submit(replacing: Boolean): Unit = {
       if (replacing) replaced.set(true)
       handed.set(true)
     }
   }
+
+  /** What the lane's emit step decided: the emission went out, or was dropped; it waits for a binding to record what it
+    * handed the SDK; or it waits for the SDK to write READY.
+    */
+  sealed private trait Emit
+  private object Emit {
+    final case class Sent(awaitable: Awaitable)              extends Emit
+    final case class Held(released: CompletableFuture[Unit]) extends Emit
+    case object Unwritten                                    extends Emit
+  }
+
+  // The usual wait for the SDK's write is microseconds, so it starts short; a long one should not spin.
+  private val MinWritePollNanos = 20000L
+  private val MaxWritePollNanos = 5000000L
 
   /** What [[ManagedProvider.switchTo]] did: the delegate it replaced, which the caller shuts down, and the state it had
     * the wrapper's lane announce for the next delegate, if any; `delivered` completes once the SDK has applied, or
@@ -817,6 +1010,10 @@ private[openfeature] object ManagedProvider {
     case ProviderEvent.PROVIDER_ERROR => Some(ProviderState.ERROR)
     case _                            => None
   }
+
+  private def reportsFatal(event: ProviderEvent, details: ProviderEventDetails): Boolean =
+    event == ProviderEvent.PROVIDER_ERROR && details != null &&
+      details.getErrorCode == dev.openfeature.sdk.ErrorCode.PROVIDER_FATAL
 
   /** The emission that moves a state manager to `state`; none for NOT_READY, which an initialized provider never reads.
     */

@@ -57,7 +57,7 @@ object MultiProviderOvertakenInitSpec extends ZIOSpecDefault {
 
   // The call was overtaken before it started a member, so that member was refused.
   private def refusedMember(failure: Option[Throwable]): Boolean =
-    failure.map(_.getCause).exists(_.isInstanceOf[ManagedProvider.ShutDownBeforeInitialize])
+    failure.exists(_.isInstanceOf[ManagedProvider.ShutDownBeforeInitialize])
 
   // Whether the member's next event moves the chain's status, which it does only over a channel the chain holds.
   private def forwards(chain: FeatureProvider, member: SdkPackageChild): Boolean = {
@@ -296,7 +296,7 @@ object MultiProviderOvertakenInitSpec extends ZIOSpecDefault {
         assertTrue(
           running,
           ended,
-          overtakenError(call.failure.map(_.getCause)),
+          overtakenError(call.failure),
           stateOf(outer) == ProviderState.NOT_READY
         )
       }

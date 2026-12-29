@@ -1,5 +1,6 @@
 package zio.openfeature.internal
 
+import java.util.{Collections, IdentityHashMap}
 import java.util.concurrent.{CompletableFuture, ConcurrentHashMap}
 import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger, AtomicReference}
 
@@ -20,6 +21,8 @@ import dev.openfeature.sdk.{
 }
 import dev.openfeature.sdk.exceptions.GeneralError
 import zio._
+
+import scala.jdk.CollectionConverters._
 
 /** The provider the library registers with the SDK in place of the user's: it observes the user's provider directly
   * instead of inferring its lifecycle from the slot.
@@ -141,10 +144,11 @@ final private[openfeature] class ManagedProvider private (
   // wrapper's shared registration behind each, which it skips only while a slot still holds that registration.
   private var undecided: List[(CompletableFuture[Unit], java.util.concurrent.atomic.AtomicLong)] = Nil
 
-  // The cache entry's key: held here so the entry lives exactly as long as this wrapper. None for a switchable wrapper,
-  // which is never cached, so it does not keep the provider it switched away from reachable.
-  private[ManagedProvider] val cacheKey: Option[ManagedProvider.IdentityKey] =
-    if (switchable) None else Some(new ManagedProvider.IdentityKey(initial))
+  // The key of this wrapper's entry among the live wrappers: held here so the entry lives exactly as long as it does. A
+  // switchable wrapper is keyed by itself, so no look-up for a user's provider returns it, and the key does not keep
+  // the provider it switched away from reachable.
+  private[ManagedProvider] val cacheKey: ManagedProvider.IdentityKey =
+    new ManagedProvider.IdentityKey(if (switchable) this else initial)
 
   attachDelegate()
 
@@ -406,6 +410,12 @@ final private[openfeature] class ManagedProvider private (
     * entered meanwhile does not hide it.
     */
   def shutDownRunning: Boolean = cycleLock.synchronized(!lastEnded.isDone)
+
+  /** Whether a `shutdown()` is running, or one the SDK owes will still reach the delegate: an owed call to a wrapper
+    * already shut down in its cycle is absorbed. Read in one step, so a shutdown that starts meanwhile is not missed.
+    */
+  private[internal] def shutDownPending: Boolean =
+    cycleLock.synchronized(!lastEnded.isDone || (!shutDown && owed.exists(!_.isCompletedExceptionally)))
 
   /** Waits for the last `shutdown()` that reached the provider to return, at most `within`; at once if none is running.
     * Unlike [[awaitShutDown]], it does not follow the cycle, so an `initialize()` entering meanwhile does not move what
@@ -1071,17 +1081,37 @@ private[openfeature] object ManagedProvider {
           val key = new IdentityKey(other)
           Option(wrappers.get(key)).flatMap(ref => Option(ref.get())).getOrElse {
             val made = new ManagedProvider(other, probe, switchable = false)
-            made.cacheKey.foreach(k => wrappers.put(k, new java.lang.ref.WeakReference(made)))
+            wrappers.put(made.cacheKey, new java.lang.ref.WeakReference(made)): Unit
             made
           }
         }
     }
 
-  /** A wrapper starting on `initial` that [[ManagedProvider.switchTo]] can point elsewhere. Never cached: what it
-    * delegates to changes, so it is nobody's wrapper but its creator's.
+  /** A wrapper starting on `initial` that [[ManagedProvider.switchTo]] can point elsewhere. Never found by the provider
+    * it wraps: what it delegates to changes, so it is nobody's wrapper but its creator's.
     */
-  def switchable(initial: OFFeatureProvider, probe: LifecycleProbe = LifecycleProbe.none): ManagedProvider =
-    new ManagedProvider(initial, probe, switchable = true)
+  def switchable(initial: OFFeatureProvider, probe: LifecycleProbe = LifecycleProbe.none): ManagedProvider = {
+    val made = new ManagedProvider(initial, probe, switchable = true)
+    wrappers.synchronized(wrappers.put(made.cacheKey, new java.lang.ref.WeakReference(made))): Unit
+    made
+  }
+
+  /** The wrappers whose pending shutdown reaches `provider` or a provider inside it, each with the first such provider:
+    * installing `provider` now would let that shutdown close it. The wrappers are copied under their lock; what they
+    * hold is read outside it.
+    */
+  private[openfeature] def closing(provider: OFFeatureProvider): List[(ManagedProvider, OFFeatureProvider)] = {
+    val live    = wrappers.synchronized(wrappers.values().asScala.toList.flatMap(ref => Option(ref.get())))
+    val pending = live.filter(_.shutDownPending)
+    if (pending.isEmpty) Nil
+    else {
+      val incoming = Collections.newSetFromMap(new IdentityHashMap[OFFeatureProvider, java.lang.Boolean]())
+      ProviderWrapper.reach(provider)(_.wrapped).foreach(p => incoming.add(p): Unit)
+      pending.flatMap { outer =>
+        ProviderWrapper.reach(outer)(_.yetToShutDown).find(incoming.contains(_)).map(inner => outer -> inner)
+      }
+    }
+  }
 
   /** The refusal for installing `provider` while an earlier `shutdown()` of it still runs, or while the SDK has yet to
     * run the shutdown it queued when a registration replaced it: either would close it once installed. One message for

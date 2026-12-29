@@ -1,0 +1,149 @@
+TLC2 Version 2026.12.06.053005 (rev: ee917f6)
+Running breadth-first search Model-Checking with fp 53 and seed -7317052909456601501 with 1 worker on 10 cores with 1963MB heap and 1024MB offheap memory (Mac OS X 27.2.1 aarch64, Eclipse Adoptium 21.0.5 64bit, OffHeapDiskFPSet, DiskStateQueue).
+Parsing file spec/MC.tla
+Parsing file spec/base.tla
+Parsing file $TMPDIR/tlc-15818144400099597308/_TLCTrace.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file $TMPDIR/tlc-15818144400099597308/Naturals.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file $TMPDIR/tlc-15818144400099597308/Sequences.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file $TMPDIR/tlc-15818144400099597308/FiniteSets.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file $TMPDIR/tlc-15818144400099597308/TLC.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file $TMPDIR/tlc-15818144400099597308/TLCExt.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Parsing file $TMPDIR/tlc-15818144400099597308/Integers.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module base
+Semantic processing of module Integers
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module MC
+Linting of module base
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module MC
+Starting... (2026-12-27 19:26:44)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-27 19:26:46.
+Error: Invariant ShutdownWaits is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ dshut = "none"
+/\ shutdownRan = FALSE
+/\ epoch = 0
+/\ dcov = <<>>
+/\ initLate = FALSE
+/\ floor = (c1 :> 0)
+/\ ran = (c1 :> FALSE)
+/\ laneOpen = TRUE
+/\ dpc = <<>>
+/\ dinit = "done"
+/\ ck = (c1 :> 0)
+/\ dropped = {}
+/\ top = (0 :> 0 @@ 1 :> 0 @@ 2 :> 0 @@ 3 :> 0)
+/\ pv = 0
+/\ newest = (c1 :> 0)
+/\ invalidatedAt = 0
+/\ em = << [kind |-> "none", st |-> "none", says |-> 0, covers |-> 0, after |-> {}],
+   [kind |-> "none", st |-> "none", says |-> 0, covers |-> 0, after |-> {}] >>
+/\ fc = [expire |-> 0, evict |-> 0, interrupt |-> 0, bad |-> 0]
+/\ sentLate = FALSE
+/\ late = (c1 :> FALSE)
+/\ map = ( 0 :> [st |-> "absent"] @@
+  1 :> [st |-> "absent"] @@
+  2 :> [st |-> "absent"] @@
+  3 :> [st |-> "absent"] )
+/\ joined = (c1 :> NoOne)
+/\ received = <<>>
+/\ sent = <<>>
+/\ cpc = (c1 :> "start")
+/\ got = (c1 :> [res |-> "none", pv |-> 0, by |-> NoOne])
+/\ scov = (s1 :> 0 @@ s2 :> 0)
+/\ ipc = <<>>
+/\ laneQ = <<>>
+/\ promise = (c1 :> [res |-> "none", pv |-> 0, by |-> NoOne])
+/\ attached = TRUE
+/\ spc = (s1 :> "enter" @@ s2 :> "enter")
+
+State 2: <MCNext line 43, col 8 to line 50, col 22 of module MC>
+/\ dshut = "none"
+/\ shutdownRan = TRUE
+/\ epoch = 0
+/\ dcov = <<>>
+/\ initLate = FALSE
+/\ floor = (c1 :> 0)
+/\ ran = (c1 :> FALSE)
+/\ laneOpen = TRUE
+/\ dpc = <<>>
+/\ dinit = "done"
+/\ ck = (c1 :> 0)
+/\ dropped = {}
+/\ top = (0 :> 0 @@ 1 :> 0 @@ 2 :> 0 @@ 3 :> 0)
+/\ pv = 0
+/\ newest = (c1 :> 0)
+/\ invalidatedAt = 0
+/\ em = << [kind |-> "none", st |-> "none", says |-> 0, covers |-> 0, after |-> {}],
+   [kind |-> "none", st |-> "none", says |-> 0, covers |-> 0, after |-> {}] >>
+/\ fc = [expire |-> 0, evict |-> 0, interrupt |-> 0, bad |-> 0]
+/\ sentLate = FALSE
+/\ late = (c1 :> FALSE)
+/\ map = ( 0 :> [st |-> "absent"] @@
+  1 :> [st |-> "absent"] @@
+  2 :> [st |-> "absent"] @@
+  3 :> [st |-> "absent"] )
+/\ joined = (c1 :> NoOne)
+/\ received = <<>>
+/\ sent = <<>>
+/\ cpc = (c1 :> "start")
+/\ got = (c1 :> [res |-> "none", pv |-> 0, by |-> NoOne])
+/\ scov = (s1 :> 0 @@ s2 :> 0)
+/\ ipc = <<>>
+/\ laneQ = <<>>
+/\ promise = (c1 :> [res |-> "none", pv |-> 0, by |-> NoOne])
+/\ attached = FALSE
+/\ spc = (s1 :> "close" @@ s2 :> "enter")
+
+State 3: <MCNext line 43, col 8 to line 50, col 22 of module MC>
+/\ dshut = "none"
+/\ shutdownRan = TRUE
+/\ epoch = 0
+/\ dcov = <<>>
+/\ initLate = FALSE
+/\ floor = (c1 :> 0)
+/\ ran = (c1 :> FALSE)
+/\ laneOpen = TRUE
+/\ dpc = <<>>
+/\ dinit = "done"
+/\ ck = (c1 :> 0)
+/\ dropped = {}
+/\ top = (0 :> 0 @@ 1 :> 0 @@ 2 :> 0 @@ 3 :> 0)
+/\ pv = 0
+/\ newest = (c1 :> 0)
+/\ invalidatedAt = 0
+/\ em = << [kind |-> "none", st |-> "none", says |-> 0, covers |-> 0, after |-> {}],
+   [kind |-> "none", st |-> "none", says |-> 0, covers |-> 0, after |-> {}] >>
+/\ fc = [expire |-> 0, evict |-> 0, interrupt |-> 0, bad |-> 0]
+/\ sentLate = FALSE
+/\ late = (c1 :> FALSE)
+/\ map = ( 0 :> [st |-> "absent"] @@
+  1 :> [st |-> "absent"] @@
+  2 :> [st |-> "absent"] @@
+  3 :> [st |-> "absent"] )
+/\ joined = (c1 :> NoOne)
+/\ received = <<>>
+/\ sent = <<>>
+/\ cpc = (c1 :> "start")
+/\ got = (c1 :> [res |-> "none", pv |-> 0, by |-> NoOne])
+/\ scov = (s1 :> 0 @@ s2 :> 0)
+/\ ipc = <<>>
+/\ laneQ = <<>>
+/\ promise = (c1 :> [res |-> "none", pv |-> 0, by |-> NoOne])
+/\ attached = FALSE
+/\ spc = (s1 :> "close" @@ s2 :> "skipped")
+
+20 states generated, 15 distinct states found, 10 states left on queue.
+The depth of the complete state graph search is 3.
+Checkpointing of run $TLC_STATE_DIR/tlc-states-5ldpeA/26-12-27-19-26-41.599
+Checkpointing completed at (2026-12-27 19:26:46)
+Finished in 04s at (2026-12-27 19:26:46)
+Trace exploration spec path: ./MC_TTrace_1798417601.tla

@@ -20,9 +20,9 @@ guidance/<model>.md          the guidance file a run used
 
 Permanent: `guidance/`, `<model>/findings/`, the harness scripts, and the instructions below.
 
-Temporary, until the run is ported into `formal/<model>` (`acquire`, `lane`, `evaluation` and `multiprovider`: a
-porting issue under #1078; `evaluation` and `multiprovider` have no `formal/` model yet, so their ports write
-`formal/evaluation` and `formal/multiprovider` by hand).
+Temporary, until the run is ported into `formal/<model>` (`acquire`, `lane`, `evaluation`, `multiprovider`, `caching`
+and `circuitbreaker`: a porting issue under #1078; `evaluation` and `multiprovider` have no `formal/` model yet, so
+their ports write `formal/evaluation` and `formal/multiprovider` by hand).
 `lifecycle` (#1103) and `registry` (#1113) are ported, so their `spec/` and `harness/src/` are gone and their scenarios
 are `LifecycleBranchesSpec` in testkit and `RegistryBranchesSpec` in core. Their harness scripts need both, so rerun
 them from a checkout of `eefde76b` (`lifecycle`) or `4e204652` (`registry`):
@@ -43,6 +43,8 @@ them from a checkout of `eefde76b` (`lifecycle`) or `4e204652` (`registry`):
 | `lane` | `zof-lane-1` (#1081), source `ed72250` | [10 reproduced](lane/findings/README.md), #1134-#1142 |
 | `evaluation` | `zof-evaluation-1` (#1082), source `91bf199` | [14 reproduced](evaluation/findings/README.md), #1156-#1169 |
 | `multiprovider` | `zof-multiprovider-1` (#1083), source `eefde76` | [19 reproduced](multiprovider/findings/README.md), #1184-#1187, #1189-#1195 |
+| `caching` | `zof-caching-1` (#1084), source `85046bc` | [10 reproduced](caching/findings/README.md), #1212-#1218 |
+| `circuitbreaker` | `zof-circuitbreaker-1` (#1084), source `85046bc` | [9 reproduced](circuitbreaker/findings/README.md), #1215, #1221, #1229, #1233-#1236 |
 
 ## Running Specular
 

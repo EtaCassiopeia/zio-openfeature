@@ -172,6 +172,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   state became `Failed` and `onConstructionError` ran with "provider replaced by setProvider", a call nobody made.
   The cause is now `ProviderSwapFailed(ProviderNotReady(NotReady))`, which a callback can match to skip its own
   shutdown. A user `setProvider` that wins the switch is reported as before (`docs/providers.md`).
+- **A provider swapped back in inside a new chain or wrapper is no longer closed by its previous `shutdown()`**
+  (#1192). Only the object passed in was checked, so a new `multiProvider` or `CachingProvider` around a provider whose
+  earlier `shutdown()` was still running or still owed was installed and then closed under it, with the status `Ready`.
+  Swaps and builds now look inside the library's own wrappers: they wait up to 3 s (`fromAcquireAsync` up to
+  `initTimeout`), then fail with a retryable error. A wrapper you wrote stays opaque (`docs/providers.md`).
 - **A status a member reported before a `multiProvider` chain was initialized again no longer changes the chain's new
   status** (#1195). An `ERROR`, `FATAL` or `STALE` still on its way when a failed `setProvider` rolled back to the
   chain, or a registry retried it, was applied to the healthy chain and stayed until that member reported again; after a

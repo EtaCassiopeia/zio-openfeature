@@ -112,6 +112,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to the SDK, was written into the new registration after its re-initialization set READY, so the provider stayed
   `Error`. A READY, STALE or ERROR reported under a registration a later binding replaced is now dropped; a
   configuration change is still delivered.
+- **A provider's status from before a failed swap no longer changes it after the rollback** (#1205). An ERROR, FATAL or
+  STALE the previous provider had reported, but its emitter had not yet delivered, was applied after the rollback had
+  initialized it again. A status now counts only if no later `initialize()` had started when it was reported, so the
+  registry's retry of a failed `initialize()` drops an earlier one too. A provider whose event channel something else
+  has taken now fails its `initialize()`.
 - **An event a provider reported in an earlier cycle, or as the fallback `fromAcquireAsync` switched away from, no
   longer lands on the current registration** (#1138, #1135). The provider's emitter runs the library's event callback
   late, and the callback read the lane, the attempt and the last error message when it ran, so an ERROR from before a

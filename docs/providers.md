@@ -391,6 +391,9 @@ evaluations keep going. To initialize a provider again, install a new instance.
   outcome, is a status, not a failed swap: `setProvider` succeeds, the status is `Error` (or `Fatal`), and the old
   provider is shut down once, by the SDK. The same holds for a restored old provider during a rollback, and for a
   timed-out swap's provider that initializes late: the provider it replaced is shut down once.
+- A status (`READY`, `STALE` or `ERROR`) the old provider reported before a rollback initialized it again no longer
+  counts, however late it is delivered: that initialization supersedes it. One it reports from then on does, as does
+  any status when the rollback runs no `initialize()` because another domain or instance still holds the provider.
 - If `initialize()` throws, `setProvider` fails with `ProviderInitializationFailed` and the old provider is restored (if
   that fails too, the status stays `Error`). If the Java SDK refuses to register the old provider again before it binds
   it (a domain-scoped provider now bound under another domain, a shutting-down API), the slot keeps the failed provider:

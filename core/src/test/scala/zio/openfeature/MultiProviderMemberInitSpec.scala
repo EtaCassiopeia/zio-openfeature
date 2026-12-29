@@ -18,6 +18,8 @@ import dev.openfeature.sdk.{EvaluationContext, FeatureProvider, ImmutableContext
   */
 object MultiProviderMemberInitSpec extends ZIOSpecDefault {
 
+  private val recording = new ChainRecording("member-init")
+
   /** Counts its calls. `onInit` and `onDown` are given the number of the call, from 1. */
   final private class Member(name: String, onInit: Int => Unit = _ => (), onDown: Int => Unit = _ => ())
       extends SdkPackageChild(name) {
@@ -49,7 +51,7 @@ object MultiProviderMemberInitSpec extends ZIOSpecDefault {
     catch { case e: Throwable => Some(e) }
 
   private def chainOf(members: FeatureProvider*): LongAwareMultiProvider =
-    new LongAwareMultiProvider(members.toList.asJava, MultiProviderStrategy.FirstMatch)
+    recording.chain(members: _*)
 
   private def init(chain: FeatureProvider): Unit = chain.initialize(new ImmutableContext())
 
@@ -412,5 +414,5 @@ object MultiProviderMemberInitSpec extends ZIOSpecDefault {
         chain.downs == List(1, 1)
       )
     }
-  ) @@ TestAspect.withLiveClock @@ TestAspect.timeout(60.seconds)
+  ) @@ TestAspect.withLiveClock @@ TestAspect.timeout(60.seconds) @@ recording.written
 }

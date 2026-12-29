@@ -17,7 +17,9 @@ name: Formal model
 # mutants; on every run, the runs fromAcquireAsync's test suites record are checked against it, and must take every
 # action of the model between them.
 # The multi-provider model (formal/multiprovider) checks one chain's overlapping initialize() and shutdown() calls, its
-# members' events and their re-emission, with its mutants.
+# members' events and their re-emission, with its mutants; on every run, the runs the chain's test suites record are
+# checked against it, and must take every action of the model between them but the two closes of the lanes that no
+# record tells apart.
 # Trace validation checks that runs of the library are behaviours of the model: the checker's own fixtures, and the runs
 # the lifecycle test suites and the concurrent simulation record (recorded-traces), on every pull request, on main,
 # nightly (the simulation ten times over, from a rotating seed) and on demand. The replay
@@ -61,6 +63,21 @@ on:
       - 'core/src/test/scala/zio/openfeature/AcquireRecording.scala'
       - 'core/src/test/scala/zio/openfeature/AcquireOwnershipSpec.scala'
       - 'core/src/test/scala/zio/openfeature/AcquireNoNotReadyWindowSpec.scala'
+      - 'core/src/test/scala/zio/openfeature/ChainRecording.scala'
+      - 'core/src/test/scala/zio/openfeature/LongAwareMultiProviderSpec.scala'
+      - 'core/src/test/scala/zio/openfeature/MultiProviderBranchesSpec.scala'
+      - 'core/src/test/scala/zio/openfeature/MultiProviderCycleChannelSpec.scala'
+      - 'core/src/test/scala/zio/openfeature/MultiProviderEventDeliverySpec.scala'
+      - 'core/src/test/scala/zio/openfeature/MultiProviderEventDuringInitSpec.scala'
+      - 'core/src/test/scala/zio/openfeature/MultiProviderEventLaneSpec.scala'
+      - 'core/src/test/scala/zio/openfeature/MultiProviderMemberInitSpec.scala'
+      - 'core/src/test/scala/zio/openfeature/MultiProviderMemberLeftUpSpec.scala'
+      - 'core/src/test/scala/zio/openfeature/MultiProviderOldCycleEventSpec.scala'
+      - 'core/src/test/scala/zio/openfeature/MultiProviderOverlappingShutdownSpec.scala'
+      - 'core/src/test/scala/zio/openfeature/MultiProviderOvertakenInitSpec.scala'
+      - 'core/src/test/scala/zio/openfeature/MultiProviderShutdownDuringInitSpec.scala'
+      - 'core/src/test/scala/zio/openfeature/MultiProviderShutdownWaitSpec.scala'
+      - 'core/src/test/scala/zio/openfeature/MultiProviderStatusAfterInitSpec.scala'
       - 'testkit/src/test/scala/zio/openfeature/testkit/LifecycleFaultSpec.scala'
       - 'testkit/src/test/scala/zio/openfeature/testkit/LifecycleBranchesSpec.scala'
       - 'testkit/src/test/scala/zio/openfeature/testkit/OrphanedProviderSpec.scala'
@@ -125,6 +142,21 @@ on:
       - 'core/src/test/scala/zio/openfeature/AcquireRecording.scala'
       - 'core/src/test/scala/zio/openfeature/AcquireOwnershipSpec.scala'
       - 'core/src/test/scala/zio/openfeature/AcquireNoNotReadyWindowSpec.scala'
+      - 'core/src/test/scala/zio/openfeature/ChainRecording.scala'
+      - 'core/src/test/scala/zio/openfeature/LongAwareMultiProviderSpec.scala'
+      - 'core/src/test/scala/zio/openfeature/MultiProviderBranchesSpec.scala'
+      - 'core/src/test/scala/zio/openfeature/MultiProviderCycleChannelSpec.scala'
+      - 'core/src/test/scala/zio/openfeature/MultiProviderEventDeliverySpec.scala'
+      - 'core/src/test/scala/zio/openfeature/MultiProviderEventDuringInitSpec.scala'
+      - 'core/src/test/scala/zio/openfeature/MultiProviderEventLaneSpec.scala'
+      - 'core/src/test/scala/zio/openfeature/MultiProviderMemberInitSpec.scala'
+      - 'core/src/test/scala/zio/openfeature/MultiProviderMemberLeftUpSpec.scala'
+      - 'core/src/test/scala/zio/openfeature/MultiProviderOldCycleEventSpec.scala'
+      - 'core/src/test/scala/zio/openfeature/MultiProviderOverlappingShutdownSpec.scala'
+      - 'core/src/test/scala/zio/openfeature/MultiProviderOvertakenInitSpec.scala'
+      - 'core/src/test/scala/zio/openfeature/MultiProviderShutdownDuringInitSpec.scala'
+      - 'core/src/test/scala/zio/openfeature/MultiProviderShutdownWaitSpec.scala'
+      - 'core/src/test/scala/zio/openfeature/MultiProviderStatusAfterInitSpec.scala'
       - 'testkit/src/test/scala/zio/openfeature/testkit/LifecycleFaultSpec.scala'
       - 'testkit/src/test/scala/zio/openfeature/testkit/LifecycleBranchesSpec.scala'
       - 'testkit/src/test/scala/zio/openfeature/testkit/OrphanedProviderSpec.scala'
@@ -697,6 +729,67 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: acquire-traces
+          path: traces/
+          retention-days: 14
+
+  # The runs the chain's test suites record, checked against the multi-provider model, with the checker's own fixtures
+  # and the actions the runs cover (formal/multiprovider/README.md). A few minutes, so on every pull request.
+  multiprovider-traces:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+      # Read-only: the Scala 3 test job of ci.yml saves it.
+      - name: Restore the sbt dependency cache
+        uses: ./.github/actions/sbt-cache
+        with:
+          scope: test-3.x
+          restore-only: 'true'
+      - name: Set up sbt
+        uses: sbt/setup-sbt@v1
+      - name: Download the TLA+ tools and community modules
+        run: |
+          scripts/fetch-asset.sh "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TLA_TOOLS_RELEASE}/tla2tools.jar" "${TLA_TOOLS_SHA256}" tla2tools.jar
+          scripts/fetch-asset.sh "https://github.com/tlaplus/CommunityModules/releases/download/${COMMUNITY_MODULES_VERSION}/CommunityModules-deps.jar" "${COMMUNITY_MODULES_SHA256}" CommunityModules-deps.jar
+      - name: Check that the checker accepts and rejects its fixtures, and that each guard is exercised by one
+        working-directory: formal/multiprovider
+        run: |
+          python3 validate.py ../../tla2tools.jar ../../CommunityModules-deps.jar --selftest traces
+          python3 preconditions.py ../../tla2tools.jar ../../CommunityModules-deps.jar
+      - name: Record the chain test suites' runs
+        env:
+          ZOF_TRACE: '1'
+          ZOF_TRACE_DIR: ${{ github.workspace }}/traces
+        run: >-
+          sbt "core/testOnly
+          zio.openfeature.LongAwareMultiProviderSpec zio.openfeature.MultiProviderBranchesSpec
+          zio.openfeature.MultiProviderCycleChannelSpec zio.openfeature.MultiProviderEventDeliverySpec
+          zio.openfeature.MultiProviderEventDuringInitSpec zio.openfeature.MultiProviderEventLaneSpec
+          zio.openfeature.MultiProviderMemberInitSpec zio.openfeature.MultiProviderMemberLeftUpSpec
+          zio.openfeature.MultiProviderOldCycleEventSpec zio.openfeature.MultiProviderOverlappingShutdownSpec
+          zio.openfeature.MultiProviderOvertakenInitSpec zio.openfeature.MultiProviderShutdownDuringInitSpec
+          zio.openfeature.MultiProviderShutdownWaitSpec zio.openfeature.MultiProviderStatusAfterInitSpec"
+      - name: Check every recorded run is a behaviour of the model, and that the runs take every action
+        working-directory: formal/multiprovider
+        # tee must not hide the validator's exit status.
+        run: |
+          set -o pipefail
+          python3 validate.py ../../tla2tools.jar ../../CommunityModules-deps.jar "${GITHUB_WORKSPACE}/traces/multiprovider" \
+            --coverage | tee "${RUNNER_TEMP}/multiprovider-coverage.txt"
+      - name: Report multi-provider coverage
+        if: success() || failure()
+        run: |
+          scripts/formal-coverage-summary.sh "Multi-provider model: transitions the recorded runs take" "${RUNNER_TEMP}/multiprovider-coverage.txt"
+      - name: Keep the recorded runs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: multiprovider-traces
           path: traces/
           retention-days: 14
 

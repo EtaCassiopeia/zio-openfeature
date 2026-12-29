@@ -1,0 +1,14 @@
+{"seq":0,"point":"Begin","arg":"","members":"1","twice":"false","nested":"false","stated":"false"}
+{"seq":1,"point":"ChainBegin","arg":"","cycle":"1","status":"NOT_READY","joined":"false"}
+{"seq":2,"point":"ChainLanesClosed","arg":"","cycle":"2","round":"false"}
+{"seq":3,"point":"ChainAttached","arg":"","cycle":"1","status":"NOT_READY","member":"0","kept":"true"}
+{"seq":4,"point":"ChainMemberStart","arg":"","cycle":"1","status":"NOT_READY","member":"0","refused":"false"}
+{"seq":5,"point":"ChainMemberReturned","arg":"","cycle":"1","member":"0","ok":"true"}
+{"seq":6,"point":"ChainMemberNoted","arg":"","cycle":"1","status":"NOT_READY","member":"0"}
+{"seq":7,"point":"ChainInitEnd","arg":"","cycle":"1","status":"READY","ok":"true"}
+{"seq":8,"point":"ChainClaim","arg":"","cycle":"1","status":"NOT_READY","ends":"true","members":"0","failed":"false","again":"false","interrupted":"false"}
+{"seq":9,"point":"ChainMemberShutdown","arg":"","cycle":"1","status":"NOT_READY","member":"0","returned":"false"}
+{"seq":10,"point":"ChainMemberShutdown","arg":"","cycle":"1","status":"NOT_READY","member":"0","returned":"true"}
+{"seq":11,"point":"ChainLanesClosed","arg":"","cycle":"1","round":"true"}
+{"seq":12,"point":"ChainShutdownReturned","arg":"","cycle":"1","status":"NOT_READY"}
+{"seq":13,"point":"End","arg":"","status":"NOT_READY","owner":"","up":"false","shutdowns":"1","unmodelled":""}

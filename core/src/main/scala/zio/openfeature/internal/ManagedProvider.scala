@@ -196,7 +196,12 @@ final private[openfeature] class ManagedProvider private (
       // than the state read here, or the state already reflects it. `next` has been verified initialized, so a throw
       // reads as READY rather than undo a flip already made.
       @scala.annotation.nowarn("msg=deprecated")
-      val state     = scala.util.Try(next.getState).toOption.flatMap(Option(_)).getOrElse(ProviderState.READY)
+      val state =
+        try Option(ProviderCalls.guard(next.getState)).getOrElse(ProviderState.READY)
+        catch {
+          case e: VirtualMachineError => throw e
+          case _: Throwable           => ProviderState.READY
+        }
       val delivered = new CompletableFuture[Unit]()
       val initOk    = { val o = attempt.get().outcome; o.isDone && !o.isCompletedExceptionally }
       val quiet     = state == ProviderState.READY && initOk && (slotState == null || slotState == ProviderState.READY)

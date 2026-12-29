@@ -51,6 +51,11 @@ LateProbeNeverRecords ==
                                /\ st.circuit.probing /\ permit[d].kind = "probe" /\ permit[d].epoch = st.epoch)]_vars
 TripNeverClearsStale == [][~(st.circuit.stale /\ st'.circuit.kind = "Open" /\ ~st'.circuit.stale)]_st
 PollNeverHandsOver == [][~(st.circuit.reason = "Polled" /\ st'.circuit.reason = "External")]_st
+InterruptedProbeNeverReleases ==
+    [][~(\E c \in Callers : pc[c] = "CRecordCas" /\ pc'[c] = "CArrive" /\ outcome[c] = "interrupted")]_vars
+InterruptedNeverKeepsFailures ==
+    [][~(\E c \in Callers : /\ pc[c] = "CRecordRead" /\ pc'[c] = "CArrive" /\ outcome[c] = "interrupted"
+                            /\ permit[c].epoch = st.epoch /\ st.circuit.kind = "Closed" /\ st.failures > 0)]_vars
 
 \* One state as it is written: every variable of the model and of this module.  generate.py checks that none is missing.
 Written ==

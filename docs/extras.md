@@ -213,11 +213,24 @@ failures, resets after 30000ms`. The reason is `consecutive failures`, `delegate
 `delegate reported STALE`, `delegate state poll reported unhealthy`, `delegate state poll reported STALE` or, during a
 half-open probe, `half-open, probe in progress`.
 
+**Interrupted callers.** An interrupt of the calling thread (`Future.cancel(true)`, `shutdownNow()`) is not the
+provider's failure: it leaves the count and the circuit as they are, a probe it cuts short frees its slot for the next
+call, and the interrupt flag stays set unless the provider clears it.
+
+- With a finite `evaluationTimeout` the caller gets a `GeneralError` (`Evaluation was interrupted`) at once and the
+  provider's thread is interrupted. A caller that is already interrupted does not reach the provider. If every caller
+  gives up before `evaluationTimeout`, a hanging provider never opens the circuit, so set it below the callers' own
+  deadlines.
+- With `Duration.Infinity` the provider runs on the caller's thread and the caller gets what it answers. A failure is
+  not counted if the thread was interrupted before or after the call, or if the provider threw `InterruptedException`.
+  A provider that swallows an interrupt and reports an ordinary failure is still counted, unless the flag was set before
+  the call, and one that throws `InterruptedException` for reasons of its own never opens the circuit.
+
 | `CircuitBreakerProviderConfig` field | Default | Setter | Meaning |
 |---|---|---|---|
 | `failureThreshold` | `5` | `withFailureThreshold(n)` | consecutive failures that open it; at least `1` |
 | `resetTimeout` | `30.seconds` | `withResetTimeout(d)` | how long the circuit stays open before a probe; greater than zero. `Duration.Infinity`: only a `READY` signal closes it, so a circuit opened by failures stays open |
-| `evaluationTimeout` | `500.millis` | `withEvaluationTimeout(d)` | longest wait for one call, above zero; `Duration.Infinity` disables it, and a hung probe then keeps the circuit half-open until it returns |
+| `evaluationTimeout` | `500.millis` | `withEvaluationTimeout(d)` | longest wait for one call, above zero; keep it below the callers' own deadlines, since an interrupted call is not counted. `Duration.Infinity` disables it, and a hung probe then keeps the circuit half-open until it returns |
 | `halfOpenMaxCalls` | `1` | `withHalfOpenMaxCalls(n)` | successful probes that close the circuit; at least `1` |
 | `stalePolicy` | `StalePolicy.Open` | `withStalePolicy(p)` | what a `STALE` provider does: `Open`, `HalfOpen` or `Ignore` |
 | `stateCheckInterval` | `1.second` | `withStateCheckInterval(d)` | state poll interval; `Duration.Zero` polls every call, `Duration.Infinity` once |

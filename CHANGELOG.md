@@ -348,6 +348,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   provider's name. Every READY, ERROR, STALE and configuration change from the chain then went out under its real
   name and was dropped as another provider's, so the status never followed it. A wrapper now has no name while the
   provider it wraps has none, at any depth. Introduced in 2.2.1 (#984).
+- **A `CircuitBreakerProvider` no longer counts an interrupted caller as a failure of its provider** (#1221). Five
+  cancelled calls in a row opened the circuit for every caller, and the interrupted caller lost its interrupt flag. An
+  interrupted call now leaves the failure count and the circuit as they are, and a probe it cuts short frees its slot.
+  With a finite `evaluationTimeout` the caller gets a `GeneralError` (`Evaluation was interrupted`, a new message) at
+  once, also through `scoped`, and an already interrupted caller no longer reaches the provider. With
+  `Duration.Infinity` a failure on an interrupted thread is not counted, and an `OutOfMemoryError` from the provider
+  now reaches a caller that uses the SDK directly instead of ending the JVM.
 - **The metrics hooks report one evaluation once** (#1168). When a hook registered before `FeatureHook.metrics` or
   `metricsDetailed` died in `after`, one evaluation was reported as a success and then as a failure. A success was also
   reported for an evaluation interrupted in another hook's `after`, and a success callback that threw was called again

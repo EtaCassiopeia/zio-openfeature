@@ -339,7 +339,9 @@ so a run the trace check skips is still checked here.
 
 `codemutants.py` puts a bug into the code for each of `GateDownWhenIdle`, `OneLockHolder`, `BoundNotShutDown` and
 `NotReadyDuringSwap`, and requires the simulation to fail naming that invariant; it recompiles core per mutant, so CI
-runs it on main and on demand. `FinalNotReady` is checked on every run, including those with a mid-run shutdown
+runs it on main and on demand. `InstalledIsBound`'s bug needs a rollback the SDK refuses before it binds, which no
+provider the simulation generates causes, so `LifecycleBranchesSpec` forces that rollback, checks the invariant after it,
+and must fail for that bug instead. `FinalNotReady` is checked on every run, including those with a mid-run shutdown
 (`shutdownAfterSwap`), but its bug, a late event moving a shut-down instance's status, cannot be reached there: a
 shutdown stops the event bridge before it tears down, and ShuttingDown is sticky until then, so no event moves the
 status after it. With a mid-run shutdown, the

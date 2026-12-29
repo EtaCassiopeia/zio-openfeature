@@ -2,7 +2,7 @@ package zio.openfeature.internal
 
 import java.util.concurrent.{CompletableFuture, TimeUnit}
 
-import zio.Duration
+import zio._
 
 /** Bounds a registration's wait for its provider's `initialize()` (see [[ProviderRegistration.Registration.settle]]).
   *
@@ -26,6 +26,6 @@ private[openfeature] object InitDeadline {
   /** A JDK timer: `outcome.orTimeout(timeout)`. */
   val default: InitDeadline = new InitDeadline {
     def arm(outcome: CompletableFuture[Unit], provider: ManagedProvider, timeout: Duration): CompletableFuture[Unit] =
-      outcome.orTimeout(timeout.toMillis, TimeUnit.MILLISECONDS)
+      outcome.orTimeout(timeout.min(Duration.Infinity).toMillis, TimeUnit.MILLISECONDS)
   }
 }

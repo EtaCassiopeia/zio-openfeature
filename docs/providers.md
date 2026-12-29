@@ -55,6 +55,8 @@ the field name: `withoutEvaluationTimeout`, `withAsyncInit` and `withSyncInit`, 
 | `fallbackLogging` | `FallbackLogging.Default` | `withFallbackLogging(p)` | Logging of a served `*OrDefault`: `Off`, `Always` or `Throttled(window)`. |
 | `maxAbandonedCalls` | 256 | `withMaxAbandonedCalls(n)` | Cap on timed-out provider calls still running; beyond it evaluations fail fast with `ProviderError`. At least 1. |
 
+A duration longer than `Duration.Infinity` (about 292 years) means the same as `Duration.Infinity`.
+
 ## Sync or async start
 
 |  | Sync (`fromProvider`, default) | Async (`fromProviderAsync`) |

@@ -13,19 +13,21 @@ import zio._
   * returns. There the race runs interruptibly on a daemon fiber, which the caller joins. `.interruptible` alone is not
   * enough: a finalizer of an interrupted fiber carries that interrupt, which would fire on entering the region and skip
   * the effect.
+  *
+  * A `d` longer than `Duration.Infinity` means the same as it: `ZIO.sleep` overflows on a longer one.
   */
 private[openfeature] object Timeouts {
 
   /** `effect.timeoutFail(error)(d)`: the first of `effect`'s outcome and `error` after `d`, the other side interrupted.
     */
   def failAfter[R, E, A](effect: ZIO[R, E, A], d: Duration, error: => E)(implicit trace: Trace): ZIO[R, E, A] =
-    race(effect, ZIO.sleep(d) *> ZIO.fail(error))
+    race(effect, ZIO.sleep(d.min(Duration.Infinity)) *> ZIO.fail(error))
 
   /** `effect.timeout(d)`: `effect`'s value, or `None` once `d` has passed, the other side interrupted. An infinite `d`
     * races nothing.
     */
   def within[R, E, A](effect: ZIO[R, E, A], d: Duration)(implicit trace: Trace): ZIO[R, E, Option[A]] =
-    if (d == Duration.Infinity) effect.map(Some(_))
+    if (d >= Duration.Infinity) effect.map(Some(_))
     else race(effect.map(Some(_): Option[A]), ZIO.sleep(d).as(Option.empty[A]))
 
   private def race[R, E, A](effect: ZIO[R, E, A], timer: ZIO[R, E, A])(implicit trace: Trace): ZIO[R, E, A] =

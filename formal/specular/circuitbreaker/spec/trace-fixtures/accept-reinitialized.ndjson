@@ -1,0 +1,23 @@
+{"tag":"config","note":"D-5: initialize() fails, is repeated and succeeds; the circuit stays open","failureThreshold":2,"halfOpenMaxCalls":1,"stalePolicy":"Open","resetTicks":4,"probeTicks":3,"intervalTicks":2,"evalTimeout":true,"tick":"500 ms"}
+{"tag":"trace","event":"InitBegin","tid":"init","start":1,"end":2,"refused":false}
+{"tag":"trace","event":"InitDelegateEnter","tid":"init","start":2,"end":3}
+{"tag":"trace","event":"InitDelegateReturn","tid":"init","start":3,"end":4,"ok":false}
+{"tag":"trace","event":"SignalRead","tid":"init","start":4,"end":5,"at":0}
+{"tag":"trace","event":"InitReturn","tid":"init","start":5,"end":6,"status":"ERROR"}
+{"tag":"trace","event":"State","tid":"test","start":8,"end":9,"circuit":{"kind":"Open","probing":false,"reason":"External","stale":false,"successes":0},"since":0,"failures":0,"epoch":1}
+{"tag":"trace","event":"Status","tid":"test","start":10,"end":11,"is":"ERROR"}
+{"tag":"trace","event":"InitBegin","tid":"init","start":12,"end":13,"refused":false}
+{"tag":"trace","event":"InitDelegateEnter","tid":"init","start":13,"end":14}
+{"tag":"trace","event":"InitDelegateReturn","tid":"init","start":14,"end":15,"ok":true}
+{"tag":"trace","event":"CheckDelegateState","tid":"init","start":15,"end":16,"at":0}
+{"tag":"trace","event":"DoCheckDelegateState","tid":"init","start":17,"end":18,"answer":"READY"}
+{"tag":"trace","event":"InitReturn","tid":"init","start":18,"end":19,"status":"READY"}
+{"tag":"trace","event":"State","tid":"test","start":21,"end":22,"circuit":{"kind":"Open","probing":false,"reason":"External","stale":false,"successes":0},"since":0,"failures":0,"epoch":1}
+{"tag":"trace","event":"Status","tid":"test","start":23,"end":24,"is":"READY"}
+{"tag":"trace","event":"Protect","tid":"c1","start":25,"end":26}
+{"tag":"trace","event":"CheckDelegateState","tid":"c1","start":26,"end":27,"at":0}
+{"tag":"trace","event":"AcquireRead","tid":"c1","start":27,"end":28,"at":0,"takes":false}
+{"tag":"trace","event":"Return","tid":"c1","start":28,"end":29,"how":"rejected"}
+{"tag":"trace","event":"State","tid":"c1","start":30,"end":31,"circuit":{"kind":"Open","probing":false,"reason":"External","stale":false,"successes":0},"since":0,"failures":0,"epoch":1}
+{"tag":"trace","event":"State","tid":"test","start":33,"end":34,"circuit":{"kind":"Open","probing":false,"reason":"External","stale":false,"successes":0},"since":0,"failures":0,"epoch":1}
+{"tag":"trace","event":"Status","tid":"test","start":35,"end":36,"is":"READY"}

@@ -1,0 +1,24 @@
+{"tag":"config","expires":false,"evicts":false,"note":"recorded from the real CachingProvider: D-5: e1 evaluates while the delegate shuts down, and e2 is served its entry after shutdown() has returned"}
+{"tag":"trace","event":"InitStart","tid":"i1","start":1,"end":1}
+{"tag":"trace","event":"InitAttach","tid":"i1","start":2,"end":3}
+{"tag":"trace","event":"InitDelegateEnter","tid":"i1","start":4,"end":4}
+{"tag":"trace","event":"InitDelegateReturn","tid":"i1","start":5,"end":5}
+{"tag":"trace","event":"InitEnd","tid":"i1","start":6,"end":6,"refused":false}
+{"tag":"trace","event":"StopStart","tid":"s1","start":7,"end":7}
+{"tag":"trace","event":"StopEnter","tid":"s1","start":8,"end":9}
+{"tag":"trace","event":"StopBump","tid":"s1","start":10,"end":11}
+{"tag":"trace","event":"StopClear","tid":"s1","start":12,"end":13}
+{"tag":"trace","event":"StopDelegateEnter","tid":"s1","start":14,"end":14}
+{"tag":"trace","event":"CStart","tid":"e1","start":15,"end":16,"gen":1,"upto":1}
+{"tag":"trace","event":"CGet","tid":"e1","start":17,"end":18,"saw":"absent"}
+{"tag":"trace","event":"CEval","tid":"e1","start":19,"end":20,"res":"ok","pv":0}
+{"tag":"trace","event":"CWrite","tid":"e1","start":21,"end":22}
+{"tag":"trace","event":"CTail","tid":"e1","start":23,"end":24,"res":"ok","pv":0}
+{"tag":"trace","event":"EvalEnd","tid":"e1","start":25,"end":25,"res":"ok","pv":0,"ran":true}
+{"tag":"trace","event":"StopDelegateReturn","tid":"s1","start":26,"end":26}
+{"tag":"trace","event":"StopEnd","tid":"s1","start":27,"end":27}
+{"tag":"trace","event":"CStart","tid":"e2","start":28,"end":29,"gen":1,"upto":1}
+{"tag":"trace","event":"CGet","tid":"e2","start":30,"end":31,"saw":"complete"}
+{"tag":"trace","event":"CTail","tid":"e2","start":32,"end":33,"res":"ok","pv":0}
+{"tag":"trace","event":"EvalEnd","tid":"e2","start":34,"end":34,"res":"ok","pv":0,"ran":false}
+{"tag":"trace","event":"Probe","tid":"probe","start":35,"end":36,"gen":1,"held":true}

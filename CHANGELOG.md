@@ -21,6 +21,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   script from a TLC behaviour and refuses, by name, an action it cannot script. The counterexample of the model with
   its swap gate removed is committed as a regression: it fails on the code with the same bug planted, naming
   `NotReadyDuringSwap`, and `codemutants.py` requires that.
+- **The registry model's replay drives a reused API and a registry retry that times out** (#1178).
+  The generated behaviours now turn on the `reuse` and `retryTimeout` branches of `formal/registry`, and
+  `RegistryReplaySpec` drives them through the real code. Three targeted behaviours and three code mutants keep the
+  guards behind them: the API's shutdown forgetting what its slots held, a late scope close leaving a torn-down API
+  alone, and a retry that timed out releasing the failed provider it replaced. The SDK's late shutdown of a replaced
+  provider stays outside the replay (`formal/registry/README.md` says why). It found a defect of #1194, never released:
+  an async or registry build of a provider that had initialized before, and hangs when it is initialized again, was
+  never failed at `initTimeout`.
 - **Development docs for choreographies, model coverage and where code runs off a fiber** (#1050, docs and tests
   only). `docs/development.md` explains how to turn a TLC behaviour into a choreography, how to write one by hand
   (`ChoreographyByHandSpec`, included from a compiled test), and why the repository does not use a deterministic

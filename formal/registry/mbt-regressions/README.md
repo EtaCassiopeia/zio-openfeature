@@ -9,6 +9,9 @@
 | `left-behind-released-at-owner-close` | shared | the owner's close releases a wrapper a non-owner's timed-out swap left behind, whose late `initialize()` failed (`ApiInstances.releaseLeftBehind`) |
 | `swap-off-refused-as-queued` | shared | a swap to a provider a sibling's swap in flight is moving off, held by no slot, is refused before anything changes (`ApiInstances.claimSwapOff`, `ShutdownQueued`): the SDK queued its shutdown at that swap's binding |
 | `retry-refused-as-queued` | registry | a retry with another provider off a provider a swap in flight is moving off is refused before anything changes (`ProviderRegistration.claimReplaced`, `ShutdownQueued`): the SDK would queue its shutdown behind the retry, and the swap's rollback would bind it again |
+| `reused-api-swaps-the-default-beside-a-build` | shared | the API's shutdown forgets what its slots held (`ApiInstances.forgetBindings`): a build on the API built again does not claim the default slot's provider, and that slot's swap off it goes ahead |
+| `stale-close-spares-a-reused-api` | shared | an owner's scope close that comes after its `shutdown` leaves the API, built on since, alone (`FeatureFlagsFactories`' `scopeFinalizer`, `apiTornDown`) |
+| `timed-out-retry-releases-the-replaced` | registry | a retry with another provider that times out releases the failed provider it replaced (`FeatureFlagRegistry.releaseReplacedFailure`) |
 
 After a change to the model, `Generate.tla` or `Targets.tla`, rerun from `..`:
 
@@ -25,4 +28,9 @@ A counterexample from checking `Registry.tla` itself has no `act` labels, so the
 
 TLC then returns a labelled behaviour of `GSpec`. When `GSpec` has no counterexample, `targets.py` names the target and fails: the shape is outside what `Generate.tla` lets the replay drive. Widening `Generate.tla` comes first.
 
-A behaviour that failed a nightly run is copied here into its topology's directory, renamed from the `<n>.ndjson` that `generate.py` wrote to `<yyyy-mm-dd>-<what>.ndjson`.
+A behaviour that failed a nightly run is copied here into its topology's directory, renamed from the `<n>.ndjson` that `generate.py` wrote to `<yyyy-mm-dd>-<what>.ndjson`. Kept so far:
+
+| behaviour | topology | what it keeps |
+|---|---|---|
+| `2026-12-29-watchdog-after-an-earlier-initialize` | registry | the init watchdog fails a build whose `initialize()` hangs although the provider, left running by a swap, had initialized before (`FeatureFlagsLive.escalateInitTimeout`) |
+| `2026-12-29-owner-close-settles-its-orphan` | shared | an owner's close empties its orphan list (`OrphanedProviders.resolveAll`) |

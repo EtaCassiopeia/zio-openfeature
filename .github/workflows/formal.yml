@@ -503,10 +503,10 @@ jobs:
           for topology in registry shared; do
             python3 generate.py ../../tla2tools.jar ../../CommunityModules-deps.jar "${GITHUB_WORKSPACE}/registry-behaviours/${topology}" --topology "${topology}" --num "${NUM}" --depth 30 --seed "${SEED}"
           done
-      # One step per topology, each in its own JVM and under the test's own 30-minute timeout. Measured 2026-12-03:
-      # about 223 ms a behaviour for registry and 168 ms for shared, plus about 135 s for the replay's own checks. So a
-      # pull request's 2000 per topology replay in about 8 and 6 minutes, and the nightly 5000 (of 20000) in about 19
-      # and 14. Each step logs "registry replay timing" with its rate.
+      # One step per topology, each in its own JVM and under the test's own 30-minute timeout. Measured 2026-12-29:
+      # about 250 ms a behaviour over both topologies, plus about 135 s for the replay's own checks. So a pull request's
+      # 2000 per topology replay in about 8 minutes each, and the nightly 5000 (of 20000) in about 21. Each step logs
+      # "registry replay timing" with its rate.
       - name: Replay the registry topology's behaviours through the real code
         env:
           # The generated behaviours, then the targeted ones (formal/registry/mbt-regressions).

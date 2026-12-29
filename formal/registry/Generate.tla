@@ -44,12 +44,11 @@
 (*  - No swap times out unless AllowTimeouts: the replay cannot fire a     *)
 (*    swap's deadline yet, and without a timeout no initialize() is left   *)
 (*    to settle late (InitSettle).                                         *)
-(*  - No registry build times out (BuildTimeouts): its wait for readiness  *)
-(*    runs on the live clock for the registry's init timeout, which the    *)
-(*    replay does not cut short.  So no provider is left initializing      *)
-(*    with no slot holding it, and no build is refused for one             *)
-(*    (CreateRefused): Builds.cfg checks both, and the registry simulation *)
-(*    drives them.                                                         *)
+(*  - A registry build times out only through the async build's watchdog,  *)
+(*    which the replay fires, and so always shutting the provider down     *)
+(*    (`shut`): the other wait, for readiness, polls the live clock.  The  *)
+(*    provider a timed-out retry replaced is released as that build ends,  *)
+(*    and the build is evicted next.                                       *)
 (*  - Steps the code takes in one go, with no probe point between them,    *)
 (*    stay adjacent (`then`): a failed registry build is evicted next, and *)
 (*    a swap whose provider another slot shares, already initialized, is   *)
@@ -64,10 +63,12 @@
 (*    (OwnerClose) follows its retirement of the others (OwnerRetire) at  *)
 (*    once, and it starts with no swap or decision in flight, the owner's *)
 (*    own included, which that shutdown would wait for.                    *)
-(*  - The steps of the optional branches (Branched) are left out: a late   *)
-(*    shutdown by the SDK (SdkShutOld, RollbackRefused), which the replay  *)
-(*    would have to park the SDK's thread for, and an API built on again   *)
-(*    (ApiReuse, StaleClose).  RegistryBranchesSpec records them.          *)
+(*  - A late shutdown by the SDK (SdkShutOld, RollbackRefused: Deferred)  *)
+(*    is left out: the replay would have to park the SDK's thread for it.  *)
+(*  - An API is built on again (ApiReuse) only with no initialize() left   *)
+(*    to settle and an instance left to build.  For that, an owner may     *)
+(*    also retire the others before CloseFrom, once nothing is in flight   *)
+(*    and no close of an earlier retirement is still to come.              *)
 (*  - A Check takes the semaphore only when a Create can follow it, and   *)
 (*    its Create follows at once, so nothing between them can take away   *)
 (*    the provider it builds on (the registry's default slot builds on    *)
@@ -112,11 +113,10 @@ VARIABLES
 
 GVars == << vars, act, ready, inFlight, total, then >>
 
-\* A registry build's wait for readiness never times out here (see the header).
-BuildTimeouts == FALSE
-
-\* Whether any of the model's optional branches is on: Generate.cfg.in turns them all off.
-Branched == Branches # {}
+\* Which of the model's optional branches Generate.cfg.in turns on.
+BuildTimeouts == "retryTimeout" \in Branches
+Reuse == "reuse" \in Branches
+Deferred == "deferred" \in Branches
 
 Reg == Topology = "registry"
 Shared == Topology = "shared"
@@ -213,7 +213,7 @@ CanCreateOn(d) ==
                 /\ bound[d] \notin userOwned
           /\ p \in userOwned => bound[d] = p \/ HeldVisibly(p)
     \* Or a build refused on a provider still initializing that no slot holds (CreateRefused).
-    \/ Reg /\ \E p \in pending : SlotsOf(p) = {}
+    \/ Reg /\ \E p \in pending : SlotsOf(p) = {} /\ (d = Default => p = DefaultProvider)
     \* Or a retry with another provider refused: a swap in flight is moving off the one d's slot holds (CreateRefused).
     \/ Reg /\ \E p \in Providers : RetryRefused(d, p)
 
@@ -232,6 +232,7 @@ Work ==
        /\ \E i \in Instances, p \in Providers :
             /\ Free("Create", i)
             /\ p \in pending \/ RetryRefused(domainOf[i], p)
+            /\ domainOf[i] = Default => p = DefaultProvider
             /\ CreateRefused(i, p) /\ act' = [name |-> "CreateRefused", i |-> i, p |-> p]
     \/ \E i \in Instances : Free("Complete", i) /\ Complete(i, FALSE) /\ act' = [name |-> "Complete", i |-> i]
     \/ /\ Reg
@@ -241,15 +242,15 @@ Work ==
             /\ BuildFail(i) /\ act' = [name |-> "BuildFail", i |-> i]
     \/ /\ Reg
        /\ BuildTimeouts
-       /\ \E i \in Instances, shut \in BOOLEAN :
+       /\ \E i \in Instances :
             /\ Free("BuildTimeout", i)
             /\ CanFail(i)
-            /\ BuildTimeout(i, shut) /\ act' = [name |-> "BuildTimeout", i |-> i, shut |-> shut]
+            /\ BuildTimeout(i, TRUE) /\ act' = [name |-> "BuildTimeout", i |-> i, shut |-> TRUE]
     \/ /\ Reg
        /\ \E i \in Instances : Free("Evict", i) /\ Evict(i) /\ act' = [name |-> "Evict", i |-> i]
-    \/ /\ then = None
-       /\ Reg
+    \/ /\ Reg
        /\ \E i \in Instances :
+            /\ Free("ReleaseReplaced", i)
             /\ \A j \in Retry(i) : CanFail(j)
             /\ ReleaseReplaced(i) /\ act' = [name |-> "ReleaseReplaced", i |-> i]
     \/ /\ then = None
@@ -310,16 +311,28 @@ Work ==
        /\ Shared
        /\ OwnerClose /\ act' = [name |-> "OwnerClose"]
     \/ /\ then = None
-       /\ Branched
+       /\ Deferred
        /\ \E p \in Providers : SdkShutOld(p) /\ act' = [name |-> "SdkShutOld", p |-> p]
     \/ /\ then = None
-       /\ Branched
+       /\ Deferred
        /\ \E i \in Instances : RollbackRefused(i) /\ act' = [name |-> "RollbackRefused", i |-> i]
+    \* The owner's retirement of the others while an instance is still left to build on the API afterwards.
     \/ /\ then = None
-       /\ Branched
+       /\ Reuse
+       /\ Shared
+       /\ stale = {} /\ swapping = {} /\ deciding = {} /\ pending = {} /\ inFlight = {}
+       /\ \E i \in Instances : phase[i] = "absent"
+       /\ OwnerRetire /\ act' = [name |-> "OwnerRetire"]
+    \/ /\ then = None
+       /\ Reuse
+       /\ Shared
+       /\ pending = {} /\ inFlight = {}
+       /\ \E i \in Instances : phase[i] = "absent"
        /\ ApiReuse /\ act' = [name |-> "ApiReuse"]
     \/ /\ then = None
-       /\ Branched
+       /\ Reuse
+       /\ Shared
+       /\ apiOpen
        /\ \E i \in Instances : StaleClose(i) /\ act' = [name |-> "StaleClose", i |-> i]
 
 Late == TLCGet("level") >= CloseFrom \/ ~ENABLED Work
@@ -339,6 +352,16 @@ EarlyShut(i) ==
        /\ old \in registered
        /\ \A e \in Domains \ {d} : bound[e] # old
        /\ \E e \in Domains \ {d} : bound[e] = act'.p
+
+\* The evicted instances of j's domain whose failed provider the retry j replaced, and the registry still has to release.
+Released(j) ==
+    {i \in Instances : /\ phase[i] = "evicted"
+                       /\ domainOf[i] = domainOf[j]
+                       /\ builtOn[i] \in leftBehind
+                       /\ replaced[builtOn[i]] = builtOn[j]}
+
+\* The timed-out retry, not yet evicted, that releases i's failed provider as it ends.
+TimedOut(i) == {j \in Instances : phase[j] = "failed" /\ i \in Released(j)}
 
 Starts == {"Create", "SwapStart"}
 Outcomes == {"Complete", "BuildFail", "BuildTimeout", "SwapDone", "SwapFailMark", "SwapTimeout", "FailMark"}
@@ -362,6 +385,8 @@ Ghosts ==
                              ELSE {})) \cap registered' \cap {r \in Providers : \E e \in Domains : bound'[e] = r}
     /\ total' = [p \in Providers |-> total[p] + (IF shuts'[p] > shuts[p] THEN shuts'[p] - shuts[p] ELSE 0)]
     /\ then' = CASE act'.name = "Check" -> [name |-> "Create", i |-> act'.i]
+                 [] act'.name = "BuildTimeout" /\ Released(act'.i) # {} ->
+                        [name |-> "ReleaseReplaced", i |-> CHOOSE j \in Released(act'.i) : TRUE]
                  [] act'.name \in {"BuildFail", "BuildTimeout", "CreateRefused"} -> [name |-> "Evict", i |-> act'.i]
                  [] act'.name = "OwnerRetire" -> [name |-> "OwnerClose", i |-> None]
                  [] act'.name = "SwapStart" /\ EarlyShut(act'.i) -> [name |-> "SwapOldShut", i |-> act'.i]
@@ -369,6 +394,8 @@ Ghosts ==
                         [name |-> "Complete", i |-> act'.i]
                  [] act'.name = "ReleaseReplaced" /\ Retry(act'.i) # {} ->
                         [name |-> "BuildFail", i |-> CHOOSE j \in Retry(act'.i) : TRUE]
+                 [] act'.name = "ReleaseReplaced" /\ TimedOut(act'.i) # {} ->
+                        [name |-> "Evict", i |-> CHOOSE j \in TimedOut(act'.i) : TRUE]
                  [] OTHER -> None
 
 GNext ==

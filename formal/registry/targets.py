@@ -31,6 +31,15 @@ TARGETS = [
      {"Instances": "{i1, i2}", "Domains": "{default, d1}", "Providers": "{p1, p2, p3}", "AllowTimeouts": "FALSE"}),
     ("retry-refused-as-queued", "registry", "NoRetryIsRefusedAsQueued",
      {"Instances": "{i1, i2, i3}", "Domains": "{default, d1}", "Providers": "{p1, p2, p3}", "AllowTimeouts": "FALSE"}),
+    ("reused-api-swaps-the-default-beside-a-build", "shared", "ReusedApiNeverSwapsTheDefaultBesideABuild",
+     {"Instances": "{i1, i2, i3}", "Domains": "{default, d1}", "Providers": "{p1, p2, p3}", "AllowTimeouts": "FALSE",
+      "Branches": '{"reuse"}'}),
+    ("stale-close-spares-a-reused-api", "shared", "StaleCloseNeverMeetsAReusedApi",
+     {"Instances": "{i1, i2}", "Domains": "{default, d1}", "Providers": "{p1, p2, p3}", "AllowTimeouts": "FALSE",
+      "Branches": '{"reuse"}'}),
+    ("timed-out-retry-releases-the-replaced", "registry", "RegistryNeverReleasesWhatATimedOutRetryReplaced",
+     {"Instances": "{i1, i2}", "Domains": "{default, d1}", "Providers": "{p1, p2, p3}", "AllowTimeouts": "FALSE",
+      "Branches": '{"retryTimeout"}'}),
 ]
 
 DEFAULTS = {

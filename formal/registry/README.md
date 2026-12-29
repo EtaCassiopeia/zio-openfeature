@@ -25,8 +25,9 @@ The constant `Branches` turns three branches on, each off when it is left out:
 - `reuse`: an API an owner tore down is built on again (`ApiReuse`);
 - `retryTimeout`: a registry retry with another provider may time out (`BuildTimeout`).
 
-`Registry.cfg` turns all three on, `Builds.cfg` `retryTimeout`, whose rebinding needs a third instance, and
-`Concurrent.cfg` and the generator (`Generate.cfg.in`) none. The trace check turns all three on.
+`Registry.cfg` turns all three on, `Builds.cfg` `retryTimeout`, whose rebinding needs a third instance,
+the generator (`Generate.cfg.in`) `reuse` and `retryTimeout`, and `Concurrent.cfg` none. The trace check turns all
+three on.
 
 ## Composition with the lifecycle model
 
@@ -424,23 +425,28 @@ one replay can drive, so every behaviour it writes is still a behaviour of the m
   initialized has returned in the code, its claim released, though the model keeps it swapping until `SwapDone`.
   For the same absorption, a failure's decision that may shut a provider down waits while a swap in flight would roll
   back to it.
-- **No registry build times out** (`BuildTimeouts` is false): its wait runs on the live clock for the registry's
-  init timeout, which the replay does not cut short. So no provider is left initializing with no slot holding it, and
-  no build is refused for one: `BuildTimeout` is by design absent, and that `CreateRefused`, checked by `Builds.cfg`
-  and driven by the registry simulation instead.
+- **A registry build times out by its watchdog only** (`BuildTimeout` with `shut`): the replay fires the async build's
+  init watchdog through the clock the build runs on. The other wait, for readiness, polls the live clock, so a timeout
+  that shuts nothing down is left to `Builds.cfg` and the registry simulation. The provider it leaves initializing, with
+  no slot holding it once a retry replaces it, is then refused to another build (`CreateRefused`).
+- **An API built on again** (`ApiReuse`), only with no `initialize()` left to settle and an instance still to build.
+  Closes come last otherwise, which would leave nothing to build, so an owner may also retire the others before
+  `CloseFrom`, once nothing is in flight and no close of an earlier retirement is still to come.
 - **Timed-out swaps** (`AllowTimeouts` is true): the replay fires the swap's deadline through `ScriptedInitDeadline`,
   and settles the late `initialize()` when the behaviour takes `InitSettle`.
 - **Steps the code takes in one go stay adjacent** (the ghost `then`). A failed build is evicted next, and a release
   of the provider a retry replaced is followed by that retry's failed build: there is no probe point between them for
   a replay to stop at. A swap whose provider another slot shares, already initialized, is followed by the SDK's
   shutdown of the provider it replaced (`SwapOldShut`), which the SDK runs in the binding; a registry retry on a
-  provider already ready is completed at once, the SDK shutting the provider it replaced down in the binding. A
+  provider already ready is completed at once, the SDK shutting the provider it replaced down in the binding; a retry
+  that times out releases the provider it replaced, and only then is evicted. A
   `Check` is likewise followed by its `Create`, and is taken only when `Create`'s guards admit
   a provider for that slot. Otherwise the semaphore would stay held for good, with nothing left to complete, fail or
   close: the registry builds its default slot from one provider, which a swap may have mid-`initialize()`. The
   invariants `ThenEnabled` (the step held to can be taken) and `LockProgresses` (a held semaphore is released by the
   next step) check this as TLC walks.
-- **Closes come last**, from level `CloseFrom`. Then `Done` repeats, so every behaviour has `Depth` states.
+- **Closes come last**, from level `CloseFrom`, but for that early retirement. Then `Done` repeats, so every behaviour
+  has `Depth` states.
 
 The ghost `total` counts each provider's shutdowns over all its registrations, with `RegistryTrace.tla`'s `Counted`
 rule (`shuts` restarts when a provider registers again), for the replay to compare with the code's own count.
@@ -466,8 +472,9 @@ job of `formal.yml`.
 `FeatureFlagRegistry`, `FeatureFlagsLive` and SDK, and compares the code's state with the model's at every settled
 state (no swap, decision or semaphore in flight, no step held to). Each behaviour gets fresh scripted providers: every
 `initialize()` waits for the replay to settle it, ok or failing, and every `shutdown()` is counted. Every split the
-model makes inside one code path is a hold at an existing probe point (`RegistryInsert`, `FailedRegistration`), so no
-production probe point was added. A swap's deadline is fired through the injected `InitDeadline`
+model makes inside one code path is a hold at an existing probe point (`RegistryInsert`, `FailedRegistration`,
+`ScopeClose`, `ShutdownStart`), so no production probe point was added. A registry build's init deadline is fired
+through the clock its `getClient` runs on (`BuildClock`). A swap's deadline is fired through the injected `InitDeadline`
 (`ScriptedInitDeadline`), which the registry and every build take; production passes the default JDK timer.
 Read-only seams give it the state it compares: `FeatureFlagsLive.replayView` and `replayOrphans`, the registry's
 `replayView`, and `ApiInstances.leftBehindRunning`. [`replay-map.md`](replay-map.md) maps each action to the step that drives it, and
@@ -480,22 +487,22 @@ ZOF_REGISTRY_BEHAVIOURS=behaviours/registry,behaviours/shared sbt "core/testOnly
 A behaviour's topology is the nearest path segment naming it (`registry` or `shared`). Without behaviours the
 generated suite is ignored, unless `ZOF_REGISTRY_BEHAVIOURS_REQUIRED` is set, as CI does. `ZOF_REGISTRY_MISMATCHES=<file>`
 writes every mismatch, where the failure shows ten. `ZOF_REGISTRY_BEHAVIOURS_MAX` replays at most that many per
-location. The replay takes about 223 ms a `registry` behaviour and 168 ms a `shared` one (measured 2026-12-03), and logs
-its rate (`registry replay timing`). CI replays each topology in a step of its own, under the test's own 30-minute
-timeout: all 2000 per topology on a pull request (about 8 and 6 minutes), and 5000 of the nightly 20000 (about 19 and
-14). The replay's own checks run on every build: a behaviour per
+location. The replay takes about 250 ms a behaviour, over both topologies (measured 2026-12-29), and logs its rate
+(`registry replay timing`). CI replays each topology in a step of its own, under the test's own 30-minute timeout: all
+2000 per topology on a pull request (about 8 minutes each), and 5000 of the nightly 20000 (about 21). The replay's own checks run on every build: a behaviour per
 topology (`core/src/test/resources/registry-replay`) replays clean, an unknown action fails, and a planted bug per
 compared field makes a behaviour fail.
 
 ### Targets and code mutants
 
-Random walks reach the three leaks TLC found only by luck. `Targets.tla` states each as "this step never happens" on
-`GSpec`. `targets.py` writes TLC's counterexample to each, a labelled behaviour of a few states, to
+Random walks reach some shapes only by luck, or rarely: the leaks TLC found, and the guards of a reused API and of a
+retry that timed out. `Targets.tla` states each as "this step never happens" on `GSpec`. `targets.py` writes TLC's
+counterexample to each, a labelled behaviour of a few states, to
 [`mbt-regressions/<topology>/`](mbt-regressions/README.md), which every replay reads after the generated set.
-`codemutants.py` undoes each leak's fix in core and requires the replay to turn red, among all the behaviours and among
-the targets alone. It runs on push and on demand: each mutant is a recompile and a replay of the targets and 150
-generated behaviours per location, since a mismatch waits out the replay's deadline and a mutant mismatches up to a
-quarter of the set.
+`codemutants.py` undoes each fix or guard in core and requires the replay to turn red, among all the behaviours and
+among the targets alone. It runs on push and on demand: each mutant is a recompile and a replay, without the replay's own
+checks, of the targets and 150 generated behaviours per location, since a mismatch waits out the replay's deadline and
+a mutant mismatches up to a quarter of the set.
 
 ```sh
 python3 targets.py tla2tools.jar CommunityModules-deps.jar mbt-regressions
@@ -508,6 +515,13 @@ A counterexample from checking `Registry.tla` has no `act` labels to replay. Its
 
 ### Outside the replay
 
+- **The SDK's late shutdown of a replaced provider** (`Branches` without `deferred`: `SdkShutOld`, `RollbackRefused`,
+  and `defer` on the outcomes). The replay drains the SDK's executor after each swap, so that shutdown always runs on
+  time here. To hold it back, the replay would have to park the SDK's thread at READY, and each build or swap refused
+  meanwhile would wait the library's real 3 s (`SdkShutDownWait`): about 1000 s more for 2000 `registry` behaviours.
+  `RollbackRefused` would still not occur, since the generator allows one `initialize()` per provider at a time.
+  `Registry.cfg` checks the branch, `RegistryBranchesSpec` forces each order but `RollbackRefused`, and
+  `RollbackRefusedSpec` forces that one.
 - **Shared `initialize()` calls:** a build joining a swap's call in flight, or a failure on a provider already ready
   (the shapes of #728/#800). Trace validation and `SharedApiSwapRaceSpec` cover them.
 - **`FailMark` on an open instance** (an async build's init deadline): the model does not track whether a provider ever

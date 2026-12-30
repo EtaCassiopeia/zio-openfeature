@@ -44,8 +44,9 @@ final class HoconProvider private (
 
   override def getState: ProviderState = state.get()
 
-  // Translate Typesafe Config's typed-read failures into the OpenFeature error model so callers see
-  // TYPE_MISMATCH / PARSE_ERROR instead of a GENERAL error wrapping a ConfigException (spec 7.3.6).
+  // Translate Typesafe Config's typed-read failures into the OpenFeature error model, so callers do not see a GENERAL
+  // error wrapping a ConfigException (spec 7.3.6). A value that does not parse as the type asked for is a WrongType
+  // too: no value is known to raise BadValue here.
   private def typedRead[A](key: String, read: => A): A =
     try read
     catch {

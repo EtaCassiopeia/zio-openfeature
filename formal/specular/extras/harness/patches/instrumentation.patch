@@ -1,0 +1,203 @@
+diff --git a/extras/src/main/scala/zio/openfeature/extras/DeferredProvider.scala b/extras/src/main/scala/zio/openfeature/extras/DeferredProvider.scala
+index 779ccc40..41827a3a 100644
+--- a/extras/src/main/scala/zio/openfeature/extras/DeferredProvider.scala
++++ b/extras/src/main/scala/zio/openfeature/extras/DeferredProvider.scala
+@@ -11,6 +11,7 @@ import dev.openfeature.sdk.{
+   TrackingEventDetails,
+   Value
+ }
++import zio.openfeature.extras.trace.DeferredTrace
+ import zio.openfeature.internal.ProviderEvaluations
+ 
+ import java.util.concurrent.atomic.AtomicReference
+@@ -46,6 +47,7 @@ final class DeferredProvider(name: String)(construct: () => FeatureProvider) ext
+   import DeferredProvider._
+ 
+   private val stateRef = new AtomicReference[State](State.NotStarted)
++  private val trace    = new DeferredTrace
+ 
+   @scala.annotation.nowarn("msg=deprecated")
+   override def getMetadata: Metadata = new Metadata {
+@@ -54,7 +56,7 @@ final class DeferredProvider(name: String)(construct: () => FeatureProvider) ext
+ 
+   @scala.annotation.nowarn("msg=deprecated")
+   override def getState: ProviderState =
+-    stateRef.get() match {
++    trace.read("getState")(stateRef.get()) match {
+       case State.Active(delegate) => delegate.getState
+       case _                      => ProviderState.NOT_READY
+     }
+@@ -64,31 +66,33 @@ final class DeferredProvider(name: String)(construct: () => FeatureProvider) ext
+   // provider that answers PROVIDER_NOT_READY forever as ready. `runDelegateInit` carries the ctx-only vs ctx+domain
+   // choice so both `initialize` overloads share the logic.
+   private def doInitialize(runDelegateInit: FeatureProvider => Unit): Unit =
+-    if (stateRef.compareAndSet(State.NotStarted, State.Constructing)) {
++    if (trace.claim(stateRef.compareAndSet(State.NotStarted, State.Constructing))(stateRef.get())) {
+       // If construction throws, don't wedge in Constructing (which would report NOT_READY forever and no-op shutdown):
+       // move to Shutdown and rethrow so the SDK marks the provider errored.
+       val delegate =
+-        try construct()
+-        catch { case t: Throwable => stateRef.set(State.Shutdown); throw t }
++        try trace.returns("ConstructEnd")(construct())
++        catch {
++          case t: Throwable => trace.stores("ConstructThrow")(stateRef.set(State.Shutdown))(stateRef.get()); throw t
++        }
+       // If delegate.initialize throws, the delegate is already built — shut it down so its poller/HTTP client doesn't
+       // leak, move to Shutdown, and rethrow.
+-      try runDelegateInit(delegate)
++      try trace.returns("DelegateUp")(runDelegateInit(delegate))
+       catch {
+         case t: Throwable =>
+-          stateRef.set(State.Shutdown)
++          trace.stores("DelegateFails")(stateRef.set(State.Shutdown))(stateRef.get())
+           throw shutDownAfter(delegate, t)
+       }
+       // Publish the delegate — unless shutdown() raced in during construction, in which case the state is already
+       // Shutdown and we must tear the freshly built delegate down so its background threads don't leak.
+-      if (!stateRef.compareAndSet(State.Constructing, State.Active(delegate)))
++      if (!trace.publish(stateRef.compareAndSet(State.Constructing, State.Active(delegate)))(stateRef.get()))
+         throw shutDownAfter(delegate, shutDownError)
+-    } else if (stateRef.get() == State.Shutdown) throw shutDownError
++    } else if (trace.losingRead(stateRef.get()) == State.Shutdown) throw shutDownError
+ 
+   /** Shut `delegate` down best-effort and return `cause`, the error `initialize()` throws: a failure of the delegate's
+     * `shutdown()` is attached to it as suppressed rather than replacing it.
+     */
+   private def shutDownAfter(delegate: FeatureProvider, cause: Throwable): Throwable = {
+-    try delegate.shutdown()
++    try trace.ends("TeardownEnd")(delegate.shutdown())
+     catch { case e: Throwable => if (e ne cause) cause.addSuppressed(e) }
+     cause
+   }
+@@ -100,32 +104,33 @@ final class DeferredProvider(name: String)(construct: () => FeatureProvider) ext
+     doInitialize(_.initialize(context))
+ 
+   override def initialize(context: OFEvaluationContext, domain: String): Unit =
+-    doInitialize(_.initialize(context, domain))
++    trace.start(domain)(doInitialize(_.initialize(context, domain)))
+ 
+   // No delegate exists before construction completes, so there is no domain-scoping fact to report yet; `false`
+   // matches the SDK's own interface default until the delegate becomes active.
+   override def isDomainScoped(): Boolean =
+-    stateRef.get() match {
++    trace.read("isDomainScoped")(stateRef.get()) match {
+       case State.Active(delegate) => delegate.isDomainScoped()
+       case _                      => false
+     }
+ 
+-  override def shutdown(): Unit =
+-    stateRef.getAndSet(State.Shutdown) match {
+-      case State.Active(delegate) => delegate.shutdown()
++  override def shutdown(): Unit = trace.shutdownCall {
++    trace.swap(stateRef.getAndSet(State.Shutdown))(stateRef.get()) match {
++      case State.Active(delegate) => trace.ends("ShutdownDelegateEnd")(delegate.shutdown())
+       // Constructing: initialize() will observe the Shutdown state and shut the delegate down once it finishes
+       // constructing. NotStarted / Shutdown: nothing to release.
+       case _ => ()
+     }
++  }
+ 
+   override def track(eventName: String, context: OFEvaluationContext, details: TrackingEventDetails): Unit =
+-    stateRef.get() match {
++    trace.read("track")(stateRef.get()) match {
+       case State.Active(delegate) => delegate.track(eventName, context, details)
+       case _                      => ()
+     }
+ 
+   override def getProviderHooks: java.util.List[Hook[_]] =
+-    stateRef.get() match {
++    trace.read("getProviderHooks")(stateRef.get()) match {
+       case State.Active(delegate) => delegate.getProviderHooks
+       case _                      => java.util.Collections.emptyList[Hook[_]]()
+     }
+@@ -134,7 +139,7 @@ final class DeferredProvider(name: String)(construct: () => FeatureProvider) ext
+     ProviderEvaluations.error(default, ErrorCode.PROVIDER_NOT_READY, s"Provider '$name' is not yet initialized")
+ 
+   private def delegateOr[T](default: T)(f: FeatureProvider => ProviderEvaluation[T]): ProviderEvaluation[T] =
+-    stateRef.get() match {
++    trace.read("getEvaluation")(stateRef.get()) match {
+       case State.Active(delegate) => f(delegate)
+       case _                      => notReady(default)
+     }
+diff --git a/extras/src/main/scala/zio/openfeature/extras/HoconProvider.scala b/extras/src/main/scala/zio/openfeature/extras/HoconProvider.scala
+index 1e6e4081..d92b9256 100644
+--- a/extras/src/main/scala/zio/openfeature/extras/HoconProvider.scala
++++ b/extras/src/main/scala/zio/openfeature/extras/HoconProvider.scala
+@@ -12,6 +12,7 @@ import dev.openfeature.sdk.{
+   Value
+ }
+ import dev.openfeature.sdk.exceptions.{ParseError, TypeMismatchError}
++import zio.openfeature.extras.trace.{HoconTrace, Work}
+ import zio.openfeature.internal.{NothingToShutDown, ProviderEvaluations}
+ import zio._
+ import java.util.concurrent.atomic.AtomicReference
+@@ -35,7 +36,7 @@ final class HoconProvider private (
+ 
+   private val state = new AtomicReference[ProviderState](ProviderState.READY)
+ 
+-  private def config: Config = configRef.get()
++  private def config: Config = HoconTrace.configRead(configRef.get())
+ 
+   @scala.annotation.nowarn("msg=deprecated")
+   override def getMetadata: Metadata = new Metadata {
+@@ -47,7 +48,7 @@ final class HoconProvider private (
+   // Translate Typesafe Config's typed-read failures into the OpenFeature error model so callers see
+   // TYPE_MISMATCH / PARSE_ERROR instead of a GENERAL error wrapping a ConfigException (spec 7.3.6).
+   private def typedRead[A](key: String, read: => A): A =
+-    try read
++    try HoconTrace.typedRead(read)
+     catch {
+       case e: ConfigException.WrongType => throw new TypeMismatchError(s"Flag '$key': ${e.getMessage}")
+       case e: ConfigException.BadValue  => throw new ParseError(s"Flag '$key': ${e.getMessage}")
+@@ -96,7 +97,7 @@ final class HoconProvider private (
+   // element); such a key cannot be present, so it is not found like any other absent key. A dotted key still reads a
+   // nested path.
+   private def present(key: String): Boolean =
+-    try config.hasPath(key)
++    try HoconTrace.present(config.hasPath(key))
+     catch { case _: ConfigException.BadPath => false }
+ 
+   /** A key this config does not contain is `FLAG_NOT_FOUND`, not a `DEFAULT`-reason answer.
+@@ -213,14 +214,25 @@ final class HoconProvider private (
+     * On failure, the existing config is preserved and provider state transitions to `ERROR`. The state remains `ERROR`
+     * until a subsequent `reload` succeeds — callers must re-invoke to recover.
+     */
+-  def reload(): Task[Unit] =
++  def reload(): Task[Unit] = {
++    val caller = Work.current // the effect may run on other threads
+     ZIO
+-      .attempt(reloadSource())
++      .attempt(Work.on(caller)(reloadSource()))
+       .tapBoth(
+-        _ => ZIO.succeed(state.set(ProviderState.ERROR)),
+-        newCfg => ZIO.succeed { configRef.set(newCfg); state.set(ProviderState.READY) }
++        _ =>
++          ZIO.succeed(Work.on(caller) {
++            HoconTrace.storesState("StoreStateError", ProviderState.ERROR)(state.set)
++            HoconTrace.looks(None, state.get())
++          }),
++        newCfg =>
++          ZIO.succeed(Work.on(caller) {
++            HoconTrace.installs(newCfg)(configRef.set)
++            HoconTrace.storesState("StoreStateReady", ProviderState.READY)(state.set)
++            HoconTrace.looks(Some(configRef.get()), state.get())
++          })
+       )
+       .unit
++  }
+ }
+ 
+ object HoconProvider {
+@@ -232,7 +244,11 @@ object HoconProvider {
+     def extract(root: Config): Config = if (root.hasPath(path)) root.getConfig(path) else ConfigFactory.empty()
+     new HoconProvider(
+       new AtomicReference(extract(ConfigFactory.load())),
+-      () => { ConfigFactory.invalidateCaches(); extract(ConfigFactory.load()) }
++      () => {
++        ConfigFactory.invalidateCaches()
++        HoconTrace.published()
++        extract(HoconTrace.loaded(ConfigFactory.load()))
++      }
+     )
+   }
+ 

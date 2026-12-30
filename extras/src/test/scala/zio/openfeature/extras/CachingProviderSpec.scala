@@ -864,7 +864,7 @@ object CachingProviderSpec extends ZIOSpecDefault {
         val cached     = CachingProvider(underlying, CachingConfig.default.withTtl(10.seconds))
         for {
           results <- ZIO.foreachPar(1 to 8)(_ => ZIO.attempt(cached.getBooleanEvaluation("flag", false, ctx)))
-          // zio-cache dedups by logical key, so the delegate runs once even for a plain provider.
+          // Calls are shared by logical key, so the delegate runs once even for a plain provider.
         } yield assertTrue(results.forall(_.getValue == true), underlying.evaluationCount.get() == 1)
       } @@ TestAspect.withLiveClock,
       test("names the wrapped plain delegate in its metadata and reports its state") {

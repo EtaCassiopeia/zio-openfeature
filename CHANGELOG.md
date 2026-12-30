@@ -67,6 +67,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Registry.cfg` checks all three branches on every pull request. A new recorded suite, `RegistryBranchesSpec`, runs
   them through the code.
 
+### Changed
+
+- **`zio-openfeature-extras` no longer depends on zio-cache** (#1222). `CachingProvider` has a small cache of its own,
+  and no public signature changes. An application that uses zio-cache and got it only through this module has to declare
+  it. **Behaviour change:** an `OutOfMemoryError` from a provider inside `CachingProvider` now reaches a caller that uses
+  the Java SDK directly, instead of ending the JVM; through `FeatureFlags` it stays fatal.
+
 ### Fixed
 
 - **A provider a build replaced is no longer installed elsewhere before the SDK has shut it down** (#1150). A build
@@ -211,6 +218,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   released meanwhile. Every call now returns once no member is still shutting down, and an interrupt of a waiting call
   reaches the members it waits for. A build or acquire whose chain is slow to shut down therefore reports its failure
   later, bounded as any provider's shutdown is (`docs/providers.md`).
+- **Callers that share a `CachingProvider` call no longer remove each other's entries, and an interrupt no longer
+  spoils the cache** (#1212, #1213, #1216, #1217). A caller sharing a `DEFAULT` answer or a failure dropped the next
+  caller's running lookup, which caused extra provider calls. An interrupted caller could leave a `DEFAULT` or error
+  answer cached, got a raw `InterruptedException`, lost its interrupt flag, or, on a `scoped` wrapper, stayed blocked.
+  Now only the caller that made a call drops its entry, the provider's answer reaches its caller with the flag still
+  set, and an interrupted waiter gets an `OpenFeatureError` at once. **Behaviour changes:** a shared `DEFAULT` answer
+  has reason `DEFAULT` instead of `CACHED`, and a caller no longer shares an error-code answer but evaluates once
+  itself.
 - **A shutdown or retirement during `fromAcquireAsync` construction is no longer reported as a `setProvider`
   replacement** (#1126). When the instance was shut down, or retired by its API's owner, before the switch, the
   state became `Failed` and `onConstructionError` ran with "provider replaced by setProvider", a call nobody made.
@@ -226,6 +241,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   chain, or a registry retried it, was applied to the healthy chain and stayed until that member reported again; after a
   `FATAL` every evaluation failed until the next `setProvider`. A late configuration change is still forwarded, unless
   the chain was shut down in between (`docs/providers.md`).
+- **A very long finite `ttl` no longer makes every `CachingProvider` evaluation fail** (#1218). A `ttl` such as
+  `Long.MaxValue.seconds` threw `long overflow` and left callers sharing the lookup unanswered. A `ttl` longer than
+  `Duration.Infinity` now counts as `Duration.Infinity`.
 - **A provider whose `shutdown()` never returns no longer keeps the other members of a `multiProvider` chain from
   shutting down** (#1125). The chain shut its members down one after another on the caller's thread, so a hung real
   provider kept `fromAcquireAsync`'s fresh fallback, the next member of the default compose, from ever being shut
@@ -437,6 +455,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that relied on the overrides, cached values or the transaction's `context` no longer gets them, for example in a test
   that forks a service in the block and lets the block end. Keep the block open, or set the flag on the provider
   (`docs/transactions.md`).
+- **`CachingProvider` no longer keeps the context of every read whose answer it does not cache** (#1222). A `DEFAULT`
+  answer, an error code or a failure left the cache key and the evaluation context, user attributes included, reachable
+  until more than `maxEntries` entries were kept, so one missing flag read often grew the heap without limit. Removed
+  and expired entries now leave nothing behind.
 - **A circuit breaker made with `CircuitBreakerProvider.scoped` answers as soon as its delegate does.** Since 2.0.0
   every call through it took the full `evaluationTimeout`, and a hung provider was not bounded. The same held in
   uninterruptible regions, such as a finalizer or the `acquire` of a resource, for flag reads and `awaitReady`, and a

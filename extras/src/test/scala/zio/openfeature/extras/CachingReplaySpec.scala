@@ -24,12 +24,12 @@ import zio.test._
 /** Behaviours of the TLA+ model (`formal/caching/Generate.tla`, written by `formal/generate.py`), replayed through the
   * real `CachingProvider` under a schedule the test controls. Each caller is a thread of its own. The delegate holds
   * every call at two gates: gate A before it reads its version, which a miss reaches and `CEval` releases, and gate B
-  * before it returns, which `CWrite` releases with the model's result. Joins and hits are told apart by zio-cache's hit
-  * count and by whether the caller returns or parks. The map is `formal/caching/replay-map.md`; `step` is its twin.
+  * before it returns, which `CFinish` releases with the model's result. Joins and hits are told apart by the cache's
+  * hit count and by whether the caller returns or parks. The map is `formal/caching/replay-map.md`; `step` is its twin.
   *
-  * Once the model's state is settled (no process in the middle of a step the replay cannot split), the code's epoch,
-  * the keys the cache holds, its hit and miss counts, each caller's delegate calls and each answer must equal the
-  * model's. Every wait is bounded: a gate that is never reached fails the behaviour, never passes it.
+  * Once the model's state is settled (no process in the middle of a step the replay cannot split), whether the cache
+  * holds an entry, its hit and miss counts, each caller's delegate calls and each answer must equal the model's. Every
+  * wait is bounded: a gate that is never reached fails the behaviour, never passes it.
   *
   * The behaviours come from the paths in `zof.caching.behaviours` (a system property, or the `ZOF_CACHING_BEHAVIOURS`
   * environment variable), comma-separated files or directories of `*.ndjson`; without it the suite is ignored, unless
@@ -61,10 +61,10 @@ object CachingReplaySpec extends ZIOSpecDefault {
   }
 
   /** Answers `r@pv` for the model's result `r` and the version it read at gate A. A caller is named by the default
-    * value it passes, which reaches the delegate through its own `CacheKey`'s thunk. `soft` is a `DEFAULT` result or an
-    * error code, as `softAsDefault` says; `fail` throws.
+    * value it passes, which reaches the delegate through its own call. `soft` is a `DEFAULT` result; `fail` throws, or
+    * answers with an error code, as `failAsError` says.
     */
-  final class ReplayDelegate(callers: Int, softAsDefault: Boolean) extends CachingInvalidationRaceSpec.GatedProvider {
+  final class ReplayDelegate(callers: Int, failAsError: Boolean) extends CachingInvalidationRaceSpec.GatedProvider {
     val pv                           = new AtomicLong(0L)
     val gates: Map[Int, CallerGates] = (1 to callers).map(_ -> new CallerGates).toMap
 
@@ -85,10 +85,10 @@ object CachingReplaySpec extends ZIOSpecDefault {
       val version = pv.get()
       hold(g.b, "B")
       g.result match {
-        case "ok"                    => ProviderEvaluations.of(s"ok@$version", Reason.STATIC.toString)
-        case "soft" if softAsDefault => ProviderEvaluations.of(s"soft@$version", Reason.DEFAULT.toString)
-        case "soft"                  => ProviderEvaluations.error(s"soft@$version", ErrorCode.GENERAL, "soft")
-        case _                       => throw new RuntimeException(s"fail@$version")
+        case "ok"             => ProviderEvaluations.of(s"ok@$version", Reason.STATIC.toString)
+        case "soft"           => ProviderEvaluations.of(s"soft@$version", Reason.DEFAULT.toString)
+        case _ if failAsError => ProviderEvaluations.error(s"fail@$version", ErrorCode.GENERAL, "fail")
+        case _                => throw new RuntimeException(s"fail@$version")
       }
     }
   }
@@ -121,16 +121,15 @@ object CachingReplaySpec extends ZIOSpecDefault {
     private def at(name: String, key: Int): Json = m.fun(name).getOrElse(key.toString, sys.error(s"no $name[$key]"))
 
     def callers: Int                = m.fun("ran").size
-    def changes: Int                = m.fun("map").size - 1
-    def invalidators: Range         = (callers + 1) to (callers + changes)
+    def invalidators: Range         = (callers + 1) until m.fun("pc").size
     def pc(p: Int): String          = m.asStr(at("pc", p))
-    def ck(c: Int): Long            = m.asNum(at("ck", c))
+    def era(c: Int): Long           = m.asNum(at("era", c))
     def ran(c: Int): Boolean        = m.asBool(at("ran", c))
     def joined(c: Int): Int         = m.asNum(at("joined", c)).toInt
     def got(c: Int): (String, Long) = outcome(at("got", c))
     def promised(c: Int): String    = outcome(at("promise", c))._1
-    def mapSt(e: Int): String       = m.asStr(obj(at("map", e)).getOrElse("st", sys.error(s"map[$e] has no st")))
-    def epoch: Long                 = m.num("epoch")
+    def entrySt: String             = m.record("entry", m.fun("entry"), "st")
+    def clears: Long                = m.num("clears")
     def pv: Long                    = m.num("pv")
     def actor: Int                  = m.act.params.get("p") match {
       case Some(Json.Num(n)) => n.toInt
@@ -142,12 +141,9 @@ object CachingReplaySpec extends ZIOSpecDefault {
       (m.asStr(o.getOrElse("res", sys.error(s"no res in $o"))), m.asNum(o.getOrElse("pv", sys.error(s"no pv in $o"))))
     }
 
-    /** Generate.tla's `Settled`: no process is in the middle of a sequence the replay cannot split. */
+    /** Generate.tla's `Settled`: no joiner is in the middle of a wake-up, which the replay cannot split. */
     def settled: Boolean =
-      (1 to callers).forall { c =>
-        val at = pc(c)
-        !Set("CGet", "CTail", "CRetry")(at) && !(at == "CAwait" && promised(joined(c)) != "none")
-      } && invalidators.forall(i => pc(i) != "IClear")
+      (1 to callers).forall(c => pc(c) != "CShared" && !(pc(c) == "CAwait" && promised(joined(c)) != "none"))
   }
 
   /** `fields` name what differs: a call's observation (`lookup`, `gate`, `retry`, `answer`) or the compared state;
@@ -185,17 +181,17 @@ object CachingReplaySpec extends ZIOSpecDefault {
   private def acquired(s: Semaphore): Boolean = s.tryAcquire(WaitMillis, TimeUnit.MILLISECONDS)
 
   /** The code under one behaviour: a fresh delegate and wrapper, and the callers started so far. */
-  final class Run(val callers: Int, val changes: Int, val softAsDefault: Boolean) {
-    val delegate = new ReplayDelegate(callers, softAsDefault)
+  final class Run(val callers: Int, val failAsError: Boolean) {
+    val delegate = new ReplayDelegate(callers, failAsError)
     val provider = CachingProvider(delegate)
     provider.initialize(ctx)
     val calls: mutable.Map[Int, Call] = mutable.Map.empty
-    // The model's own counts, which zio-cache's must equal.
+    // The model's own counts, which the cache's must equal.
     var hits: Long              = 0L
     var misses: Long            = 0L
     val evaluations: Array[Int] = Array.fill(callers + 1)(0)
 
-    def probe(gen: Long): (Boolean, zio.cache.CacheStats) = provider.probe(FlagKey, FlagType, ctx, gen)
+    def probe(): AnswerCache.Stats = provider.probe(FlagKey, FlagType, ctx)
 
     /** Emits the delegate's configuration change and waits for `onDelegateEvent` to have handled it. */
     def configurationChanged(): Boolean = {
@@ -219,15 +215,14 @@ object CachingReplaySpec extends ZIOSpecDefault {
     }
   }
 
-  private def expectedAnswer(run: Run, res: String, pv: Long, ran: Boolean): String = {
-    def reason(own: Reason) = if (ran) own.toString else Reason.CACHED.toString
+  private def expectedAnswer(run: Run, res: String, pv: Long, ran: Boolean): String =
     res match {
-      case "ok"                        => s"ok@$pv reason=${reason(Reason.STATIC)} error=null"
-      case "soft" if run.softAsDefault => s"soft@$pv reason=${reason(Reason.DEFAULT)} error=null"
-      case "soft"                      => s"soft@$pv reason=${reason(Reason.ERROR)} error=${ErrorCode.GENERAL}"
-      case _                           => s"threw fail@$pv"
+      case "ok"                 => s"ok@$pv reason=${if (ran) Reason.STATIC else Reason.CACHED} error=null"
+      case "soft"               => s"soft@$pv reason=${Reason.DEFAULT} error=null"
+      case "cut"                => "threw Evaluation was interrupted"
+      case _ if run.failAsError => s"fail@$pv reason=${Reason.ERROR} error=${ErrorCode.GENERAL}"
+      case _                    => s"threw fail@$pv"
     }
-  }
 
   private def codeAnswer(answer: Either[Throwable, ProviderEvaluation[String]]): String = answer match {
     case Left(e)   => s"threw ${e.getMessage}"
@@ -236,19 +231,15 @@ object CachingReplaySpec extends ZIOSpecDefault {
 
   /** The code's state against a settled model state: each difference, by the field it is in. */
   private def compare(run: Run, m: ModelState): List[(String, String)] = {
-    val out = List.newBuilder[(String, String)]
-    val gen = run.provider.currentGeneration
-    if (gen != m.epoch) out += "epoch" -> s"generation $gen, model epoch ${m.epoch}"
-    val held                          = (0 to run.changes).map(e => e -> run.probe(e.toLong)._1).toMap
-    val want                          = (0 to run.changes).map(e => e -> (m.mapSt(e) != "absent")).toMap
-    def epochs(of: Map[Int, Boolean]) = of.filter(_._2).keys.toList.sorted.mkString("{", ",", "}")
-    if (held != want) out += "map" -> s"the cache holds a key under epochs ${epochs(held)}, the model ${epochs(want)}"
-    val stats = run.probe(0L)._2
-    if (stats.size != want.count(_._2))
-      out += "size"                           -> s"the cache holds ${stats.size} entries, the model ${want.count(_._2)}"
-    if (stats.hits != run.hits) out += "hits" -> s"zio-cache counts ${stats.hits} hits, the model ${run.hits}"
+    val out   = List.newBuilder[(String, String)]
+    val stats = run.probe()
+    val held  = m.entrySt != "absent"
+    if (stats.held != held) out += "map" -> s"the cache holds an entry: ${stats.held}, the model's: $held"
+    if (stats.size != (if (held) 1 else 0))
+      out += "size" -> s"the cache holds ${stats.size} entries, the model ${if (held) 1 else 0}"
+    if (stats.hits != run.hits) out += "hits" -> s"the cache counts ${stats.hits} hits, the model ${run.hits}"
     if (stats.misses != run.misses)
-      out += "misses" -> s"zio-cache counts ${stats.misses} misses, the model ${run.misses}"
+      out += "misses" -> s"the cache counts ${stats.misses} misses, the model ${run.misses}"
     (1 to run.callers).foreach { c =>
       val calls = run.delegate.gates(c).calls.get()
       if (calls != run.evaluations(c))
@@ -273,6 +264,12 @@ object CachingReplaySpec extends ZIOSpecDefault {
     val label                        = after.act.name
     def reach(variant: String): Unit = reached += s"$label:$variant"
 
+    def returnedCall(c: Int): Option[(String, String)] =
+      if (run.calls.get(c).exists(_.done.await(WaitMillis, TimeUnit.MILLISECONDS))) None
+      else Some("answer" -> s"caller $c did not return")
+    def reachFail(res: String): Unit =
+      if (res == "fail") reached += s"case:fail as ${if (run.failAsError) "an error code" else "an exception"}"
+
     label match {
       case "Done" => reach("stutter"); None
 
@@ -283,23 +280,19 @@ object CachingReplaySpec extends ZIOSpecDefault {
 
       case "IQueued" => reach("queued"); None
 
-      case "IBump" =>
+      case "IClear" =>
         reach("emit")
         if (run.configurationChanged()) None
         else Some("gate" -> "the delegate's configuration change was not handled")
 
-      case "IClear" => reach("fused"); None
-
-      case "CStart" => reach("fused"); None
-
       case "CGet" =>
         val c    = after.actor
         val g    = run.delegate.gates(c)
-        val hits = run.probe(0L)._2.hits
+        val hits = run.probe().hits
         val call = new Call(c, run.provider)
         run.calls.update(c, call)
         call.thread.start()
-        def joined: Boolean = call.parked && g.a.reached.availablePermits == 0 && run.probe(0L)._2.hits > hits
+        def joined: Boolean = call.parked && g.a.reached.availablePermits == 0 && run.probe().hits > hits
         val seen            = within {
           if (g.a.reached.tryAcquire()) Some("miss")
           else if (call.returned) Some("hit")
@@ -307,10 +300,10 @@ object CachingReplaySpec extends ZIOSpecDefault {
           else None
         }
         val expected = after.pc(c) match {
-          case "CEval"  => run.misses += 1; "miss"
-          case "CAwait" => run.hits += 1; "join"
-          case "CTail"  => run.hits += 1; "hit"
-          case other    => sys.error(s"unexpected pc $other after CGet")
+          case "CEval"   => run.misses += 1; "miss"
+          case "CAwait"  => run.hits += 1; "join"
+          case "CShared" => run.hits += 1; "hit"
+          case other     => sys.error(s"unexpected pc $other after CGet")
         }
         reach(expected)
         if (expected == "hit" && after.got(c)._1 == "ok") reached += "case:hit on a kept ok"
@@ -328,44 +321,44 @@ object CachingReplaySpec extends ZIOSpecDefault {
         if (acquired(run.delegate.gates(c).b.reached)) None
         else Some("gate" -> s"caller $c's evaluation did not reach gate B")
 
-      case "CWrite" =>
+      case "CFinish" =>
         val c   = after.actor
         val res = after.got(c)._1
         reach(res)
-        if (before.ck(c) < before.epoch) reached += "case:stranded write"
-        if (res == "soft") reached += s"case:soft as ${if (run.softAsDefault) "DEFAULT" else "an error code"}"
+        reachFail(res)
+        if (before.era(c) < before.clears) reached += "case:finish of a cleared lookup"
+        if (res == "soft") reached += "case:soft result removed"
         run.delegate.gates(c).result = res
         run.delegate.gates(c).b.release.release()
-        None
+        returnedCall(c)
 
-      case "CAwait" => reach("woken"); None
-
-      case "CTail" =>
-        val c   = after.actor
-        val res = before.got(c)._1
-        reach(if (res == "ok") "keep" else "remove")
-        if (res == "soft") reached += "case:soft result removed"
-        after.pc(c) match {
-          case "Done" =>
-            reach("return")
-            if (run.calls.get(c).exists(call => call.done.await(WaitMillis, TimeUnit.MILLISECONDS))) None
-            else Some("answer" -> s"caller $c did not return")
-          case "CRetry" => reach("retry"); None
-          case other    => sys.error(s"unexpected pc $other after CTail")
+      case "CAwait" =>
+        val c = after.actor
+        if (after.got(c)._1 != "cut") { reach("woken"); None }
+        else {
+          reach("gave up")
+          reached += "case:waiter gives up"
+          run.calls(c).thread.interrupt()
+          returnedCall(c)
         }
 
-      case "CRetry" =>
+      case "CShared" =>
         val c = after.actor
-        reach("to gate A")
-        val g = run.delegate.gates(c)
-        within {
-          if (g.a.reached.tryAcquire()) Some(true)
-          else if (run.calls.get(c).exists(_.returned)) Some(false)
-          else None
-        } match {
-          case Some(true)  => None
-          case Some(false) => Some("retry" -> s"caller $c returned instead of retrying")
-          case None        => Some("retry" -> s"caller $c's retry did not reach gate A")
+        after.pc(c) match {
+          case "Done"       => reach("return"); returnedCall(c)
+          case "CRetryEval" =>
+            reach("retry")
+            val g = run.delegate.gates(c)
+            within {
+              if (g.a.reached.tryAcquire()) Some(true)
+              else if (run.calls.get(c).exists(_.returned)) Some(false)
+              else None
+            } match {
+              case Some(true)  => None
+              case Some(false) => Some("retry" -> s"caller $c returned instead of retrying")
+              case None        => Some("retry" -> s"caller $c's retry did not reach gate A")
+            }
+          case other => sys.error(s"unexpected pc $other after CShared")
         }
 
       case "CRetryEval" =>
@@ -374,15 +367,14 @@ object CachingReplaySpec extends ZIOSpecDefault {
         val g   = run.delegate.gates(c)
         run.evaluations(c) += 1
         reach(res)
+        reachFail(res)
         if (before.joined(c) != 0) reached += "case:join on a failed lookup, then its retry"
-        if (res == "soft") reached += s"case:soft as ${if (run.softAsDefault) "DEFAULT" else "an error code"}"
         g.result = res
         g.a.release.release()
         if (!acquired(g.b.reached)) Some("gate" -> s"caller $c's retry did not reach gate B")
         else {
           g.b.release.release()
-          if (run.calls.get(c).exists(_.done.await(WaitMillis, TimeUnit.MILLISECONDS))) None
-          else Some("answer" -> s"caller $c's retry did not return")
+          returnedCall(c)
         }
 
       case other => Some("action" -> s"no replay for action $other")
@@ -391,7 +383,7 @@ object CachingReplaySpec extends ZIOSpecDefault {
 
   private def replayOne(b: Behaviour, reached: Reached): Option[Mismatch] = {
     val first                      = b.states.head
-    val run                        = new Run(first.callers, first.changes, (b.name.hashCode & 1) == 0)
+    val run                        = new Run(first.callers, (b.name.hashCode & 1) == 0)
     var mismatch: Option[Mismatch] = None
     try {
       val steps = b.states.zip(b.states.drop(1)).zipWithIndex.iterator
@@ -444,22 +436,18 @@ object CachingReplaySpec extends ZIOSpecDefault {
     "Change:bump",
     "Change:exit",
     "IQueued:queued",
-    "IBump:emit",
-    "IClear:fused",
-    "CStart:fused",
+    "IClear:emit",
     "CGet:miss",
     "CGet:join",
     "CGet:hit",
     "CEval:release A",
-    "CWrite:ok",
-    "CWrite:soft",
-    "CWrite:fail",
+    "CFinish:ok",
+    "CFinish:soft",
+    "CFinish:fail",
     "CAwait:woken",
-    "CTail:keep",
-    "CTail:remove",
-    "CTail:return",
-    "CTail:retry",
-    "CRetry:to gate A",
+    "CAwait:gave up",
+    "CShared:return",
+    "CShared:retry",
     "CRetryEval:ok",
     "CRetryEval:soft",
     "CRetryEval:fail",
@@ -467,25 +455,27 @@ object CachingReplaySpec extends ZIOSpecDefault {
   )
 
   val expectedCases: Set[String] = Set(
-    "case:stranded write",
+    "case:finish of a cleared lookup",
     "case:join on a failed lookup, then its retry",
     "case:hit on a kept ok",
     "case:soft result removed",
-    "case:soft as DEFAULT",
-    "case:soft as an error code",
+    "case:fail as an exception",
+    "case:fail as an error code",
+    "case:waiter gives up",
     "case:held at the end"
   )
 
   val targetNames: Set[String] = Set(
     "in-flight-stale",
-    "stranded-write",
+    "cleared-finish",
+    "cleared-beside-next",
     "joiner-held-for-retry",
     "joiner-retry-returns",
     "hit-kept-ok",
     "soft-removed",
     "own-failure-removed",
-    "stranded-then-miss",
-    "miss-beside-retry"
+    "miss-beside-retry",
+    "given-up-then-shared"
   ).map(n => s"target-$n.ndjson")
 
   private val location: Option[String] =

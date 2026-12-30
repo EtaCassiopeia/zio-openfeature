@@ -69,6 +69,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **ZIO 2.1.28** (from 2.1.27).
 - **`zio-openfeature-extras` no longer depends on zio-cache** (#1222). `CachingProvider` has a small cache of its own,
   and no public signature changes. An application that uses zio-cache and got it only through this module has to declare
   it. **Behaviour change:** an `OutOfMemoryError` from a provider inside `CachingProvider` now reaches a caller that uses

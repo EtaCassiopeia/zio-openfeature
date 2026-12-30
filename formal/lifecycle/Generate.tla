@@ -14,7 +14,7 @@
 (* file is named by the behaviour's number; the Json module overwrites a   *)
 (* file rather than appending, so one file per behaviour.                 *)
 (***************************************************************************)
-EXTENDS Lifecycle, Json, TLCExt, Sequences
+EXTENDS Lifecycle, Json, TLC, Sequences
 
 CONSTANTS
     OutDir,       \* the directory the behaviours are written to, absolute
@@ -90,9 +90,20 @@ GNext ==
 
 GSpec == GInit /\ [][GNext]_GVars
 
-\* TLC evaluates this on every step it generates; at the last step of a behaviour, Trace is the whole behaviour.  The
-\* behaviour's number comes from TLC's own count, which is why generate.py runs one worker.
+\* One state as it is written: every variable of the model and of this module.  generate.py checks that none is missing.
+Written ==
+    [status |-> status, installed |-> installed, lock |-> lock, gate |-> gate, swap |-> swap,
+     pending |-> pending, orphans |-> orphans, bridgeOn |-> bridgeOn, shutDown |-> shutDown, closed |-> closed,
+     owns |-> owns, building |-> building, bound |-> bound, sdk |-> sdk, inits |-> inits, ran |-> ran,
+     prevOf |-> prevOf, events |-> events, emitted |-> emitted, shuts |-> shuts, oldPending |-> oldPending,
+     shutBehaviour |-> shutBehaviour, shutOutcome |-> shutOutcome, twoInits |-> twoInits, dead |-> dead,
+     running |-> running, sibPending |-> sibPending, swaps |-> swaps, evals |-> evals, act |-> act]
+
+\* TLC evaluates this once on each state a walk reaches, before its next step.  Its register 1 holds the walk so far, and
+\* the last state writes it out.  The behaviour's number comes from TLC's own count.  Both are why generate.py runs one
+\* worker.
 Export ==
-    TLCGet("level") = Depth =>
-        ndJsonSerialize(OutDir \o "/" \o ToString(TLCGet("stats").traces) \o ".ndjson", Trace)
+    LET level == TLCGet("level") IN
+    /\ TLCSet(1, IF level = 1 THEN << Written >> ELSE Append(SubSeq(TLCGet(1), 1, level - 1), Written))
+    /\ level = Depth => ndJsonSerialize(OutDir \o "/" \o ToString(TLCGet("stats").traces) \o ".ndjson", TLCGet(1))
 =============================================================================

@@ -1,0 +1,670 @@
+TLC2 Version 2026.12.06.053005 (rev: ee917f6)
+Running breadth-first search Model-Checking with fp 111 and seed -6175566730449126366 with 1 worker on 10 cores with 1963MB heap and 1024MB offheap memory (Mac OS X 27.2.1 aarch64, Eclipse Adoptium 21.0.5 64bit, OffHeapDiskFPSet, DiskStateQueue).
+Parsing file spec/MC.tla
+Parsing file spec/base.tla
+Parsing file $TMPDIR/tlc-15006351787593549584/_TLCTrace.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file $TMPDIR/tlc-15006351787593549584/Naturals.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file $TMPDIR/tlc-15006351787593549584/Sequences.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file $TMPDIR/tlc-15006351787593549584/FiniteSets.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file $TMPDIR/tlc-15006351787593549584/TLC.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file $TMPDIR/tlc-15006351787593549584/TLCExt.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Parsing file $TMPDIR/tlc-15006351787593549584/Integers.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module base
+Semantic processing of module Integers
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module MC
+Linting of module base
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module MC
+Starting... (2026-12-27 19:25:38)
+Warning: The set Stoppers has been defined to be a symmetry set but contains less than two elements.
+(Use the -nowarning option to disable this warning.)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-27 19:25:40.
+Progress(10) at 2026-12-27 19:25:43: 10,239 states generated (10,239 s/min), 4,431 distinct states found (4,431 ds/min), 2,281 states left on queue.
+Error: Invariant NoCacheAcrossShutdown is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ dshut = "none"
+/\ shutdownRan = FALSE
+/\ epoch = 0
+/\ dcov = (d1 :> 0)
+/\ initLate = FALSE
+/\ floor = (c1 :> 0 @@ c2 :> 0 @@ c3 :> 0)
+/\ ran = (c1 :> FALSE @@ c2 :> FALSE @@ c3 :> FALSE)
+/\ laneOpen = TRUE
+/\ dpc = (d1 :> "bump")
+/\ dinit = "done"
+/\ ck = (c1 :> 0 @@ c2 :> 0 @@ c3 :> 0)
+/\ dropped = {}
+/\ top = (0 :> 0 @@ 1 :> 0 @@ 2 :> 0)
+/\ pv = 0
+/\ newest = (c1 :> 0 @@ c2 :> 0 @@ c3 :> 0)
+/\ invalidatedAt = 0
+/\ em = <<>>
+/\ fc = [expire |-> 0, evict |-> 0, interrupt |-> 0, bad |-> 0]
+/\ sentLate = FALSE
+/\ late = (c1 :> FALSE @@ c2 :> FALSE @@ c3 :> FALSE)
+/\ map = (0 :> [st |-> "absent"] @@ 1 :> [st |-> "absent"] @@ 2 :> [st |-> "absent"])
+/\ joined = (c1 :> NoOne @@ c2 :> NoOne @@ c3 :> NoOne)
+/\ received = <<>>
+/\ sent = <<>>
+/\ cpc = (c1 :> "start" @@ c2 :> "start" @@ c3 :> "start")
+/\ got = ( c1 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c2 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c3 :> [res |-> "none", pv |-> 0, by |-> NoOne] )
+/\ scov = (s1 :> 0)
+/\ ipc = <<>>
+/\ laneQ = <<>>
+/\ promise = ( c1 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c2 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c3 :> [res |-> "none", pv |-> 0, by |-> NoOne] )
+/\ attached = TRUE
+/\ spc = (s1 :> "enter")
+
+State 2: <MCNext line 43, col 8 to line 50, col 22 of module MC>
+/\ dshut = "none"
+/\ shutdownRan = TRUE
+/\ epoch = 0
+/\ dcov = (d1 :> 0)
+/\ initLate = FALSE
+/\ floor = (c1 :> 0 @@ c2 :> 0 @@ c3 :> 0)
+/\ ran = (c1 :> FALSE @@ c2 :> FALSE @@ c3 :> FALSE)
+/\ laneOpen = TRUE
+/\ dpc = (d1 :> "bump")
+/\ dinit = "done"
+/\ ck = (c1 :> 0 @@ c2 :> 0 @@ c3 :> 0)
+/\ dropped = {}
+/\ top = (0 :> 0 @@ 1 :> 0 @@ 2 :> 0)
+/\ pv = 0
+/\ newest = (c1 :> 0 @@ c2 :> 0 @@ c3 :> 0)
+/\ invalidatedAt = 0
+/\ em = <<>>
+/\ fc = [expire |-> 0, evict |-> 0, interrupt |-> 0, bad |-> 0]
+/\ sentLate = FALSE
+/\ late = (c1 :> FALSE @@ c2 :> FALSE @@ c3 :> FALSE)
+/\ map = (0 :> [st |-> "absent"] @@ 1 :> [st |-> "absent"] @@ 2 :> [st |-> "absent"])
+/\ joined = (c1 :> NoOne @@ c2 :> NoOne @@ c3 :> NoOne)
+/\ received = <<>>
+/\ sent = <<>>
+/\ cpc = (c1 :> "start" @@ c2 :> "start" @@ c3 :> "start")
+/\ got = ( c1 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c2 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c3 :> [res |-> "none", pv |-> 0, by |-> NoOne] )
+/\ scov = (s1 :> 0)
+/\ ipc = <<>>
+/\ laneQ = <<>>
+/\ promise = ( c1 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c2 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c3 :> [res |-> "none", pv |-> 0, by |-> NoOne] )
+/\ attached = FALSE
+/\ spc = (s1 :> "close")
+
+State 3: <MCNext line 43, col 8 to line 50, col 22 of module MC>
+/\ dshut = "none"
+/\ shutdownRan = TRUE
+/\ epoch = 0
+/\ dcov = (d1 :> 0)
+/\ initLate = FALSE
+/\ floor = (c1 :> 0 @@ c2 :> 0 @@ c3 :> 0)
+/\ ran = (c1 :> FALSE @@ c2 :> FALSE @@ c3 :> FALSE)
+/\ laneOpen = FALSE
+/\ dpc = (d1 :> "bump")
+/\ dinit = "done"
+/\ ck = (c1 :> 0 @@ c2 :> 0 @@ c3 :> 0)
+/\ dropped = {}
+/\ top = (0 :> 0 @@ 1 :> 0 @@ 2 :> 0)
+/\ pv = 0
+/\ newest = (c1 :> 0 @@ c2 :> 0 @@ c3 :> 0)
+/\ invalidatedAt = 0
+/\ em = <<>>
+/\ fc = [expire |-> 0, evict |-> 0, interrupt |-> 0, bad |-> 0]
+/\ sentLate = FALSE
+/\ late = (c1 :> FALSE @@ c2 :> FALSE @@ c3 :> FALSE)
+/\ map = (0 :> [st |-> "absent"] @@ 1 :> [st |-> "absent"] @@ 2 :> [st |-> "absent"])
+/\ joined = (c1 :> NoOne @@ c2 :> NoOne @@ c3 :> NoOne)
+/\ received = <<>>
+/\ sent = <<>>
+/\ cpc = (c1 :> "start" @@ c2 :> "start" @@ c3 :> "start")
+/\ got = ( c1 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c2 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c3 :> [res |-> "none", pv |-> 0, by |-> NoOne] )
+/\ scov = (s1 :> 0)
+/\ ipc = <<>>
+/\ laneQ = <<>>
+/\ promise = ( c1 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c2 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c3 :> [res |-> "none", pv |-> 0, by |-> NoOne] )
+/\ attached = FALSE
+/\ spc = (s1 :> "drain")
+
+State 4: <MCNext line 43, col 8 to line 50, col 22 of module MC>
+/\ dshut = "none"
+/\ shutdownRan = TRUE
+/\ epoch = 0
+/\ dcov = (d1 :> 0)
+/\ initLate = FALSE
+/\ floor = (c1 :> 0 @@ c2 :> 0 @@ c3 :> 0)
+/\ ran = (c1 :> FALSE @@ c2 :> FALSE @@ c3 :> FALSE)
+/\ laneOpen = FALSE
+/\ dpc = (d1 :> "bump")
+/\ dinit = "done"
+/\ ck = (c1 :> 0 @@ c2 :> 0 @@ c3 :> 0)
+/\ dropped = {}
+/\ top = (0 :> 0 @@ 1 :> 0 @@ 2 :> 0)
+/\ pv = 0
+/\ newest = (c1 :> 0 @@ c2 :> 0 @@ c3 :> 0)
+/\ invalidatedAt = 0
+/\ em = <<>>
+/\ fc = [expire |-> 0, evict |-> 0, interrupt |-> 0, bad |-> 0]
+/\ sentLate = FALSE
+/\ late = (c1 :> FALSE @@ c2 :> FALSE @@ c3 :> FALSE)
+/\ map = (0 :> [st |-> "absent"] @@ 1 :> [st |-> "absent"] @@ 2 :> [st |-> "absent"])
+/\ joined = (c1 :> NoOne @@ c2 :> NoOne @@ c3 :> NoOne)
+/\ received = <<>>
+/\ sent = <<>>
+/\ cpc = (c1 :> "start" @@ c2 :> "start" @@ c3 :> "start")
+/\ got = ( c1 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c2 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c3 :> [res |-> "none", pv |-> 0, by |-> NoOne] )
+/\ scov = (s1 :> 0)
+/\ ipc = <<>>
+/\ laneQ = <<>>
+/\ promise = ( c1 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c2 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c3 :> [res |-> "none", pv |-> 0, by |-> NoOne] )
+/\ attached = FALSE
+/\ spc = (s1 :> "bump")
+
+State 5: <MCNext line 43, col 8 to line 50, col 22 of module MC>
+/\ dshut = "none"
+/\ shutdownRan = TRUE
+/\ epoch = 1
+/\ dcov = (d1 :> 0)
+/\ initLate = FALSE
+/\ floor = (c1 :> 0 @@ c2 :> 0 @@ c3 :> 0)
+/\ ran = (c1 :> FALSE @@ c2 :> FALSE @@ c3 :> FALSE)
+/\ laneOpen = FALSE
+/\ dpc = (d1 :> "bump")
+/\ dinit = "done"
+/\ ck = (c1 :> 0 @@ c2 :> 0 @@ c3 :> 0)
+/\ dropped = {}
+/\ top = (0 :> 0 @@ 1 :> 0 @@ 2 :> 0)
+/\ pv = 0
+/\ newest = (c1 :> 0 @@ c2 :> 0 @@ c3 :> 0)
+/\ invalidatedAt = 0
+/\ em = <<>>
+/\ fc = [expire |-> 0, evict |-> 0, interrupt |-> 0, bad |-> 0]
+/\ sentLate = FALSE
+/\ late = (c1 :> FALSE @@ c2 :> FALSE @@ c3 :> FALSE)
+/\ map = (0 :> [st |-> "absent"] @@ 1 :> [st |-> "absent"] @@ 2 :> [st |-> "absent"])
+/\ joined = (c1 :> NoOne @@ c2 :> NoOne @@ c3 :> NoOne)
+/\ received = <<>>
+/\ sent = <<>>
+/\ cpc = (c1 :> "start" @@ c2 :> "start" @@ c3 :> "start")
+/\ got = ( c1 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c2 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c3 :> [res |-> "none", pv |-> 0, by |-> NoOne] )
+/\ scov = (s1 :> 0)
+/\ ipc = <<>>
+/\ laneQ = <<>>
+/\ promise = ( c1 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c2 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c3 :> [res |-> "none", pv |-> 0, by |-> NoOne] )
+/\ attached = FALSE
+/\ spc = (s1 :> "clear")
+
+State 6: <MCNext line 43, col 8 to line 50, col 22 of module MC>
+/\ dshut = "none"
+/\ shutdownRan = TRUE
+/\ epoch = 1
+/\ dcov = (d1 :> 0)
+/\ initLate = FALSE
+/\ floor = (c1 :> 0 @@ c2 :> 0 @@ c3 :> 0)
+/\ ran = (c1 :> FALSE @@ c2 :> FALSE @@ c3 :> FALSE)
+/\ laneOpen = FALSE
+/\ dpc = (d1 :> "bump")
+/\ dinit = "done"
+/\ ck = (c1 :> 0 @@ c2 :> 0 @@ c3 :> 0)
+/\ dropped = {}
+/\ top = (0 :> 0 @@ 1 :> 0 @@ 2 :> 0)
+/\ pv = 0
+/\ newest = (c1 :> 0 @@ c2 :> 0 @@ c3 :> 0)
+/\ invalidatedAt = 0
+/\ em = <<>>
+/\ fc = [expire |-> 0, evict |-> 0, interrupt |-> 0, bad |-> 0]
+/\ sentLate = FALSE
+/\ late = (c1 :> FALSE @@ c2 :> FALSE @@ c3 :> FALSE)
+/\ map = (0 :> [st |-> "absent"] @@ 1 :> [st |-> "absent"] @@ 2 :> [st |-> "absent"])
+/\ joined = (c1 :> NoOne @@ c2 :> NoOne @@ c3 :> NoOne)
+/\ received = <<>>
+/\ sent = <<>>
+/\ cpc = (c1 :> "start" @@ c2 :> "start" @@ c3 :> "start")
+/\ got = ( c1 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c2 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c3 :> [res |-> "none", pv |-> 0, by |-> NoOne] )
+/\ scov = (s1 :> 0)
+/\ ipc = <<>>
+/\ laneQ = <<>>
+/\ promise = ( c1 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c2 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c3 :> [res |-> "none", pv |-> 0, by |-> NoOne] )
+/\ attached = FALSE
+/\ spc = (s1 :> "delegate")
+
+State 7: <MCNext line 43, col 8 to line 50, col 22 of module MC>
+/\ dshut = "running"
+/\ shutdownRan = TRUE
+/\ epoch = 1
+/\ dcov = (d1 :> 0)
+/\ initLate = FALSE
+/\ floor = (c1 :> 0 @@ c2 :> 0 @@ c3 :> 0)
+/\ ran = (c1 :> FALSE @@ c2 :> FALSE @@ c3 :> FALSE)
+/\ laneOpen = FALSE
+/\ dpc = (d1 :> "bump")
+/\ dinit = "done"
+/\ ck = (c1 :> 0 @@ c2 :> 0 @@ c3 :> 0)
+/\ dropped = {}
+/\ top = (0 :> 0 @@ 1 :> 0 @@ 2 :> 0)
+/\ pv = 0
+/\ newest = (c1 :> 0 @@ c2 :> 0 @@ c3 :> 0)
+/\ invalidatedAt = 0
+/\ em = <<>>
+/\ fc = [expire |-> 0, evict |-> 0, interrupt |-> 0, bad |-> 0]
+/\ sentLate = FALSE
+/\ late = (c1 :> FALSE @@ c2 :> FALSE @@ c3 :> FALSE)
+/\ map = (0 :> [st |-> "absent"] @@ 1 :> [st |-> "absent"] @@ 2 :> [st |-> "absent"])
+/\ joined = (c1 :> NoOne @@ c2 :> NoOne @@ c3 :> NoOne)
+/\ received = <<>>
+/\ sent = <<>>
+/\ cpc = (c1 :> "start" @@ c2 :> "start" @@ c3 :> "start")
+/\ got = ( c1 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c2 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c3 :> [res |-> "none", pv |-> 0, by |-> NoOne] )
+/\ scov = (s1 :> 0)
+/\ ipc = <<>>
+/\ laneQ = <<>>
+/\ promise = ( c1 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c2 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c3 :> [res |-> "none", pv |-> 0, by |-> NoOne] )
+/\ attached = FALSE
+/\ spc = (s1 :> "stopping")
+
+State 8: <MCNext line 43, col 8 to line 50, col 22 of module MC>
+/\ dshut = "done"
+/\ shutdownRan = TRUE
+/\ epoch = 1
+/\ dcov = (d1 :> 0)
+/\ initLate = FALSE
+/\ floor = (c1 :> 0 @@ c2 :> 0 @@ c3 :> 0)
+/\ ran = (c1 :> FALSE @@ c2 :> FALSE @@ c3 :> FALSE)
+/\ laneOpen = FALSE
+/\ dpc = (d1 :> "bump")
+/\ dinit = "done"
+/\ ck = (c1 :> 0 @@ c2 :> 0 @@ c3 :> 0)
+/\ dropped = {}
+/\ top = (0 :> 0 @@ 1 :> 0 @@ 2 :> 0)
+/\ pv = 0
+/\ newest = (c1 :> 0 @@ c2 :> 0 @@ c3 :> 0)
+/\ invalidatedAt = 0
+/\ em = <<>>
+/\ fc = [expire |-> 0, evict |-> 0, interrupt |-> 0, bad |-> 0]
+/\ sentLate = FALSE
+/\ late = (c1 :> FALSE @@ c2 :> FALSE @@ c3 :> FALSE)
+/\ map = (0 :> [st |-> "absent"] @@ 1 :> [st |-> "absent"] @@ 2 :> [st |-> "absent"])
+/\ joined = (c1 :> NoOne @@ c2 :> NoOne @@ c3 :> NoOne)
+/\ received = <<>>
+/\ sent = <<>>
+/\ cpc = (c1 :> "start" @@ c2 :> "start" @@ c3 :> "start")
+/\ got = ( c1 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c2 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c3 :> [res |-> "none", pv |-> 0, by |-> NoOne] )
+/\ scov = (s1 :> 0)
+/\ ipc = <<>>
+/\ laneQ = <<>>
+/\ promise = ( c1 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c2 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c3 :> [res |-> "none", pv |-> 0, by |-> NoOne] )
+/\ attached = FALSE
+/\ spc = (s1 :> "super")
+
+State 9: <MCCallerStep(c1) line 38, col 8 to line 38, col 111 of module MC>
+/\ dshut = "done"
+/\ shutdownRan = TRUE
+/\ epoch = 1
+/\ dcov = (d1 :> 0)
+/\ initLate = FALSE
+/\ floor = (c1 :> 0 @@ c2 :> 0 @@ c3 :> 0)
+/\ ran = (c1 :> FALSE @@ c2 :> FALSE @@ c3 :> FALSE)
+/\ laneOpen = FALSE
+/\ dpc = (d1 :> "bump")
+/\ dinit = "done"
+/\ ck = (c1 :> 1 @@ c2 :> 0 @@ c3 :> 0)
+/\ dropped = {}
+/\ top = (0 :> 0 @@ 1 :> 0 @@ 2 :> 0)
+/\ pv = 0
+/\ newest = (c1 :> 0 @@ c2 :> 0 @@ c3 :> 0)
+/\ invalidatedAt = 0
+/\ em = <<>>
+/\ fc = [expire |-> 0, evict |-> 0, interrupt |-> 0, bad |-> 0]
+/\ sentLate = FALSE
+/\ late = (c1 :> FALSE @@ c2 :> FALSE @@ c3 :> FALSE)
+/\ map = (0 :> [st |-> "absent"] @@ 1 :> [st |-> "absent"] @@ 2 :> [st |-> "absent"])
+/\ joined = (c1 :> NoOne @@ c2 :> NoOne @@ c3 :> NoOne)
+/\ received = <<>>
+/\ sent = <<>>
+/\ cpc = (c1 :> "get" @@ c2 :> "start" @@ c3 :> "start")
+/\ got = ( c1 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c2 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c3 :> [res |-> "none", pv |-> 0, by |-> NoOne] )
+/\ scov = (s1 :> 0)
+/\ ipc = <<>>
+/\ laneQ = <<>>
+/\ promise = ( c1 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c2 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c3 :> [res |-> "none", pv |-> 0, by |-> NoOne] )
+/\ attached = FALSE
+/\ spc = (s1 :> "super")
+
+State 10: <MCNext line 43, col 8 to line 50, col 22 of module MC>
+/\ dshut = "done"
+/\ shutdownRan = TRUE
+/\ epoch = 1
+/\ dcov = (d1 :> 0)
+/\ initLate = FALSE
+/\ floor = (c1 :> 0 @@ c2 :> 0 @@ c3 :> 0)
+/\ ran = (c1 :> FALSE @@ c2 :> FALSE @@ c3 :> FALSE)
+/\ laneOpen = FALSE
+/\ dpc = (d1 :> "bump")
+/\ dinit = "done"
+/\ ck = (c1 :> 1 @@ c2 :> 0 @@ c3 :> 0)
+/\ dropped = {}
+/\ top = (0 :> 0 @@ 1 :> 0 @@ 2 :> 0)
+/\ pv = 0
+/\ newest = (c1 :> 0 @@ c2 :> 0 @@ c3 :> 0)
+/\ invalidatedAt = 0
+/\ em = <<>>
+/\ fc = [expire |-> 0, evict |-> 0, interrupt |-> 0, bad |-> 0]
+/\ sentLate = FALSE
+/\ late = (c1 :> FALSE @@ c2 :> FALSE @@ c3 :> FALSE)
+/\ map = (0 :> [st |-> "absent"] @@ 1 :> [st |-> "absent"] @@ 2 :> [st |-> "absent"])
+/\ joined = (c1 :> NoOne @@ c2 :> NoOne @@ c3 :> NoOne)
+/\ received = <<>>
+/\ sent = <<>>
+/\ cpc = (c1 :> "get" @@ c2 :> "start" @@ c3 :> "start")
+/\ got = ( c1 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c2 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c3 :> [res |-> "none", pv |-> 0, by |-> NoOne] )
+/\ scov = (s1 :> 0)
+/\ ipc = <<>>
+/\ laneQ = <<>>
+/\ promise = ( c1 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c2 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c3 :> [res |-> "none", pv |-> 0, by |-> NoOne] )
+/\ attached = FALSE
+/\ spc = (s1 :> "ret")
+
+State 11: <MCCallerStep(c1) line 38, col 8 to line 38, col 111 of module MC>
+/\ dshut = "done"
+/\ shutdownRan = TRUE
+/\ epoch = 1
+/\ dcov = (d1 :> 0)
+/\ initLate = FALSE
+/\ floor = (c1 :> 0 @@ c2 :> 0 @@ c3 :> 0)
+/\ ran = (c1 :> FALSE @@ c2 :> FALSE @@ c3 :> FALSE)
+/\ laneOpen = FALSE
+/\ dpc = (d1 :> "bump")
+/\ dinit = "done"
+/\ ck = (c1 :> 1 @@ c2 :> 0 @@ c3 :> 0)
+/\ dropped = {}
+/\ top = (0 :> 0 @@ 1 :> 0 @@ 2 :> 0)
+/\ pv = 0
+/\ newest = (c1 :> 0 @@ c2 :> 0 @@ c3 :> 0)
+/\ invalidatedAt = 0
+/\ em = <<>>
+/\ fc = [expire |-> 0, evict |-> 0, interrupt |-> 0, bad |-> 0]
+/\ sentLate = FALSE
+/\ late = (c1 :> FALSE @@ c2 :> FALSE @@ c3 :> FALSE)
+/\ map = ( 0 :> [st |-> "absent"] @@
+  1 :> [st |-> "pending", owner |-> c1] @@
+  2 :> [st |-> "absent"] )
+/\ joined = (c1 :> NoOne @@ c2 :> NoOne @@ c3 :> NoOne)
+/\ received = <<>>
+/\ sent = <<>>
+/\ cpc = (c1 :> "eval" @@ c2 :> "start" @@ c3 :> "start")
+/\ got = ( c1 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c2 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c3 :> [res |-> "none", pv |-> 0, by |-> NoOne] )
+/\ scov = (s1 :> 0)
+/\ ipc = <<>>
+/\ laneQ = <<>>
+/\ promise = ( c1 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c2 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c3 :> [res |-> "none", pv |-> 0, by |-> NoOne] )
+/\ attached = FALSE
+/\ spc = (s1 :> "ret")
+
+State 12: <MCGoodCall(c1) line 34, col 18 to line 34, col 72 of module MC>
+/\ dshut = "done"
+/\ shutdownRan = TRUE
+/\ epoch = 1
+/\ dcov = (d1 :> 0)
+/\ initLate = FALSE
+/\ floor = (c1 :> 0 @@ c2 :> 0 @@ c3 :> 0)
+/\ ran = (c1 :> TRUE @@ c2 :> FALSE @@ c3 :> FALSE)
+/\ laneOpen = FALSE
+/\ dpc = (d1 :> "bump")
+/\ dinit = "done"
+/\ ck = (c1 :> 1 @@ c2 :> 0 @@ c3 :> 0)
+/\ dropped = {}
+/\ top = (0 :> 0 @@ 1 :> 0 @@ 2 :> 0)
+/\ pv = 0
+/\ newest = (c1 :> 0 @@ c2 :> 0 @@ c3 :> 0)
+/\ invalidatedAt = 0
+/\ em = <<>>
+/\ fc = [expire |-> 0, evict |-> 0, interrupt |-> 0, bad |-> 0]
+/\ sentLate = FALSE
+/\ late = (c1 :> FALSE @@ c2 :> FALSE @@ c3 :> FALSE)
+/\ map = ( 0 :> [st |-> "absent"] @@
+  1 :> [st |-> "pending", owner |-> c1] @@
+  2 :> [st |-> "absent"] )
+/\ joined = (c1 :> NoOne @@ c2 :> NoOne @@ c3 :> NoOne)
+/\ received = <<>>
+/\ sent = <<>>
+/\ cpc = (c1 :> "write" @@ c2 :> "start" @@ c3 :> "start")
+/\ got = ( c1 :> [res |-> "ok", pv |-> 0, by |-> c1] @@
+  c2 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c3 :> [res |-> "none", pv |-> 0, by |-> NoOne] )
+/\ scov = (s1 :> 0)
+/\ ipc = <<>>
+/\ laneQ = <<>>
+/\ promise = ( c1 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c2 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c3 :> [res |-> "none", pv |-> 0, by |-> NoOne] )
+/\ attached = FALSE
+/\ spc = (s1 :> "ret")
+
+State 13: <MCCallerStep(c1) line 38, col 8 to line 38, col 111 of module MC>
+/\ dshut = "done"
+/\ shutdownRan = TRUE
+/\ epoch = 1
+/\ dcov = (d1 :> 0)
+/\ initLate = FALSE
+/\ floor = (c1 :> 0 @@ c2 :> 0 @@ c3 :> 0)
+/\ ran = (c1 :> TRUE @@ c2 :> FALSE @@ c3 :> FALSE)
+/\ laneOpen = FALSE
+/\ dpc = (d1 :> "bump")
+/\ dinit = "done"
+/\ ck = (c1 :> 1 @@ c2 :> 0 @@ c3 :> 0)
+/\ dropped = {}
+/\ top = (0 :> 0 @@ 1 :> 0 @@ 2 :> 0)
+/\ pv = 0
+/\ newest = (c1 :> 0 @@ c2 :> 0 @@ c3 :> 0)
+/\ invalidatedAt = 0
+/\ em = <<>>
+/\ fc = [expire |-> 0, evict |-> 0, interrupt |-> 0, bad |-> 0]
+/\ sentLate = FALSE
+/\ late = (c1 :> FALSE @@ c2 :> FALSE @@ c3 :> FALSE)
+/\ map = ( 0 :> [st |-> "absent"] @@
+  1 :>
+      [ st |-> "complete",
+        exit |-> [res |-> "ok", pv |-> 0, by |-> c1],
+        old |-> FALSE ] @@
+  2 :> [st |-> "absent"] )
+/\ joined = (c1 :> NoOne @@ c2 :> NoOne @@ c3 :> NoOne)
+/\ received = <<>>
+/\ sent = <<>>
+/\ cpc = (c1 :> "tail" @@ c2 :> "start" @@ c3 :> "start")
+/\ got = ( c1 :> [res |-> "ok", pv |-> 0, by |-> c1] @@
+  c2 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c3 :> [res |-> "none", pv |-> 0, by |-> NoOne] )
+/\ scov = (s1 :> 0)
+/\ ipc = <<>>
+/\ laneQ = <<>>
+/\ promise = ( c1 :> [res |-> "ok", pv |-> 0, by |-> c1] @@
+  c2 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c3 :> [res |-> "none", pv |-> 0, by |-> NoOne] )
+/\ attached = FALSE
+/\ spc = (s1 :> "ret")
+
+State 14: <MCCallerStep(c2) line 38, col 8 to line 38, col 111 of module MC>
+/\ dshut = "done"
+/\ shutdownRan = TRUE
+/\ epoch = 1
+/\ dcov = (d1 :> 0)
+/\ initLate = FALSE
+/\ floor = (c1 :> 0 @@ c2 :> 0 @@ c3 :> 0)
+/\ ran = (c1 :> TRUE @@ c2 :> FALSE @@ c3 :> FALSE)
+/\ laneOpen = FALSE
+/\ dpc = (d1 :> "bump")
+/\ dinit = "done"
+/\ ck = (c1 :> 1 @@ c2 :> 1 @@ c3 :> 0)
+/\ dropped = {}
+/\ top = (0 :> 0 @@ 1 :> 0 @@ 2 :> 0)
+/\ pv = 0
+/\ newest = (c1 :> 0 @@ c2 :> 0 @@ c3 :> 0)
+/\ invalidatedAt = 0
+/\ em = <<>>
+/\ fc = [expire |-> 0, evict |-> 0, interrupt |-> 0, bad |-> 0]
+/\ sentLate = FALSE
+/\ late = (c1 :> FALSE @@ c2 :> TRUE @@ c3 :> FALSE)
+/\ map = ( 0 :> [st |-> "absent"] @@
+  1 :>
+      [ st |-> "complete",
+        exit |-> [res |-> "ok", pv |-> 0, by |-> c1],
+        old |-> FALSE ] @@
+  2 :> [st |-> "absent"] )
+/\ joined = (c1 :> NoOne @@ c2 :> NoOne @@ c3 :> NoOne)
+/\ received = <<>>
+/\ sent = <<>>
+/\ cpc = (c1 :> "tail" @@ c2 :> "get" @@ c3 :> "start")
+/\ got = ( c1 :> [res |-> "ok", pv |-> 0, by |-> c1] @@
+  c2 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c3 :> [res |-> "none", pv |-> 0, by |-> NoOne] )
+/\ scov = (s1 :> 0)
+/\ ipc = <<>>
+/\ laneQ = <<>>
+/\ promise = ( c1 :> [res |-> "ok", pv |-> 0, by |-> c1] @@
+  c2 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c3 :> [res |-> "none", pv |-> 0, by |-> NoOne] )
+/\ attached = FALSE
+/\ spc = (s1 :> "ret")
+
+State 15: <MCCallerStep(c2) line 38, col 8 to line 38, col 111 of module MC>
+/\ dshut = "done"
+/\ shutdownRan = TRUE
+/\ epoch = 1
+/\ dcov = (d1 :> 0)
+/\ initLate = FALSE
+/\ floor = (c1 :> 0 @@ c2 :> 0 @@ c3 :> 0)
+/\ ran = (c1 :> TRUE @@ c2 :> FALSE @@ c3 :> FALSE)
+/\ laneOpen = FALSE
+/\ dpc = (d1 :> "bump")
+/\ dinit = "done"
+/\ ck = (c1 :> 1 @@ c2 :> 1 @@ c3 :> 0)
+/\ dropped = {}
+/\ top = (0 :> 0 @@ 1 :> 0 @@ 2 :> 0)
+/\ pv = 0
+/\ newest = (c1 :> 0 @@ c2 :> 0 @@ c3 :> 0)
+/\ invalidatedAt = 0
+/\ em = <<>>
+/\ fc = [expire |-> 0, evict |-> 0, interrupt |-> 0, bad |-> 0]
+/\ sentLate = FALSE
+/\ late = (c1 :> FALSE @@ c2 :> TRUE @@ c3 :> FALSE)
+/\ map = ( 0 :> [st |-> "absent"] @@
+  1 :>
+      [ st |-> "complete",
+        exit |-> [res |-> "ok", pv |-> 0, by |-> c1],
+        old |-> FALSE ] @@
+  2 :> [st |-> "absent"] )
+/\ joined = (c1 :> NoOne @@ c2 :> NoOne @@ c3 :> NoOne)
+/\ received = <<>>
+/\ sent = <<>>
+/\ cpc = (c1 :> "tail" @@ c2 :> "tail" @@ c3 :> "start")
+/\ got = ( c1 :> [res |-> "ok", pv |-> 0, by |-> c1] @@
+  c2 :> [res |-> "ok", pv |-> 0, by |-> c1] @@
+  c3 :> [res |-> "none", pv |-> 0, by |-> NoOne] )
+/\ scov = (s1 :> 0)
+/\ ipc = <<>>
+/\ laneQ = <<>>
+/\ promise = ( c1 :> [res |-> "ok", pv |-> 0, by |-> c1] @@
+  c2 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c3 :> [res |-> "none", pv |-> 0, by |-> NoOne] )
+/\ attached = FALSE
+/\ spc = (s1 :> "ret")
+
+State 16: <MCCallerStep(c2) line 38, col 8 to line 38, col 111 of module MC>
+/\ dshut = "done"
+/\ shutdownRan = TRUE
+/\ epoch = 1
+/\ dcov = (d1 :> 0)
+/\ initLate = FALSE
+/\ floor = (c1 :> 0 @@ c2 :> 0 @@ c3 :> 0)
+/\ ran = (c1 :> TRUE @@ c2 :> FALSE @@ c3 :> FALSE)
+/\ laneOpen = FALSE
+/\ dpc = (d1 :> "bump")
+/\ dinit = "done"
+/\ ck = (c1 :> 1 @@ c2 :> 1 @@ c3 :> 0)
+/\ dropped = {}
+/\ top = (0 :> 0 @@ 1 :> 0 @@ 2 :> 0)
+/\ pv = 0
+/\ newest = (c1 :> 0 @@ c2 :> 0 @@ c3 :> 0)
+/\ invalidatedAt = 0
+/\ em = <<>>
+/\ fc = [expire |-> 0, evict |-> 0, interrupt |-> 0, bad |-> 0]
+/\ sentLate = FALSE
+/\ late = (c1 :> FALSE @@ c2 :> TRUE @@ c3 :> FALSE)
+/\ map = ( 0 :> [st |-> "absent"] @@
+  1 :>
+      [ st |-> "complete",
+        exit |-> [res |-> "ok", pv |-> 0, by |-> c1],
+        old |-> FALSE ] @@
+  2 :> [st |-> "absent"] )
+/\ joined = (c1 :> NoOne @@ c2 :> NoOne @@ c3 :> NoOne)
+/\ received = <<>>
+/\ sent = <<>>
+/\ cpc = (c1 :> "tail" @@ c2 :> "ret" @@ c3 :> "start")
+/\ got = ( c1 :> [res |-> "ok", pv |-> 0, by |-> c1] @@
+  c2 :> [res |-> "ok", pv |-> 0, by |-> c1] @@
+  c3 :> [res |-> "none", pv |-> 0, by |-> NoOne] )
+/\ scov = (s1 :> 0)
+/\ ipc = <<>>
+/\ laneQ = <<>>
+/\ promise = ( c1 :> [res |-> "ok", pv |-> 0, by |-> c1] @@
+  c2 :> [res |-> "none", pv |-> 0, by |-> NoOne] @@
+  c3 :> [res |-> "none", pv |-> 0, by |-> NoOne] )
+/\ attached = FALSE
+/\ spc = (s1 :> "ret")
+
+365056 states generated, 150759 distinct states found, 62323 states left on queue.
+The depth of the complete state graph search is 16.
+Checkpointing of run $TLC_STATE_DIR/tlc-states-Ga1cFq/26-12-27-19-25-36.102
+Checkpointing completed at (2026-12-27 19:26:06)
+Finished in 30s at (2026-12-27 19:26:06)
+Trace exploration spec path: ./MC_TTrace_1798417536.tla

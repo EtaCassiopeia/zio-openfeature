@@ -1,0 +1,17 @@
+{"seq": 0, "point": "Setup", "cap": "100"}
+{"seq": 1, "point": "SetBegin", "target": "hook1", "on": "false"}
+{"seq": 2, "point": "SetEnd", "target": "hook1", "on": "false"}
+{"seq": 3, "point": "SetBegin", "target": "hook2", "on": "false"}
+{"seq": 4, "point": "SetEnd", "target": "hook2", "on": "false"}
+{"seq": 5, "point": "EvalStart", "fiber": "P", "call": "c1", "kind": "S", "timed": "false", "unint": "false"}
+{"seq": 6, "point": "ContextMerged", "fiber": "P", "call": "c1"}
+{"seq": 7, "point": "TransactionLookup", "fiber": "P", "call": "c1"}
+{"seq": 8, "point": "FiberEnd", "fiber": "P"}
+{"seq": 9, "point": "StatusGate", "fiber": "P", "call": "c1"}
+{"seq": 10, "point": "CallForked", "fiber": "P", "call": "c1"}
+{"seq": 11, "point": "ProviderEnter", "call": "c1"}
+{"seq": 12, "point": "ProviderReturn", "call": "c1"}
+{"seq": 13, "point": "CallReturned", "fiber": "P", "call": "c1"}
+{"seq": 14, "point": "GateRechecked", "fiber": "P", "call": "c1"}
+{"seq": 15, "point": "EvalEnd", "fiber": "P", "call": "c1", "exit": "success", "value": "v1", "cached": "false", "code": "", "why": ""}
+{"seq": 16, "point": "End", "n": "0"}

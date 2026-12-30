@@ -16,6 +16,7 @@ cases = [
     ('a CAS loses to another thread', main_cfg, INVARIANT, 'LostCasNeverHappens'),
     ('an outcome arrives after its permit has passed', main_cfg, INVARIANT, 'OutcomesAreNeverLate'),
     ('a probe dies holding the slot', main_cfg, INVARIANT, 'SlotNeverWedges'),
+    ('a probe is interrupted', main_cfg, INVARIANT, 'NoProbeIsInterrupted'),
     ('a reset meets a circuit that failures opened', main_cfg, INVARIANT, 'ResetNeverMeetsFailures'),
     ('a caller takes over an occupied slot', main_cfg, PROPERTY, 'NoTakeover'),
     ('probes close the circuit', main_cfg, PROPERTY, 'ProbesNeverClose'),

@@ -18,6 +18,8 @@ import dev.openfeature.sdk.{EvaluationContext, FeatureProvider, ImmutableContext
   */
 object MultiProviderMemberInitSpec extends ZIOSpecDefault {
 
+  private val recording = new ChainRecording("member-init")
+
   /** Counts its calls. `onInit` and `onDown` are given the number of the call, from 1. */
   final private class Member(name: String, onInit: Int => Unit = _ => (), onDown: Int => Unit = _ => ())
       extends SdkPackageChild(name) {
@@ -49,7 +51,7 @@ object MultiProviderMemberInitSpec extends ZIOSpecDefault {
     catch { case e: Throwable => Some(e) }
 
   private def chainOf(members: FeatureProvider*): LongAwareMultiProvider =
-    new LongAwareMultiProvider(members.toList.asJava, MultiProviderStrategy.FirstMatch)
+    recording.chain(members: _*)
 
   private def init(chain: FeatureProvider): Unit = chain.initialize(new ImmutableContext())
 
@@ -62,7 +64,7 @@ object MultiProviderMemberInitSpec extends ZIOSpecDefault {
   private val threads = MultiProvider.INIT_THREADS_COUNT
 
   private def refusedNaming(failure: Option[Throwable], name: String): Boolean =
-    failure.map(_.getCause).exists {
+    failure.exists {
       case e: ManagedProvider.ShutDownBeforeInitialize => e.getMessage.contains(name)
       case _                                           => false
     }
@@ -94,7 +96,14 @@ object MultiProviderMemberInitSpec extends ZIOSpecDefault {
       init(chain)
       answer.countDown()
       val ended = first.ended()
-      assertTrue(running, ended, first.failure.isDefined == firstFails, member.downs.get() == 1, isReady(chain))
+      assertTrue(
+        running,
+        ended,
+        first.failure.exists(_.isInstanceOf[LongAwareMultiProvider.ShutDownDuringInitialize]) == !firstFails,
+        first.failure.isDefined,
+        member.downs.get() == 1,
+        isReady(chain)
+      )
     }
   }
 
@@ -195,6 +204,8 @@ object MultiProviderMemberInitSpec extends ZIOSpecDefault {
     downs: List[Int]
   )
 
+  private def butForTheException(observed: Observed): Observed = observed.copy(thrown = None)
+
   private def asTheSdk(failures: List[Option[Throwable]], call: FeatureProvider => Unit): (Observed, Observed) =
     (
       observed(ps => new MultiProvider(ps.asJava), failures, call),
@@ -255,10 +266,10 @@ object MultiProviderMemberInitSpec extends ZIOSpecDefault {
         assertTrue(running, ended, queued.inits.get() == 0, refusedNaming(call.failure, "queued"))
       }
     },
-    test("an overtaken initialize() that succeeds leaves the newer one's members alone") {
+    test("an overtaken initialize() whose members all start leaves the newer one's members alone") {
       overtaken(firstFails = false)
     },
-    test("an overtaken initialize() that fails leaves the newer one's members alone") {
+    test("an overtaken initialize() with a member that fails leaves the newer one's members alone") {
       overtaken(firstFails = true)
     },
     test("a further shutdown() does not overlap a member's first") {
@@ -290,8 +301,11 @@ object MultiProviderMemberInitSpec extends ZIOSpecDefault {
         answer.countDown()
         val initialized = call.ended()
         val second      = new Call(chain.shutdown())
-        // Until it waits for the first, or has gone past it.
-        while (second.thread.isAlive && second.thread.getState != Thread.State.BLOCKED) Thread.sleep(5)
+        // Until its call to the member waits for the first one's, or has gone past it.
+        val waits   = s"${second.thread.getName}/multi-provider-shutdown-member"
+        def waiting = Thread.getAllStackTraces.keySet.asScala
+          .exists(t => t.getName == waits && t.getState == Thread.State.BLOCKED)
+        while (second.thread.isAlive && member.downs.get() < 2 && !waiting) Thread.sleep(5)
         stopped.countDown()
         val ended = List(first.ended(), second.ended())
         assertTrue(
@@ -389,15 +403,16 @@ object MultiProviderMemberInitSpec extends ZIOSpecDefault {
       val (sdk, chain) = asTheSdk(List(None, None), _.initialize(new ImmutableContext(), "checkout"))
       assertTrue(chain == sdk, chain.domains == List(List("checkout"), List("checkout")))
     },
-    test("a chain whose members fail throws what the SDK's MultiProvider does") {
+    test("a chain whose members fail throws the exception the SDK's MultiProvider wraps") {
       val first: Throwable = new RuntimeException("first")
       val (sdk, chain)     = asTheSdk(List(Some(first), Some(new RuntimeException("second"))), init(_))
       assertTrue(
-        chain == sdk,
-        chain.thrown.exists(_._3 eq first),
+        butForTheException(chain) == butForTheException(sdk),
+        sdk.thrown.exists(_._3 eq first),
+        chain.thrown.map(t => (t._1, t._2)) == Some(("java.lang.RuntimeException", "first")),
         chain.after.isEmpty,
         chain.downs == List(1, 1)
       )
     }
-  ) @@ TestAspect.withLiveClock @@ TestAspect.timeout(60.seconds)
+  ) @@ TestAspect.withLiveClock @@ TestAspect.timeout(60.seconds) @@ recording.written
 }

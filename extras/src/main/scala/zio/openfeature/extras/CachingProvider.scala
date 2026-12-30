@@ -12,11 +12,10 @@ import dev.openfeature.sdk.{
   TrackingEventDetails,
   Value
 }
-import dev.openfeature.sdk.exceptions.FatalError
+import dev.openfeature.sdk.exceptions.{FatalError, GeneralError}
 import zio._
-import zio.cache.{Cache, CacheStats, Lookup}
 import zio.openfeature.FeatureFlagError
-import zio.openfeature.internal.{OrderedEmitter, ProviderCalls}
+import zio.openfeature.internal.{OrderedEmitter, ProviderWrapper, StatusAfterInit}
 import java.util.concurrent.atomic.AtomicBoolean
 import scala.jdk.CollectionConverters._
 
@@ -28,7 +27,8 @@ import scala.jdk.CollectionConverters._
   * @param maxEntries
   *   Maximum number of cached entries before LRU eviction. Must be `>= 1`.
   * @param ttl
-  *   Time-to-live for cached entries. Must be `> 0`; `Duration.Infinity` means entries never expire.
+  *   Time-to-live for cached entries. Must be `> 0`; `Duration.Infinity`, or anything longer, means entries never
+  *   expire.
   * @param contextKeys
   *   If set, only these context attributes and the targeting key make up the cache key. Use this when contexts contain
   *   per-request fields, such as a request id, that would defeat caching. For example,
@@ -76,40 +76,11 @@ object CachingConfig {
     new CachingConfig(CachingProvider.DefaultMaxEntries, CachingProvider.DefaultTtl, None, keyByTargetingKey = true)
 }
 
-/** A cache key combining the flag key, evaluation type, and a fingerprint of the evaluation context. Uses a string
-  * fingerprint instead of a hash to avoid collisions that could serve wrong flag values to different users.
+/** A decorator provider that wraps any existing provider and adds evaluation caching.
   *
-  * The key also carries the evaluation thunk for cache misses. zio-cache's `Lookup` is fixed at construction, so the
-  * only race-free way to hand it the delegate call for *this* evaluation is through the key itself. The thunk is
-  * deliberately excluded from `equals`/`hashCode` — logical identity is (flagKey, flagType, contextFingerprint), and
-  * concurrent callers with the same logical key deduplicate onto whichever thunk triggers the lookup.
-  */
-final private[extras] class CacheKey(
-  val flagKey: String,
-  val flagType: String,
-  val contextFingerprint: String,
-  // Invalidation epoch: zio-cache writes a finished lookup back unconditionally, so a lookup in flight across
-  // an invalidation would repopulate the cleared map. Keying by epoch strands that write under a key no later read uses.
-  val generation: Long,
-  val evaluate: () => ProviderEvaluation[Any]
-) {
-  override def equals(other: Any): Boolean = other match {
-    case that: CacheKey =>
-      flagKey == that.flagKey && flagType == that.flagType && contextFingerprint == that.contextFingerprint &&
-      generation == that.generation
-    case _ => false
-  }
-  override def hashCode: Int    = (flagKey, flagType, contextFingerprint, generation).hashCode()
-  override def toString: String = s"CacheKey($flagKey, $flagType, $contextFingerprint, gen=$generation)"
-}
-
-/** A decorator provider that wraps any existing provider and adds evaluation caching backed by `zio-cache`.
-  *
-  * Benefits from `zio-cache`:
-  *   - Concurrent lookup deduplication — if N fibers evaluate the same flag simultaneously, the underlying provider is
-  *     called exactly once
+  *   - Concurrent callers for one key share one provider call
   *   - TTL-based expiration
-  *   - LRU eviction when max capacity is reached
+  *   - The least recently read entry is evicted when the cache is full
   *
   * Cached evaluations return `CACHED` as the resolution reason.
   *
@@ -131,26 +102,37 @@ final private[extras] class CacheKey(
   * flag changed at the provider can therefore keep being served from cache for up to `ttl`. Size `ttl` for how stale
   * you can afford to be, rather than relying on the provider to tell you.
   *
-  * Failures are never served from cache: a delegate exception (and any evaluation that resolves with an error code)
-  * invalidates its entry, so the next evaluation retries the delegate instead of replaying a transient error for the
+  * Failures are never served from cache: a delegate exception, and any evaluation that resolves with an error code,
+  * leaves no entry, so the next evaluation retries the delegate instead of replaying a transient error for the
   * remainder of the TTL. `DEFAULT`-reason results are likewise not retained — a `DEFAULT` resolution echoes the
   * caller's own default value, which the cache key does not capture, so caching it would serve one call site's default
-  * to another. A caller that joined another caller's in-flight evaluation is not handed its failure either (one a
-  * timeout's thread interrupt caused, say): unless its own thread is interrupted, it evaluates the delegate once more
-  * itself, on the calling thread and past the cache, so the result is not kept. A failure of that second evaluation is
-  * its answer.
+  * to another. A caller that shared another caller's call is not handed its failure either (one a timeout's thread
+  * interrupt caused, say): unless its own thread is interrupted, it evaluates the delegate once more itself, on its own
+  * thread and past the cache, so the result is not kept. A failure of that second evaluation is its answer.
   *
-  * Caveat: because concurrent lookups deduplicate by cache key (which excludes the default value), N simultaneous
-  * callers evaluating the same absent flag with DIFFERENT defaults all await the single in-flight evaluation and so
-  * share whichever default won the race. The non-retention above eliminates the sequential leak (across the TTL); the
-  * concurrent-window sharing is inherent to dedup and cannot be prevented without keying on the default.
+  * Because concurrent callers share a call by cache key, which excludes the default value, N simultaneous callers
+  * evaluating the same absent flag with DIFFERENT defaults all get the default of the caller that made the call, with
+  * reason `DEFAULT`. The non-retention above eliminates the sequential leak (across the TTL); the concurrent-window
+  * sharing cannot be prevented without keying on the default.
+  *
+  * '''Interrupts''': the delegate is called on the calling thread, which keeps its interrupt flag, so an interrupted
+  * caller gets what the delegate answers, and a cached value is served to it as to any other. Only a caller that waits
+  * for another caller's call is ended by an interrupt: it fails with a `GeneralError` and its flag stays set, while the
+  * call it waited for goes on.
+  *
+  * '''Hung calls''': a call that does not return stays shared until it does. `invalidateAll`, a configuration change or
+  * eviction frees its key for new callers. To bound the call itself, wrap the delegate in a `CircuitBreakerProvider`
+  * inside the cache.
   */
 final class CachingProvider private (
   val underlying: FeatureProvider,
   val config: CachingConfig,
-  private val cache: Cache[CacheKey, Throwable, ProviderEvaluation[Any]],
-  private val runtime: Runtime[Any]
-) extends EventProvider {
+  private val answers: AnswerCache
+) extends EventProvider
+    with StatusAfterInit
+    with ProviderWrapper {
+
+  override private[openfeature] def wrapped: List[FeatureProvider] = List(underlying)
 
   // No name while the wrapped provider has none, as a MultiProvider before it has initialized, or a wrapper around one:
   // null, which the library reads as a name still to come, rather than a throw or a name built around "null".
@@ -163,14 +145,16 @@ final class CachingProvider private (
   @scala.annotation.nowarn("msg=deprecated")
   override def getState: ProviderState = underlying.getState
 
+  override private[openfeature] def statusAfterInit: Option[StatusAfterInit.Status] = StatusAfterInit.of(underlying)
+
+  override private[openfeature] def statesStatus: Boolean = StatusAfterInit.isStatedBy(underlying)
+
   // Forward the delegate's provider hooks and tracking so wrapping a provider in caching doesn't silently drop its
   // telemetry/validation hooks or discard `track` events (spec: a decorator must not swallow these).
   override def getProviderHooks = underlying.getProviderHooks
 
   override def track(eventName: String, context: OFEvaluationContext, details: TrackingEventDetails): Unit =
     underlying.track(eventName, context, details)
-
-  private val generation = new java.util.concurrent.atomic.AtomicLong(0L)
 
   // Forwards go through one lane, so the SDK applies them in the order the delegate handed them over.
   private val lane = new OrderedEmitter(this)
@@ -183,7 +167,7 @@ final class CachingProvider private (
   // events go nowhere) and invalidate the cache on configuration changes so stale values aren't served
   // for the remainder of the TTL.
   private def onDelegateEvent(event: JavaProviderEvent, details: ProviderEventDetails): Unit = {
-    if (event == JavaProviderEvent.PROVIDER_CONFIGURATION_CHANGED) invalidateAllNow()
+    if (event == JavaProviderEvent.PROVIDER_CONFIGURATION_CHANGED) answers.clear()
     lane.enqueue(event, details)
   }
 
@@ -216,7 +200,7 @@ final class CachingProvider private (
   override def shutdown(): Unit =
     if (lifecycleLock.synchronized(shutdownRan.compareAndSet(false, true) && { channel.detach(); true })) {
       lane.close()
-      invalidateAllNow()
+      answers.clear()
       try underlying.shutdown()
       finally super.shutdown()
     }
@@ -270,9 +254,6 @@ final class CachingProvider private (
     case other                => s"o${other.getClass.getName}:$other"
   }
 
-  // The OpenFeature `DEFAULT` reason string, compared against `ProviderEvaluation.getReason` (a raw String).
-  private val DefaultReason: String = dev.openfeature.sdk.Reason.DEFAULT.toString
-
   private def withCachedReason[A](eval: ProviderEvaluation[A]): ProviderEvaluation[A] = {
     // Builder calls are split across statements (not chained) because the SDK's SuperBuilder-style
     // self-type confuses Scala 2.13's existential resolution past the second fluent call.
@@ -292,53 +273,28 @@ final class CachingProvider private (
     context: OFEvaluationContext,
     evaluate: => ProviderEvaluation[A]
   ): ProviderEvaluation[A] = {
-    // `ran` is flipped inside the lookup thunk, which zio-cache invokes ONLY on a miss (a hit returns the stored value
-    // without calling it). Reading it after `get` tells us hit-vs-miss atomically — no separate `cache.contains` that
-    // could disagree with `get` if the entry expires between the two, and one cache operation per evaluation instead of
-    // two.
-    val ran = new AtomicBoolean(false)
-    val ck  = new CacheKey(
-      key,
-      flagType,
-      contextFingerprint(context),
-      generation.get(),
-      () => { ran.set(true); evaluate.asInstanceOf[ProviderEvaluation[Any]] }
-    )
-    val lookup =
-      cache
-        .get(ck)
-        // zio-cache stores the completed lookup Exit, failures included. Without this invalidation a
-        // single transient delegate exception would be replayed for the rest of the TTL.
-        .onError(_ => cache.invalidate(ck))
-        // Don't retain error results (errorCode set) OR DEFAULT-reason results: a DEFAULT resolution means the flag
-        // was absent and the delegate echoed THIS caller's default value, which the cache key does not include —
-        // keeping it would serve one call site's default to another (under a CACHED label) for the whole TTL. Both
-        // are still returned to this caller, but re-evaluated next time.
-        .tap(r => ZIO.when(r.getErrorCode != null || r.getReason == DefaultReason)(cache.invalidate(ck)))
-    def run[B](effect: Task[B]): Exit[Throwable, B] =
-      Unsafe.unsafe(implicit u => runtime.unsafe.run(effect))
-    // zio-cache hands every caller that joined an in-flight lookup that lookup's outcome, failures included — among
-    // them an `InterruptedException` from a thread a timeout interrupted (a circuit breaker's), which was never this
-    // caller's. A failure this caller did not produce (`ran` still false) is retried once with its own evaluation,
-    // unless this thread is itself interrupted; a failure of its own lookup, or of the retry, is its answer. The retry
-    // calls the delegate directly, on this thread: a joiner resumes on a ZIO executor once the lookup it waited on
-    // completes, and through the cache it could be answered by another caller's lookup, whose failure is no more its
-    // own. Its result is not kept, so the next caller misses.
-    val outcome = run(lookup) match {
-      case Exit.Failure(_) if !ran.get() && !Thread.currentThread().isInterrupted =>
-        val _ = run(cache.invalidate(ck))
-        Exit.attempt(ck.evaluate())
-      case first => first
+    def call: ProviderEvaluation[Any] = evaluate.asInstanceOf[ProviderEvaluation[Any]]
+    answers.get(CacheKey(key, flagType, contextFingerprint(context)))(call) match {
+      case AnswerCache.Called(answer) => answerOrThrow[A](answer)
+      // Another caller's failure was never this caller's: an `InterruptedException` from a thread a timeout
+      // interrupted, say. Evaluate once more, past the cache, so that nothing else can answer instead.
+      case AnswerCache.Shared(answer) if AnswerCache.isFailure(answer) && !Thread.currentThread().isInterrupted =>
+        answerOrThrow[A](AnswerCache.attempt(call))
+      case AnswerCache.Shared(answer) =>
+        val shared = answerOrThrow[A](answer)
+        if (AnswerCache.isKept(answer)) withCachedReason(shared) else shared
+      case AnswerCache.Interrupted => throw new GeneralError("Evaluation was interrupted")
     }
-    outcome match {
-      case Exit.Success(value) =>
-        val r = value.asInstanceOf[ProviderEvaluation[A]]
-        if (ran.get()) r else withCachedReason(r)
-      // Rethrow the original error as an `OpenFeatureError` (an `Exception`) rather than letting
-      // `getOrThrowFiberFailure` raise a `zio.FiberFailure` (a `Throwable`) that would escape the SDK's
-      // `catch (Exception)` and be thrown into application code (spec: evaluation must never throw).
-      case Exit.Failure(cause) => throw FiberFailures.toOpenFeatureError(cause)
-    }
+  }
+
+  // A failure is thrown as an `OpenFeatureError` (an `Exception`), so that the SDK's `catch (Exception)` turns it into
+  // the default value rather than letting anything else reach application code (spec: evaluation must never throw).
+  private def answerOrThrow[A](answer: AnswerCache.Answer): ProviderEvaluation[A] = answer match {
+    case Right(value) => value.asInstanceOf[ProviderEvaluation[A]]
+    case Left(error)  =>
+      // The `OpenFeatureError` does not carry the interrupt, so the thread's flag has to.
+      if (error.isInstanceOf[InterruptedException]) Thread.currentThread().interrupt()
+      throw FiberFailures.toOpenFeatureError(Cause.fail(error))
   }
 
   override def getBooleanEvaluation(
@@ -383,34 +339,14 @@ final class CachingProvider private (
   ): ProviderEvaluation[Value] =
     cached(key, "object", context, underlying.getObjectEvaluation(key, defaultValue, context))
 
-  /** Invalidate all cached entries. Call this when the underlying provider's configuration changes. A lookup already in
-    * flight when this runs still answers its own caller, but its result is not kept.
+  /** Invalidate all cached entries. Call this when the underlying provider's configuration changes. A call already in
+    * flight when this runs still answers its own caller and those waiting for it, but its result is not kept.
     */
-  def invalidateAll: UIO[Unit] =
-    // Bump the epoch BEFORE clearing: any evaluation that starts after this point builds a new-epoch key and misses.
-    ZIO.succeed(generation.incrementAndGet()) *> cache.invalidateAll
+  def invalidateAll: UIO[Unit] = ZIO.succeed(answers.clear())
 
-  private def invalidateAllNow(): Unit =
-    Unsafe.unsafe { implicit u =>
-      runtime.unsafe.run(invalidateAll).getOrThrowFiberFailure()
-    }
-
-  // What the model replay (CachingReplaySpec) compares: the epoch, and whether an entry, pending or complete, is held
-  // for an evaluation's key under epoch `gen`, with zio-cache's hit and miss counts.
-  private[extras] def currentGeneration: Long = generation.get()
-
-  private[extras] def probe(
-    key: String,
-    flagType: String,
-    context: OFEvaluationContext,
-    gen: Long
-  ): (Boolean, CacheStats) = {
-    val ck =
-      new CacheKey(key, flagType, contextFingerprint(context), gen, () => sys.error("a probe is never evaluated"))
-    Unsafe.unsafe { implicit u =>
-      runtime.unsafe.run(cache.contains(ck) <*> cache.cacheStats).getOrThrowFiberFailure()
-    }
-  }
+  // What the specs and the model replay (CachingReplaySpec) look at.
+  private[extras] def probe(key: String, flagType: String, context: OFEvaluationContext): AnswerCache.Stats =
+    answers.stats(CacheKey(key, flagType, contextFingerprint(context)))
 }
 
 object CachingProvider {
@@ -432,9 +368,9 @@ object CachingProvider {
 
   /** Create a CachingProvider wrapping the given provider.
     *
-    * Uses `zio-cache` for concurrent lookup deduplication, TTL expiration, and LRU eviction. Fails with
-    * `InvalidConfiguration` naming every field of `config` that breaks the bounds documented on [[CachingConfig]]. The
-    * caller owns the wrapper's lifecycle: use `scoped` to have it shut down when a `Scope` closes.
+    * The `ttl` is measured with the `Clock` this effect runs with. Fails with `InvalidConfiguration` naming every field
+    * of `config` that breaks the bounds documented on [[CachingConfig]]. The caller owns the wrapper's lifecycle: use
+    * `scoped` to have it shut down when a `Scope` closes.
     */
   def make(
     underlying: FeatureProvider,
@@ -442,17 +378,8 @@ object CachingProvider {
   ): IO[FeatureFlagError.InvalidConfiguration, CachingProvider] =
     for {
       _     <- ZIO.fromEither(ConfigValidation.caching(config))
-      rt    <- ZIO.runtime[Any]
-      cache <- Cache.make(
-        config.maxEntries,
-        config.ttl,
-        // The key carries the delegate call for this evaluation; zio-cache deduplicates concurrent
-        // lookups for the same logical key, so the delegate runs once per miss. The lookup stays on the
-        // calling thread (no blocking-pool hop): the SDK's MultiProvider hands hook context to its
-        // resolvers through a thread-local, which another thread cannot see.
-        Lookup[CacheKey, Any, Throwable, ProviderEvaluation[Any]](ck => ZIO.attempt(ProviderCalls.guard(ck.evaluate())))
-      )
-    } yield new CachingProvider(underlying, config, cache, rt)
+      clock <- ZIO.clockWith(clock => ZIO.succeed(clock))
+    } yield create(underlying, config, clock)
 
   /** `make` with scope-managed shutdown: when the surrounding `Scope` closes, the wrapper is shut down (bounded by a
     * timeout; a failure is logged and ignored), which shuts down `underlying` too. Safe to combine with registering the
@@ -467,16 +394,16 @@ object CachingProvider {
       WrapperRelease.release("CachingProvider", ShutdownTimeout)(p.shutdown())
     )
 
-  /** Create a CachingProvider (convenience, requires ZIO runtime); prefer `make` or `scoped`.
+  /** Create a CachingProvider outside a ZIO effect, with the live clock; prefer `make` or `scoped`.
     *
     * @throws IllegalArgumentException
     *   if `config` breaks the bounds documented on [[CachingConfig]]
     */
   def apply(underlying: FeatureProvider, config: CachingConfig = CachingConfig.default): CachingProvider = {
-    val _  = ConfigValidation.orThrow(ConfigValidation.caching(config))
-    val rt = Runtime.default
-    Unsafe.unsafe { implicit u =>
-      rt.unsafe.run(make(underlying, config)).getOrThrowFiberFailure()
-    }
+    val _ = ConfigValidation.orThrow(ConfigValidation.caching(config))
+    create(underlying, config, Clock.ClockLive)
   }
+
+  private def create(underlying: FeatureProvider, config: CachingConfig, clock: Clock): CachingProvider =
+    new CachingProvider(underlying, config, new AnswerCache(config.maxEntries, config.ttl, clock))
 }

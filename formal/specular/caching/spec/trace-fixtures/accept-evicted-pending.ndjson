@@ -1,0 +1,25 @@
+{"tag":"config","expires":false,"evicts":true,"note":"recorded from the real CachingProvider: a full cache evicts the entry of e1, still running; e2 looks up beside it, and e1's older answer is what e4 is served"}
+{"tag":"trace","event":"CStart","tid":"e1","start":1,"end":2,"gen":0,"upto":0}
+{"tag":"trace","event":"CGet","tid":"e1","start":3,"end":4,"saw":"absent"}
+{"tag":"trace","event":"CEval","tid":"e1","start":5,"end":6,"res":"ok","pv":0}
+{"tag":"trace","event":"Probe","tid":"probe","start":7,"end":8,"gen":0,"held":true}
+{"tag":"trace","event":"Probe","tid":"probe","start":9,"end":10,"gen":0,"held":false}
+{"tag":"trace","event":"Change","tid":"delegate","start":11,"end":12,"pv":1}
+{"tag":"trace","event":"CStart","tid":"e2","start":13,"end":14,"gen":0,"upto":0}
+{"tag":"trace","event":"CGet","tid":"e2","start":15,"end":16,"saw":"absent"}
+{"tag":"trace","event":"CEval","tid":"e2","start":17,"end":18,"res":"ok","pv":1}
+{"tag":"trace","event":"CWrite","tid":"e2","start":19,"end":20}
+{"tag":"trace","event":"CTail","tid":"e2","start":21,"end":22,"res":"ok","pv":1}
+{"tag":"trace","event":"EvalEnd","tid":"e2","start":23,"end":23,"res":"ok","pv":1,"ran":true}
+{"tag":"trace","event":"CStart","tid":"e3","start":24,"end":25,"gen":0,"upto":0}
+{"tag":"trace","event":"CGet","tid":"e3","start":26,"end":27,"saw":"complete"}
+{"tag":"trace","event":"CTail","tid":"e3","start":28,"end":29,"res":"ok","pv":1}
+{"tag":"trace","event":"EvalEnd","tid":"e3","start":30,"end":30,"res":"ok","pv":1,"ran":false}
+{"tag":"trace","event":"CWrite","tid":"e1","start":31,"end":32}
+{"tag":"trace","event":"CTail","tid":"e1","start":33,"end":34,"res":"ok","pv":0}
+{"tag":"trace","event":"EvalEnd","tid":"e1","start":35,"end":35,"res":"ok","pv":0,"ran":true}
+{"tag":"trace","event":"CStart","tid":"e4","start":36,"end":37,"gen":0,"upto":0}
+{"tag":"trace","event":"CGet","tid":"e4","start":38,"end":39,"saw":"complete"}
+{"tag":"trace","event":"CTail","tid":"e4","start":40,"end":41,"res":"ok","pv":0}
+{"tag":"trace","event":"EvalEnd","tid":"e4","start":42,"end":42,"res":"ok","pv":0,"ran":false}
+{"tag":"trace","event":"Probe","tid":"probe","start":43,"end":44,"gen":0,"held":true}

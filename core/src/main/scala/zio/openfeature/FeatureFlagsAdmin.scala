@@ -97,6 +97,11 @@ trait FeatureFlagsAdmin {
     * same way after such a swap has ended, until the SDK has run the shutdown it queued then. Retry once that swap ends
     * and that shutdown has run.
     *
+    * The same applies to a provider inside the new one. A multi-provider chain or one of the library's wrappers that
+    * holds a provider whose earlier `shutdown()` is still running, or still owed by the SDK, waits up to three seconds
+    * for it, then fails with `ProviderInitializationFailed`, and succeeds once retried after it has returned. The
+    * library cannot see inside a wrapper of your own.
+    *
     * On an instance that has been shut down, the effect fails with `ProviderNotReady(NotReady)` and the provider is not
     * touched: a shut-down instance is never revived.
     *

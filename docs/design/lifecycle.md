@@ -117,7 +117,8 @@ provider's own emissions.
   provider issues back to back without awaiting, which the SDK's cached emitter pool can swap before any wrapper
   sees them (a provider that needs order awaits its own emissions), and the handler bodies, which the SDK runs on
   its executor, so the bridge keeps reading the slot when a handler runs and the order in which `events` publishes
-  them is as documented. The extras wrappers get the same lane (#700). The lane's ordering and its lock argument
+  them is as documented. The extras wrappers get the same lane (#700), and a multi-provider chain one per
+  initialization (#1193). The lane's ordering and its lock argument
   are checked by a TLA+ model, `formal/lane` (#725). It also keeps both limits reachable as witnesses: the unawaited
   swap, and what calling `setProviderAndWait` would do (a cut-off emission, or a deadlock).
 - A hanging `initialize()` is still not interruptible; the timeout semantics are unchanged.
@@ -154,7 +155,7 @@ library is named by symbol, so the list survives edits. The SDK is cited by file
 
 | Where | What runs there | Probe point that reaches it |
 |:--|:--|:--|
-| `OrderedEmitter`'s thread (`zio-openfeature-emitter`, one per wrapper's lane) | `EventProvider.emit(...).await()`, one emission at a time | None on the lane itself. The emission's delivery reaches `DeliverEvent` on the SDK's handler thread. |
+| `OrderedEmitter`'s thread (`zio-openfeature-emitter`, one per wrapper's lane, and one per initialization of a multi-provider chain) | `EventProvider.emit(...).await()`, one emission at a time | None on the lane itself. The emission's delivery reaches `DeliverEvent` on the SDK's handler thread. |
 | `ProviderRegistration`'s `settleForeign` | A poll of the SDK's state for a provider bound outside the library, every 10 ms on `System.nanoTime`, inside `ZIO.attemptBlocking` | None: it can only be reached by timing. |
 | `ProviderRegistration`'s `awaitWritten` | The wait for the SDK's `READY` write after `initialize()` returns, polled on `System.nanoTime` | `InitReturned`: the SDK writes `READY` once `initialize()` returns, so holding that point keeps the slot `NOT_READY` and this wait polling. |
 | `InitDeadline.default` | `CompletableFuture.orTimeout`, a JDK timer no `TestClock` fires | `SwapTimeout`, after it fires. A test fires it on demand with its own `InitDeadline` (`ScriptedInitDeadline`), which `FeatureFlagsFactories.build`, `buildAsync` and `FeatureFlagRegistry.fromProvider` take. |

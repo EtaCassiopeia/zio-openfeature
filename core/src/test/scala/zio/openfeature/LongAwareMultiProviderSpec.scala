@@ -39,6 +39,8 @@ import scala.jdk.CollectionConverters._
   */
 object LongAwareMultiProviderSpec extends ZIOSpecDefault {
 
+  private val recording = new ChainRecording("long-aware")
+
   sealed private trait LongAnswer
   final private case class Holds(value: Long)       extends LongAnswer
   final private case class Fails(code: OFErrorCode) extends LongAnswer
@@ -144,13 +146,16 @@ object LongAwareMultiProviderSpec extends ZIOSpecDefault {
       catch { case _: InterruptedException => () }
   }
 
-  private def sinkChain(children: SdkPackageChild*): LongAwareMultiProvider =
+  private def sinkChain(children: SdkPackageChild*): LongAwareMultiProvider = recording.chain(children: _*)
+
+  // Not recorded: an attach that throws, and a channel something else holds, are not the model's.
+  private def unrecordedChain(children: SdkPackageChild*): LongAwareMultiProvider =
     new LongAwareMultiProvider(children.toList.map(c => c: FeatureProvider).asJava, MultiProviderStrategy.FirstMatch)
 
   /** Records the events the chain itself emits. */
   private def sinkOn(chain: LongAwareMultiProvider): ConcurrentLinkedQueue[ProviderEvent] = {
     val seen = new ConcurrentLinkedQueue[ProviderEvent]()
-    EventProviderAccess.attach(chain, (event, _) => { seen.add(event); () })
+    recording.attach(chain, (event, _) => { seen.add(event); () })
     seen
   }
 
@@ -185,11 +190,11 @@ object LongAwareMultiProviderSpec extends ZIOSpecDefault {
     body: (Emitting, ConcurrentLinkedQueue[OFProviderEvent]) => UIO[Unit]
   ): UIO[List[OFProviderEvent]] = {
     val child = new Emitting
-    val chain = FeatureFlags.multiProvider(List(child))
+    val chain = recording.chain(child)
     val seen  = new ConcurrentLinkedQueue[OFProviderEvent]()
     ZIO.acquireReleaseWith(
       ZIO.attemptBlocking {
-        EventProviderAccess.attach(chain, (event, _) => { seen.add(event); () })
+        recording.attach(chain, (event, _) => { seen.add(event); () })
         chain.initialize(new ImmutableContext())
       }.orDie
     )(_ => ZIO.attemptBlocking(chain.shutdown()).ignore)(_ => body(child, seen).as(seen.asScala.toList))
@@ -476,7 +481,7 @@ object LongAwareMultiProviderSpec extends ZIOSpecDefault {
       test("an attach that throws mid-loop releases the children attached before it") {
         val a     = new SdkPackageChild("a")
         val b     = new SdkPackageChild("b", attachFails = true)
-        val chain = sinkChain(a, b)
+        val chain = unrecordedChain(a, b)
         val tried = scala.util.Try(chain.initialize(ctx0))
         assertTrue(tried.isFailure, canAttach(a))
       },
@@ -494,10 +499,10 @@ object LongAwareMultiProviderSpec extends ZIOSpecDefault {
       test("the chain never detaches a channel it doesn't own") {
         val owned   = new SdkPackageChild("owned")
         val other   = new SdkPackageChild("other")
-        val outside = sinkOn(sinkChain(other))
+        val outside = sinkOn(unrecordedChain(other))
         val seen    = new ConcurrentLinkedQueue[ProviderEvent]()
         EventProviderAccess.attach(owned, (event, _) => { seen.add(event); () })
-        val chain = sinkChain(owned, other)
+        val chain = unrecordedChain(owned, other)
         chain.initialize(ctx0)
         chain.shutdown()
         owned.emitStale()
@@ -510,7 +515,11 @@ object LongAwareMultiProviderSpec extends ZIOSpecDefault {
       },
       test("an event delivered after shutdown is not re-emitted") {
         var child: SdkPackageChild = null
-        child = new SdkPackageChild("a", onDetach = () => child.emitStale())
+        // Not waited for: the chain releases the channel under the lock that the delivery takes.
+        child = new SdkPackageChild(
+          "a",
+          onDetach = () => { child.emitProviderStale(ProviderEventDetails.builder().build()); () }
+        )
         val chain = sinkChain(child)
         val seen  = sinkOn(chain)
         chain.initialize(ctx0)
@@ -709,5 +718,5 @@ object LongAwareMultiProviderSpec extends ZIOSpecDefault {
         }.map(seen => assertTrue(seen == List(OFProviderEvent.PROVIDER_CONFIGURATION_CHANGED)))
       }
     )
-  ) @@ withLiveClock
+  ) @@ withLiveClock @@ recording.written
 }

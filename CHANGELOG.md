@@ -137,6 +137,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the delegate again and never shut it down again. `initialize()` after `shutdown()` now refuses, the instance keeps
   the provider it had, and the delegate is free for a new wrapper. A registry retry after the init watchdog shut such
   a wrapper down fails with `FatalError` too.
+- **A second `shutdown()` of a `CachingProvider` or `CircuitBreakerProvider` waits for the first** (#1215). It returned
+  at once while the first was still shutting the wrapped provider down, so a scope that closed while the SDK shut a
+  `scoped` wrapper down went on to close what the provider still used. It now returns only once the first has ended, so
+  such a scope close can take longer, up to the finalizer's 10 seconds. A call from inside the wrapped provider's own
+  `shutdown()` still returns at once.
 - **A swap's or build's reconcile no longer applies a slot state that a bridge event has since replaced** (#1139).
   The reconcile read the SDK's state for the slot in one effect and applied it in a later lifecycle step, so a bridge
   event applied in between was overwritten: a READY left the instance `Error`, or an ERROR left it `Ready`, until

@@ -12,11 +12,10 @@ import dev.openfeature.sdk.{
   TrackingEventDetails,
   Value
 }
-import dev.openfeature.sdk.exceptions.{FatalError, GeneralError}
+import dev.openfeature.sdk.exceptions.GeneralError
 import zio._
 import zio.openfeature.FeatureFlagError
 import zio.openfeature.internal.{ProviderWrapper, StatusAfterInit}
-import java.util.concurrent.atomic.AtomicBoolean
 import scala.jdk.CollectionConverters._
 
 /** Configuration for the caching provider.
@@ -171,16 +170,11 @@ final class CachingProvider private (
     channel.enqueue(event, details)
   }
 
-  // Single-use: the lane and the SDK emitter `super.shutdown()` stops are not replaced, so a wrapper shut down once
-  // refuses a new initialize() rather than serve without its delegate's events. Checked and attached under one lock,
-  // so a shutdown cannot fall between them and leave the delegate's channel held for a closed lane.
-  private def attachDelegate(): Unit = lifecycleLock.synchronized {
-    if (shutdownRan.get()) throw new FatalError("CachingProvider was shut down; create a new instance")
-    channel.attach()
-  }
+  // Single-use: a wrapper shut down once refuses a new initialize() rather than serve without its delegate's events.
+  private val lifecycle = new WrapperLifecycle("CachingProvider", channel)
 
   private def initializeDelegate(call: => Unit): Unit = {
-    attachDelegate()
+    lifecycle.attach()
     // A configuration change reported while the channel was being taken again, here or further in, reached nobody.
     try call
     finally if (channel.hearsDelegate) answers.clear()
@@ -194,14 +188,11 @@ final class CachingProvider private (
 
   override def isDomainScoped(): Boolean = underlying.isDomainScoped()
 
-  private val shutdownRan   = new AtomicBoolean(false)
-  private val lifecycleLock = new Object
-
   // `super.shutdown()` (EventProvider's) last: it is what stops this wrapper's own event emitter. It waits up to
-  // a few seconds for in-flight emissions to drain. Idempotent: a wrapper that is both scoped and registered
-  // with `FeatureFlags` is shut down by the SDK and by the scope finalizer, and the delegate must see only the first.
+  // a few seconds for in-flight emissions to drain. A wrapper that is both scoped and registered with `FeatureFlags` is
+  // shut down by the SDK and by the scope finalizer: the delegate sees only the first, and the other waits for it.
   override def shutdown(): Unit =
-    if (lifecycleLock.synchronized(shutdownRan.compareAndSet(false, true) && { channel.detach(); true })) {
+    lifecycle.shutdown {
       lane.close()
       try underlying.shutdown()
       finally
@@ -388,7 +379,8 @@ object CachingProvider {
 
   /** `make` with scope-managed shutdown: when the surrounding `Scope` closes, the wrapper is shut down (bounded by a
     * timeout; a failure is logged and ignored), which shuts down `underlying` too. Safe to combine with registering the
-    * wrapper with `FeatureFlags`: `shutdown()` is idempotent, so the delegate is shut down once. Use
+    * wrapper with `FeatureFlags`: the delegate is shut down once, and a second `shutdown()` returns only once that has
+    * ended. So the delegate's `shutdown()` must not wait for another thread that shuts the wrapper down. Use
     * `ZLayer.scoped(CachingProvider.scoped(provider, config))` for a layer.
     */
   def scoped(

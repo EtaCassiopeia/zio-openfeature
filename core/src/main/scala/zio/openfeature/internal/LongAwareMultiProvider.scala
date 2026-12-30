@@ -337,7 +337,7 @@ final private[openfeature] class LongAwareMultiProvider(
   // events. The emitter's threads are daemon threads that exit once idle. The members shut down at the same time, so
   // one whose shutdown() never returns keeps none of the others from shutting down; this returns once all have.
   override def shutdown(): Unit =
-    if (!shuttingDown.get().exists(isWithin(_, this))) {
+    if (!calledFromWithin) {
       val (cycle, mine) = lock.synchronized {
         val cycle = current
         val made  = claim(_ => true)
@@ -348,6 +348,11 @@ final private[openfeature] class LongAwareMultiProvider(
       val again = !mine.exists(_.ends)
       rethrowFirst(settle(cycle, mine, again, Nil))(identity)
     }
+
+  private def calledFromWithin: Boolean = ShuttingDown.current.exists {
+    case chain: LongAwareMultiProvider => isWithin(chain, this)
+    case _                             => false
+  }
 
   // Runs `mine`, waits for every round still running in `cycle` or an earlier one, and starts over while there is
   // anything new. The failures of the rounds it ran itself.
@@ -617,16 +622,16 @@ final private[openfeature] class LongAwareMultiProvider(
     // Named after the caller first: a member's shutdown is the caller's, the SDK's or the library's, as it was when it
     // ran on the caller's thread.
     val caller             = Thread.currentThread().getName
-    val outer              = shuttingDown.get()
+    val outer              = ShuttingDown.current
     val (threads, refused) = groups.partitionMap { case (child, indices) =>
       val name =
         try child.getMetadata.getName
         catch { case _: Throwable => "unknown" }
-      val calls: Runnable = () => {
+      val calls: Runnable = () =>
         // So that a chain this one is nested in recognises a call from this thread as well.
-        shuttingDown.set(outer)
-        indices.foreach(i => shutDownMember(closing.cycle, i).foreach(e => failures.put(i, e): Unit))
-      }
+        ShuttingDown.inheriting(outer) {
+          indices.foreach(i => shutDownMember(closing.cycle, i).foreach(e => failures.put(i, e): Unit))
+        }
       try {
         val t = new Thread(calls, s"$caller/multi-provider-shutdown-$name")
         t.setDaemon(true)
@@ -659,9 +664,7 @@ final private[openfeature] class LongAwareMultiProvider(
       cycle.down(index) = false
       at(Point.ChainMemberShutdown(cycle.number, index, returned = false, current.state))
     }
-    val outer = shuttingDown.get()
-    shuttingDown.set(this :: outer)
-    try {
+    ShuttingDown.within(this) {
       val failure = shutdownFailure(children.get(index))
       // Returned, whether or not it threw.
       lock.synchronized {
@@ -669,7 +672,7 @@ final private[openfeature] class LongAwareMultiProvider(
         at(Point.ChainMemberShutdown(cycle.number, index, returned = true, current.state))
       }
       failure
-    } finally shuttingDown.set(outer)
+    }
   }
 
   // What a member's shutdown() throws, whatever it is: `Try` lets a LinkageError, a VirtualMachineError and an
@@ -798,10 +801,6 @@ private[openfeature] object LongAwareMultiProvider {
       interrupted = true
     }
   }
-
-  // The chains whose member is being shut down on this thread, innermost first.
-  private val shuttingDown: ThreadLocal[List[LongAwareMultiProvider]] =
-    ThreadLocal.withInitial[List[LongAwareMultiProvider]](() => Nil)
 
   // The SDK's own test for a failure that is final.
   private def isFatal(failure: Throwable): Boolean = failure match {

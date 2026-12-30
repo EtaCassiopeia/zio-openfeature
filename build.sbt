@@ -369,7 +369,8 @@ lazy val extras = (project in file("extras"))
         ProblemMatcher.make("zio.openfeature.extras.CacheKey.*"),                        // non-public: private[extras]
         ProblemMatcher.make("zio.openfeature.extras.CachingProvider.probe"),             // non-public: private[extras]
         ProblemMatcher.make("zio.openfeature.extras.CachingProvider.currentGeneration"), // non-public: private[extras]
-        ProblemMatcher.make("zio.openfeature.extras.DelegateEventChannel.<init>")        // non-public: private[extras]
+        ProblemMatcher.make("zio.openfeature.extras.DelegateEventChannel.<init>"),       // non-public: private[extras]
+        ProblemMatcher.make("zio.openfeature.extras.DelegateEventChannel.attach")        // non-public: private[extras]
       )
     ))
   )

@@ -31,8 +31,18 @@ object CircuitBreakerContractSpec extends ZIOSpecDefault {
     // While set, an evaluation counts down `entered` and waits for `release`.
     val hold = new AtomicReference[Option[(CountDownLatch, CountDownLatch)]](None)
 
+    // While set, the next poll counts down `entered` and waits for `release`.
+    val holdPoll = new AtomicReference[Option[(CountDownLatch, CountDownLatch)]](None)
+
     @scala.annotation.nowarn("msg=deprecated")
-    override def getState: ProviderState = { polls.incrementAndGet(); state.get() }
+    override def getState: ProviderState = {
+      polls.incrementAndGet()
+      holdPoll.getAndSet(None).foreach { case (entered, release) =>
+        entered.countDown()
+        release.await(10, TimeUnit.SECONDS)
+      }
+      state.get()
+    }
     @scala.annotation.nowarn("msg=deprecated")
     override def getMetadata: Metadata                      = new Metadata { override def getName: String = "scripted" }
     override def initialize(ctx: OFEvaluationContext): Unit = ()
@@ -58,14 +68,11 @@ object CircuitBreakerContractSpec extends ZIOSpecDefault {
     def marker(): Unit = { emitProviderConfigurationChanged(ProviderEventDetails.builder().build()).await(); () }
   }
 
-  /** A clock that moves only when told to. Armed with `onFirstRead`, its next read runs that effect first. */
+  /** A clock that moves only when told to. */
   private class ManualTicker extends Ticker {
-    private val now                      = new AtomicReference[Long](0L)
-    private val reentry                  = new AtomicReference[Option[() => Unit]](None)
-    def advance(d: Duration): Unit       = { now.updateAndGet(_ + d.toNanos); () }
-    def onFirstRead(f: () => Unit): Unit = reentry.set(Some(f))
-    def armed: Boolean                   = reentry.get().isDefined
-    override def nanos(): Long           = { reentry.getAndSet(None).foreach(_()); now.get() }
+    private val now                = new AtomicReference[Long](0L)
+    def advance(d: Duration): Unit = { now.updateAndGet(_ + d.toNanos); () }
+    override def nanos(): Long     = now.get()
   }
 
   private val ctx = new ImmutableContext()
@@ -147,15 +154,20 @@ object CircuitBreakerContractSpec extends ZIOSpecDefault {
       }
     ),
     suite("polling the delegate's state")(
-      test("with a zero interval every call polls, even one whose poll slot a concurrent call took") {
-        val (delegate, ticker, cb) = make(base.withStateCheckInterval(Duration.Zero))
-        // The first clock read made during the outer call runs a second call to completion first.
-        ticker.onFirstRead { () =>
-          val _ = evaluate(cb)
-        }
-        val _ = evaluate(cb)
-        if (ticker.armed) { val _ = evaluate(cb) }
-        assertTrue(delegate.evaluations.get() == 2, delegate.polls.get() == 2)
+      test("with a zero interval every call polls, except while another call's poll runs") {
+        val (delegate, _, cb) = make(base.withStateCheckInterval(Duration.Zero))
+        val entered           = new CountDownLatch(1)
+        val release           = new CountDownLatch(1)
+        delegate.holdPoll.set(Some((entered, release)))
+        for {
+          first  <- ZIO.attemptBlocking(evaluate(cb)).fork
+          _      <- ZIO.attemptBlocking(entered.await(10, TimeUnit.SECONDS))
+          second <- ZIO.attemptBlocking(evaluate(cb))
+          during = delegate.polls.get()
+          _ <- ZIO.succeed(release.countDown())
+          _ <- first.join
+          _ <- ZIO.attemptBlocking(evaluate(cb))
+        } yield assertTrue(second == Right(true), during == 1, delegate.polls.get() == 2)
       },
       test("a poll happens once exactly the interval has passed") {
         val (delegate, ticker, cb) = make(base.withStateCheckInterval(1.second))

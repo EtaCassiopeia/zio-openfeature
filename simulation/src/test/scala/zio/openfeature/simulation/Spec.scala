@@ -56,6 +56,20 @@ object Spec {
     case m: Multi     => leaves(m).map(_.id).toSet
   }
 
+  /** The ids of the leaves a stack shuts down itself before its `initialize()` returns: those of each part whose own
+    * `initialize()` fails without stalling (a multi-provider shuts its members down then, a DeferredProvider its
+    * delegate), whatever the rest of the stack still waits for.
+    */
+  def failedParts(spec: Spec): Set[Int] = spec match {
+    case _: Leaf                                                             => Set.empty
+    case Multi(_, _) | Deferred(_) if initOutcome(spec) == InitOutcome.Fails => leaves(spec).map(_.id).toSet
+    case Cache(_, in)                                                        => failedParts(in)
+    case b: Breaker                                                          => failedParts(b.inner)
+    case Deferred(in)                                                        => failedParts(in)
+    case Widen(in)                                                           => failedParts(in)
+    case Multi(_, cs)                                                        => cs.flatMap(failedParts).toSet
+  }
+
   def caches(spec: Spec): List[Int] = spec match {
     case _: Leaf       => Nil
     case Cache(id, in) => id :: caches(in)

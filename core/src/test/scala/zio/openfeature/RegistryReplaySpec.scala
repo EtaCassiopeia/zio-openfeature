@@ -841,9 +841,11 @@ object RegistryReplaySpec extends ZIOSpecDefault {
               "(the code skips the rollback; outside the model)"
           )
         ) *>
-          // Only for a provider another swap moved off, and that no slot holds: the code refuses no other rollback.
+          // Only for a provider another swap moved off, and that no slot holds: the code refuses no other rollback. The
+          // model forgets such a swap when the API is reused, while the code's window runs on across the reuse.
           ZIO.when(
-            strs(prev.field("swappedOff")).contains(old.name) &&
+            (strs(prev.field("swappedOff")).contains(old.name) ||
+              prev.fun("phase").values.exists(prev.asStr(_) == "gone")) &&
               !prev.fun("bound").values.exists(prev.asStr(_) == old.name)
           )(pastUndecided(old)) *>
           ZIO.succeed(inst(i).hold.foreach(_.go())) *>

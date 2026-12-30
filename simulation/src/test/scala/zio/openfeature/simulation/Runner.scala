@@ -473,7 +473,17 @@ object Runner {
                   // Rolled back: the previous stack serves again, re-initialized with its state; the failed stack is
                   // shut down, each leaf exactly once, and never answers again.
                   _ <- Stats.generated("swap.rolledBack")
-                  _ <- ref.set(w.copy(retired = nb :: w.retired, lifecycle = lifecycle, stacks = stackNo))
+                  _ <- ZIO.succeed(
+                    if (w.states.exists(_.breakerOpen.nonEmpty)) Stats.hit("swap.rolledBackOverOpenBreaker")
+                  )
+                  _ <- ref.set(
+                    w.copy(
+                      states = w.states.map(_.initializedAgain).distinct,
+                      retired = nb :: w.retired,
+                      lifecycle = lifecycle,
+                      stacks = stackNo
+                    )
+                  )
                   _ <- awaitShutdown(nb).flatMap(ZIO.foreach(_)(p => fail(s"failed stack: $p")))
                   _ <- ZIO.foreachDiscard(w.built.leaves.values)(l =>
                     ZIO.when(l.shutdowns.get() != 0)(fail(s"${l.name} of the restored stack was shut down"))

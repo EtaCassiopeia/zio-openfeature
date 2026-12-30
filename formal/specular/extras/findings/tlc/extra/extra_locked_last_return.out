@@ -1,0 +1,1040 @@
+TLC2 Version 2026.12.06.053005 (rev: ee917f6)
+Running breadth-first search Model-Checking with fp 124 and seed -1770124558670728584 with 1 worker on 10 cores with 981MB heap and 1024MB offheap memory (Mac OS X 27.2.1 aarch64, Eclipse Adoptium 21.0.5 64bit, OffHeapDiskFPSet, DiskStateQueue).
+Parsing file spec/output/extra/MCX.tla
+Parsing file spec/output/extra/MC.tla
+Parsing file $TMPDIR/tlc-9160108936454898083/_TLCTrace.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file spec/output/extra/base.tla
+Parsing file $TMPDIR/tlc-9160108936454898083/TLC.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file spec/output/extra/Deferred.tla
+Parsing file spec/output/extra/Hocon.tla
+Parsing file spec/output/extra/Channel.tla
+Parsing file spec/output/extra/State.tla
+Parsing file $TMPDIR/tlc-9160108936454898083/Naturals.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file $TMPDIR/tlc-9160108936454898083/Sequences.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file $TMPDIR/tlc-9160108936454898083/FiniteSets.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file $TMPDIR/tlc-9160108936454898083/TLCExt.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Parsing file $TMPDIR/tlc-9160108936454898083/Integers.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Semantic processing of module State
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module Deferred
+Semantic processing of module Hocon
+Semantic processing of module Channel
+Semantic processing of module base
+Semantic processing of module TLC
+Semantic processing of module MC
+Semantic processing of module Integers
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module MCX
+Linting of module State
+Linting of module Deferred
+Linting of module Hocon
+Linting of module Channel
+Linting of module base
+Linting of module MC
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module MCX
+Starting... (2026-12-29 10:48:44)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-29 10:48:44.
+Error: Invariant LastReturnedSuccessIsReady is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ copy = (l1 :> 0 @@ l2 :> 0)
+/\ overtaken = FALSE
+/\ lastReturn = "none"
+/\ component = "hocon"
+/\ mInited = <<>>
+/\ rPc = (l1 :> "idle" @@ l2 :> "idle")
+/\ since = (l1 :> [pv |-> 0, fv |-> 0] @@ l2 :> [pv |-> 0, fv |-> 0])
+/\ dPhase = "none"
+/\ em = <<>>
+/\ dShutdowns = 0
+/\ ev = <<>>
+/\ installers = {}
+/\ cacheLoad = [pv |-> 0, fv |-> 0, fc |-> "value"]
+/\ cfg = [pv |-> 0, fv |-> 0, fc |-> "value"]
+/\ outcome = <<>>
+/\ lastStore = "none"
+/\ cacheLock = "none"
+/\ cPc = <<>>
+/\ over = (l1 :> 0 @@ l2 :> 0)
+/\ sPc = <<>>
+/\ attached = <<>>
+/\ pstate = "READY"
+/\ seen = <<>>
+/\ parsed = (l1 :> [c |-> "value", v |-> 0] @@ l2 :> [c |-> "value", v |-> 0])
+/\ aCalls = <<>>
+/\ dStopMode = "none"
+/\ readyRan = <<>>
+/\ hev = <<>>
+/\ attachNo = <<>>
+/\ sResult = <<>>
+/\ claimer = "none"
+/\ rOutcome = (l1 :> "none" @@ l2 :> "none")
+/\ snap = [pv |-> 0, by |-> "none"]
+/\ detachedUpTo = <<>>
+/\ prop = 0
+/\ slot = <<>>
+/\ startedLate = FALSE
+/\ dStop = "none"
+/\ result = ( l1 :> [pv |-> 0, fv |-> 0, fc |-> "none"] @@
+  l2 :> [pv |-> 0, fv |-> 0, fc |-> "none"] )
+/\ attachment = [n |-> 0, ch |-> "none"]
+/\ xPc = <<>>
+/\ xCalls = <<>>
+/\ st = "NotStarted"
+/\ mState = <<>>
+/\ file = [c |-> "value", v |-> 0]
+/\ cacheTok = "none"
+/\ dStartMode = "none"
+/\ aPc = <<>>
+/\ newestInstalled = 0
+/\ monitor = <<>>
+/\ aLast = <<>>
+/\ interrupted = FALSE
+
+State 2: <CopyProps(l1) line 104, col 5 to line 109, col 89 of module Hocon>
+/\ copy = (l1 :> 0 @@ l2 :> 0)
+/\ overtaken = FALSE
+/\ lastReturn = "none"
+/\ component = "hocon"
+/\ mInited = <<>>
+/\ rPc = (l1 :> "copied" @@ l2 :> "idle")
+/\ since = (l1 :> [pv |-> 0, fv |-> 0] @@ l2 :> [pv |-> 0, fv |-> 0])
+/\ dPhase = "none"
+/\ em = <<>>
+/\ dShutdowns = 0
+/\ ev = <<>>
+/\ installers = {}
+/\ cacheLoad = [pv |-> 0, fv |-> 0, fc |-> "value"]
+/\ cfg = [pv |-> 0, fv |-> 0, fc |-> "value"]
+/\ outcome = <<>>
+/\ lastStore = "none"
+/\ cacheLock = "none"
+/\ cPc = <<>>
+/\ over = (l1 :> 0 @@ l2 :> 0)
+/\ sPc = <<>>
+/\ attached = <<>>
+/\ pstate = "READY"
+/\ seen = <<>>
+/\ parsed = (l1 :> [c |-> "value", v |-> 0] @@ l2 :> [c |-> "value", v |-> 0])
+/\ aCalls = <<>>
+/\ dStopMode = "none"
+/\ readyRan = <<>>
+/\ hev = <<>>
+/\ attachNo = <<>>
+/\ sResult = <<>>
+/\ claimer = "none"
+/\ rOutcome = (l1 :> "none" @@ l2 :> "none")
+/\ snap = [pv |-> 0, by |-> "none"]
+/\ detachedUpTo = <<>>
+/\ prop = 0
+/\ slot = <<>>
+/\ startedLate = FALSE
+/\ dStop = "none"
+/\ result = ( l1 :> [pv |-> 0, fv |-> 0, fc |-> "none"] @@
+  l2 :> [pv |-> 0, fv |-> 0, fc |-> "none"] )
+/\ attachment = [n |-> 0, ch |-> "none"]
+/\ xPc = <<>>
+/\ xCalls = <<>>
+/\ st = "NotStarted"
+/\ mState = <<>>
+/\ file = [c |-> "value", v |-> 0]
+/\ cacheTok = "none"
+/\ dStartMode = "none"
+/\ aPc = <<>>
+/\ newestInstalled = 0
+/\ monitor = <<>>
+/\ aLast = <<>>
+/\ interrupted = FALSE
+
+State 3: <PublishProps(l1) line 112, col 5 to line 117, col 24 of module Hocon>
+/\ copy = (l1 :> 0 @@ l2 :> 0)
+/\ overtaken = FALSE
+/\ lastReturn = "none"
+/\ component = "hocon"
+/\ mInited = <<>>
+/\ rPc = (l1 :> "published" @@ l2 :> "idle")
+/\ since = (l1 :> [pv |-> 0, fv |-> 0] @@ l2 :> [pv |-> 0, fv |-> 0])
+/\ dPhase = "none"
+/\ em = <<>>
+/\ dShutdowns = 0
+/\ ev = <<>>
+/\ installers = {}
+/\ cacheLoad = [pv |-> 0, fv |-> 0, fc |-> "value"]
+/\ cfg = [pv |-> 0, fv |-> 0, fc |-> "value"]
+/\ outcome = <<>>
+/\ lastStore = "none"
+/\ cacheLock = "none"
+/\ cPc = <<>>
+/\ over = (l1 :> 0 @@ l2 :> 0)
+/\ sPc = <<>>
+/\ attached = <<>>
+/\ pstate = "READY"
+/\ seen = <<>>
+/\ parsed = (l1 :> [c |-> "value", v |-> 0] @@ l2 :> [c |-> "value", v |-> 0])
+/\ aCalls = <<>>
+/\ dStopMode = "none"
+/\ readyRan = <<>>
+/\ hev = <<>>
+/\ attachNo = <<>>
+/\ sResult = <<>>
+/\ claimer = "none"
+/\ rOutcome = (l1 :> "none" @@ l2 :> "none")
+/\ snap = [pv |-> 0, by |-> l1]
+/\ detachedUpTo = <<>>
+/\ prop = 0
+/\ slot = <<>>
+/\ startedLate = FALSE
+/\ dStop = "none"
+/\ result = ( l1 :> [pv |-> 0, fv |-> 0, fc |-> "none"] @@
+  l2 :> [pv |-> 0, fv |-> 0, fc |-> "none"] )
+/\ attachment = [n |-> 0, ch |-> "none"]
+/\ xPc = <<>>
+/\ xCalls = <<>>
+/\ st = "NotStarted"
+/\ mState = <<>>
+/\ file = [c |-> "value", v |-> 0]
+/\ cacheTok = "none"
+/\ dStartMode = "none"
+/\ aPc = <<>>
+/\ newestInstalled = 0
+/\ monitor = <<>>
+/\ aLast = <<>>
+/\ interrupted = FALSE
+
+State 4: <EnterCache(l1) line 128, col 5 to line 143, col 79 of module Hocon>
+/\ copy = (l1 :> 0 @@ l2 :> 0)
+/\ overtaken = FALSE
+/\ lastReturn = "none"
+/\ component = "hocon"
+/\ mInited = <<>>
+/\ rPc = (l1 :> "locked" @@ l2 :> "idle")
+/\ since = (l1 :> [pv |-> 0, fv |-> 0] @@ l2 :> [pv |-> 0, fv |-> 0])
+/\ dPhase = "none"
+/\ em = <<>>
+/\ dShutdowns = 0
+/\ ev = <<>>
+/\ installers = {}
+/\ cacheLoad = [pv |-> 0, fv |-> 0, fc |-> "none"]
+/\ cfg = [pv |-> 0, fv |-> 0, fc |-> "value"]
+/\ outcome = <<>>
+/\ lastStore = "none"
+/\ cacheLock = l1
+/\ cPc = <<>>
+/\ over = (l1 :> 0 @@ l2 :> 0)
+/\ sPc = <<>>
+/\ attached = <<>>
+/\ pstate = "READY"
+/\ seen = <<>>
+/\ parsed = (l1 :> [c |-> "value", v |-> 0] @@ l2 :> [c |-> "value", v |-> 0])
+/\ aCalls = <<>>
+/\ dStopMode = "none"
+/\ readyRan = <<>>
+/\ hev = <<>>
+/\ attachNo = <<>>
+/\ sResult = <<>>
+/\ claimer = "none"
+/\ rOutcome = (l1 :> "none" @@ l2 :> "none")
+/\ snap = [pv |-> 0, by |-> l1]
+/\ detachedUpTo = <<>>
+/\ prop = 0
+/\ slot = <<>>
+/\ startedLate = FALSE
+/\ dStop = "none"
+/\ result = ( l1 :> [pv |-> 0, fv |-> 0, fc |-> "none"] @@
+  l2 :> [pv |-> 0, fv |-> 0, fc |-> "none"] )
+/\ attachment = [n |-> 0, ch |-> "none"]
+/\ xPc = <<>>
+/\ xCalls = <<>>
+/\ st = "NotStarted"
+/\ mState = <<>>
+/\ file = [c |-> "value", v |-> 0]
+/\ cacheTok = l1
+/\ dStartMode = "none"
+/\ aPc = <<>>
+/\ newestInstalled = 0
+/\ monitor = <<>>
+/\ aLast = <<>>
+/\ interrupted = FALSE
+
+State 5: <ReadFile(l1) line 147, col 5 to line 156, col 100 of module Hocon>
+/\ copy = (l1 :> 0 @@ l2 :> 0)
+/\ overtaken = FALSE
+/\ lastReturn = "none"
+/\ component = "hocon"
+/\ mInited = <<>>
+/\ rPc = (l1 :> "parsed" @@ l2 :> "idle")
+/\ since = (l1 :> [pv |-> 0, fv |-> 0] @@ l2 :> [pv |-> 0, fv |-> 0])
+/\ dPhase = "none"
+/\ em = <<>>
+/\ dShutdowns = 0
+/\ ev = <<>>
+/\ installers = {}
+/\ cacheLoad = [pv |-> 0, fv |-> 0, fc |-> "none"]
+/\ cfg = [pv |-> 0, fv |-> 0, fc |-> "value"]
+/\ outcome = <<>>
+/\ lastStore = "none"
+/\ cacheLock = l1
+/\ cPc = <<>>
+/\ over = (l1 :> 0 @@ l2 :> 0)
+/\ sPc = <<>>
+/\ attached = <<>>
+/\ pstate = "READY"
+/\ seen = <<>>
+/\ parsed = (l1 :> [c |-> "value", v |-> 0] @@ l2 :> [c |-> "value", v |-> 0])
+/\ aCalls = <<>>
+/\ dStopMode = "none"
+/\ readyRan = <<>>
+/\ hev = <<>>
+/\ attachNo = <<>>
+/\ sResult = <<>>
+/\ claimer = "none"
+/\ rOutcome = (l1 :> "none" @@ l2 :> "none")
+/\ snap = [pv |-> 0, by |-> l1]
+/\ detachedUpTo = <<>>
+/\ prop = 0
+/\ slot = <<>>
+/\ startedLate = FALSE
+/\ dStop = "none"
+/\ result = ( l1 :> [pv |-> 0, fv |-> 0, fc |-> "none"] @@
+  l2 :> [pv |-> 0, fv |-> 0, fc |-> "none"] )
+/\ attachment = [n |-> 0, ch |-> "none"]
+/\ xPc = <<>>
+/\ xCalls = <<>>
+/\ st = "NotStarted"
+/\ mState = <<>>
+/\ file = [c |-> "value", v |-> 0]
+/\ cacheTok = l1
+/\ dStartMode = "none"
+/\ aPc = <<>>
+/\ newestInstalled = 0
+/\ monitor = <<>>
+/\ aLast = <<>>
+/\ interrupted = FALSE
+
+State 6: <ReadOverrides(l1) line 159, col 5 to line 163, col 96 of module Hocon>
+/\ copy = (l1 :> 0 @@ l2 :> 0)
+/\ overtaken = FALSE
+/\ lastReturn = "none"
+/\ component = "hocon"
+/\ mInited = <<>>
+/\ rPc = (l1 :> "overridden" @@ l2 :> "idle")
+/\ since = (l1 :> [pv |-> 0, fv |-> 0] @@ l2 :> [pv |-> 0, fv |-> 0])
+/\ dPhase = "none"
+/\ em = <<>>
+/\ dShutdowns = 0
+/\ ev = <<>>
+/\ installers = {}
+/\ cacheLoad = [pv |-> 0, fv |-> 0, fc |-> "none"]
+/\ cfg = [pv |-> 0, fv |-> 0, fc |-> "value"]
+/\ outcome = <<>>
+/\ lastStore = "none"
+/\ cacheLock = l1
+/\ cPc = <<>>
+/\ over = (l1 :> 0 @@ l2 :> 0)
+/\ sPc = <<>>
+/\ attached = <<>>
+/\ pstate = "READY"
+/\ seen = <<>>
+/\ parsed = (l1 :> [c |-> "value", v |-> 0] @@ l2 :> [c |-> "value", v |-> 0])
+/\ aCalls = <<>>
+/\ dStopMode = "none"
+/\ readyRan = <<>>
+/\ hev = <<>>
+/\ attachNo = <<>>
+/\ sResult = <<>>
+/\ claimer = "none"
+/\ rOutcome = (l1 :> "none" @@ l2 :> "none")
+/\ snap = [pv |-> 0, by |-> l1]
+/\ detachedUpTo = <<>>
+/\ prop = 0
+/\ slot = <<>>
+/\ startedLate = FALSE
+/\ dStop = "none"
+/\ result = ( l1 :> [pv |-> 0, fv |-> 0, fc |-> "none"] @@
+  l2 :> [pv |-> 0, fv |-> 0, fc |-> "none"] )
+/\ attachment = [n |-> 0, ch |-> "none"]
+/\ xPc = <<>>
+/\ xCalls = <<>>
+/\ st = "NotStarted"
+/\ mState = <<>>
+/\ file = [c |-> "value", v |-> 0]
+/\ cacheTok = l1
+/\ dStartMode = "none"
+/\ aPc = <<>>
+/\ newestInstalled = 0
+/\ monitor = <<>>
+/\ aLast = <<>>
+/\ interrupted = FALSE
+
+State 7: <LastCheck(l1) line 168, col 5 to line 174, col 108 of module Hocon>
+/\ copy = (l1 :> 0 @@ l2 :> 0)
+/\ overtaken = FALSE
+/\ lastReturn = "none"
+/\ component = "hocon"
+/\ mInited = <<>>
+/\ rPc = (l1 :> "checked" @@ l2 :> "idle")
+/\ since = (l1 :> [pv |-> 0, fv |-> 0] @@ l2 :> [pv |-> 0, fv |-> 0])
+/\ dPhase = "none"
+/\ em = <<>>
+/\ dShutdowns = 0
+/\ ev = <<>>
+/\ installers = {}
+/\ cacheLoad = [pv |-> 0, fv |-> 0, fc |-> "none"]
+/\ cfg = [pv |-> 0, fv |-> 0, fc |-> "value"]
+/\ outcome = <<>>
+/\ lastStore = "none"
+/\ cacheLock = l1
+/\ cPc = <<>>
+/\ over = (l1 :> 0 @@ l2 :> 0)
+/\ sPc = <<>>
+/\ attached = <<>>
+/\ pstate = "READY"
+/\ seen = <<>>
+/\ parsed = (l1 :> [c |-> "value", v |-> 0] @@ l2 :> [c |-> "value", v |-> 0])
+/\ aCalls = <<>>
+/\ dStopMode = "none"
+/\ readyRan = <<>>
+/\ hev = <<>>
+/\ attachNo = <<>>
+/\ sResult = <<>>
+/\ claimer = "none"
+/\ rOutcome = (l1 :> "none" @@ l2 :> "none")
+/\ snap = [pv |-> 0, by |-> l1]
+/\ detachedUpTo = <<>>
+/\ prop = 0
+/\ slot = <<>>
+/\ startedLate = FALSE
+/\ dStop = "none"
+/\ result = ( l1 :> [pv |-> 0, fv |-> 0, fc |-> "none"] @@
+  l2 :> [pv |-> 0, fv |-> 0, fc |-> "none"] )
+/\ attachment = [n |-> 0, ch |-> "none"]
+/\ xPc = <<>>
+/\ xCalls = <<>>
+/\ st = "NotStarted"
+/\ mState = <<>>
+/\ file = [c |-> "value", v |-> 0]
+/\ cacheTok = l1
+/\ dStartMode = "none"
+/\ aPc = <<>>
+/\ newestInstalled = 0
+/\ monitor = <<>>
+/\ aLast = <<>>
+/\ interrupted = FALSE
+
+State 8: <PutAndLeave(l1) line 177, col 5 to line 185, col 89 of module Hocon>
+/\ copy = (l1 :> 0 @@ l2 :> 0)
+/\ overtaken = FALSE
+/\ lastReturn = "none"
+/\ component = "hocon"
+/\ mInited = <<>>
+/\ rPc = (l1 :> "loaded" @@ l2 :> "idle")
+/\ since = (l1 :> [pv |-> 0, fv |-> 0] @@ l2 :> [pv |-> 0, fv |-> 0])
+/\ dPhase = "none"
+/\ em = <<>>
+/\ dShutdowns = 0
+/\ ev = <<>>
+/\ installers = {}
+/\ cacheLoad = [pv |-> 0, fv |-> 0, fc |-> "value"]
+/\ cfg = [pv |-> 0, fv |-> 0, fc |-> "value"]
+/\ outcome = <<>>
+/\ lastStore = "none"
+/\ cacheLock = "none"
+/\ cPc = <<>>
+/\ over = (l1 :> 0 @@ l2 :> 0)
+/\ sPc = <<>>
+/\ attached = <<>>
+/\ pstate = "READY"
+/\ seen = <<>>
+/\ parsed = (l1 :> [c |-> "value", v |-> 0] @@ l2 :> [c |-> "value", v |-> 0])
+/\ aCalls = <<>>
+/\ dStopMode = "none"
+/\ readyRan = <<>>
+/\ hev = <<>>
+/\ attachNo = <<>>
+/\ sResult = <<>>
+/\ claimer = "none"
+/\ rOutcome = (l1 :> "ok" @@ l2 :> "none")
+/\ snap = [pv |-> 0, by |-> l1]
+/\ detachedUpTo = <<>>
+/\ prop = 0
+/\ slot = <<>>
+/\ startedLate = FALSE
+/\ dStop = "none"
+/\ result = ( l1 :> [pv |-> 0, fv |-> 0, fc |-> "value"] @@
+  l2 :> [pv |-> 0, fv |-> 0, fc |-> "none"] )
+/\ attachment = [n |-> 0, ch |-> "none"]
+/\ xPc = <<>>
+/\ xCalls = <<>>
+/\ st = "NotStarted"
+/\ mState = <<>>
+/\ file = [c |-> "value", v |-> 0]
+/\ cacheTok = l1
+/\ dStartMode = "none"
+/\ aPc = <<>>
+/\ newestInstalled = 0
+/\ monitor = <<>>
+/\ aLast = <<>>
+/\ interrupted = FALSE
+
+State 9: <Install(l1) line 191, col 5 to line 202, col 118 of module Hocon>
+/\ copy = (l1 :> 0 @@ l2 :> 0)
+/\ overtaken = FALSE
+/\ lastReturn = "none"
+/\ component = "hocon"
+/\ mInited = <<>>
+/\ rPc = (l1 :> "installed" @@ l2 :> "idle")
+/\ since = (l1 :> [pv |-> 0, fv |-> 0] @@ l2 :> [pv |-> 0, fv |-> 0])
+/\ dPhase = "none"
+/\ em = <<>>
+/\ dShutdowns = 0
+/\ ev = <<>>
+/\ installers = {l1}
+/\ cacheLoad = [pv |-> 0, fv |-> 0, fc |-> "value"]
+/\ cfg = [pv |-> 0, fv |-> 0, fc |-> "value"]
+/\ outcome = <<>>
+/\ lastStore = "none"
+/\ cacheLock = "none"
+/\ cPc = <<>>
+/\ over = (l1 :> 0 @@ l2 :> 0)
+/\ sPc = <<>>
+/\ attached = <<>>
+/\ pstate = "READY"
+/\ seen = <<>>
+/\ parsed = (l1 :> [c |-> "value", v |-> 0] @@ l2 :> [c |-> "value", v |-> 0])
+/\ aCalls = <<>>
+/\ dStopMode = "none"
+/\ readyRan = <<>>
+/\ hev = <<>>
+/\ attachNo = <<>>
+/\ sResult = <<>>
+/\ claimer = "none"
+/\ rOutcome = (l1 :> "ok" @@ l2 :> "none")
+/\ snap = [pv |-> 0, by |-> l1]
+/\ detachedUpTo = <<>>
+/\ prop = 0
+/\ slot = <<>>
+/\ startedLate = FALSE
+/\ dStop = "none"
+/\ result = ( l1 :> [pv |-> 0, fv |-> 0, fc |-> "value"] @@
+  l2 :> [pv |-> 0, fv |-> 0, fc |-> "none"] )
+/\ attachment = [n |-> 0, ch |-> "none"]
+/\ xPc = <<>>
+/\ xCalls = <<>>
+/\ st = "NotStarted"
+/\ mState = <<>>
+/\ file = [c |-> "value", v |-> 0]
+/\ cacheTok = l1
+/\ dStartMode = "none"
+/\ aPc = <<>>
+/\ newestInstalled = 0
+/\ monitor = <<>>
+/\ aLast = <<>>
+/\ interrupted = FALSE
+
+State 10: <StoreStateReady(l1) line 205, col 5 to line 211, col 36 of module Hocon>
+/\ copy = (l1 :> 0 @@ l2 :> 0)
+/\ overtaken = FALSE
+/\ lastReturn = "none"
+/\ component = "hocon"
+/\ mInited = <<>>
+/\ rPc = (l1 :> "stored" @@ l2 :> "idle")
+/\ since = (l1 :> [pv |-> 0, fv |-> 0] @@ l2 :> [pv |-> 0, fv |-> 0])
+/\ dPhase = "none"
+/\ em = <<>>
+/\ dShutdowns = 0
+/\ ev = <<>>
+/\ installers = {l1}
+/\ cacheLoad = [pv |-> 0, fv |-> 0, fc |-> "value"]
+/\ cfg = [pv |-> 0, fv |-> 0, fc |-> "value"]
+/\ outcome = <<>>
+/\ lastStore = l1
+/\ cacheLock = "none"
+/\ cPc = <<>>
+/\ over = (l1 :> 0 @@ l2 :> 0)
+/\ sPc = <<>>
+/\ attached = <<>>
+/\ pstate = "READY"
+/\ seen = <<>>
+/\ parsed = (l1 :> [c |-> "value", v |-> 0] @@ l2 :> [c |-> "value", v |-> 0])
+/\ aCalls = <<>>
+/\ dStopMode = "none"
+/\ readyRan = <<>>
+/\ hev = <<>>
+/\ attachNo = <<>>
+/\ sResult = <<>>
+/\ claimer = "none"
+/\ rOutcome = (l1 :> "ok" @@ l2 :> "none")
+/\ snap = [pv |-> 0, by |-> l1]
+/\ detachedUpTo = <<>>
+/\ prop = 0
+/\ slot = <<>>
+/\ startedLate = FALSE
+/\ dStop = "none"
+/\ result = ( l1 :> [pv |-> 0, fv |-> 0, fc |-> "value"] @@
+  l2 :> [pv |-> 0, fv |-> 0, fc |-> "none"] )
+/\ attachment = [n |-> 0, ch |-> "none"]
+/\ xPc = <<>>
+/\ xCalls = <<>>
+/\ st = "NotStarted"
+/\ mState = <<>>
+/\ file = [c |-> "value", v |-> 0]
+/\ cacheTok = l1
+/\ dStartMode = "none"
+/\ aPc = <<>>
+/\ newestInstalled = 0
+/\ monitor = <<>>
+/\ aLast = <<>>
+/\ interrupted = FALSE
+
+State 11: <CopyProps(l2) line 104, col 5 to line 109, col 89 of module Hocon>
+/\ copy = (l1 :> 0 @@ l2 :> 0)
+/\ overtaken = FALSE
+/\ lastReturn = "none"
+/\ component = "hocon"
+/\ mInited = <<>>
+/\ rPc = (l1 :> "stored" @@ l2 :> "copied")
+/\ since = (l1 :> [pv |-> 0, fv |-> 0] @@ l2 :> [pv |-> 0, fv |-> 0])
+/\ dPhase = "none"
+/\ em = <<>>
+/\ dShutdowns = 0
+/\ ev = <<>>
+/\ installers = {l1}
+/\ cacheLoad = [pv |-> 0, fv |-> 0, fc |-> "value"]
+/\ cfg = [pv |-> 0, fv |-> 0, fc |-> "value"]
+/\ outcome = <<>>
+/\ lastStore = l1
+/\ cacheLock = "none"
+/\ cPc = <<>>
+/\ over = (l1 :> 0 @@ l2 :> 0)
+/\ sPc = <<>>
+/\ attached = <<>>
+/\ pstate = "READY"
+/\ seen = <<>>
+/\ parsed = (l1 :> [c |-> "value", v |-> 0] @@ l2 :> [c |-> "value", v |-> 0])
+/\ aCalls = <<>>
+/\ dStopMode = "none"
+/\ readyRan = <<>>
+/\ hev = <<>>
+/\ attachNo = <<>>
+/\ sResult = <<>>
+/\ claimer = "none"
+/\ rOutcome = (l1 :> "ok" @@ l2 :> "none")
+/\ snap = [pv |-> 0, by |-> l1]
+/\ detachedUpTo = <<>>
+/\ prop = 0
+/\ slot = <<>>
+/\ startedLate = FALSE
+/\ dStop = "none"
+/\ result = ( l1 :> [pv |-> 0, fv |-> 0, fc |-> "value"] @@
+  l2 :> [pv |-> 0, fv |-> 0, fc |-> "none"] )
+/\ attachment = [n |-> 0, ch |-> "none"]
+/\ xPc = <<>>
+/\ xCalls = <<>>
+/\ st = "NotStarted"
+/\ mState = <<>>
+/\ file = [c |-> "value", v |-> 0]
+/\ cacheTok = l1
+/\ dStartMode = "none"
+/\ aPc = <<>>
+/\ newestInstalled = 0
+/\ monitor = <<>>
+/\ aLast = <<>>
+/\ interrupted = FALSE
+
+State 12: <PublishProps(l2) line 112, col 5 to line 117, col 24 of module Hocon>
+/\ copy = (l1 :> 0 @@ l2 :> 0)
+/\ overtaken = FALSE
+/\ lastReturn = "none"
+/\ component = "hocon"
+/\ mInited = <<>>
+/\ rPc = (l1 :> "stored" @@ l2 :> "published")
+/\ since = (l1 :> [pv |-> 0, fv |-> 0] @@ l2 :> [pv |-> 0, fv |-> 0])
+/\ dPhase = "none"
+/\ em = <<>>
+/\ dShutdowns = 0
+/\ ev = <<>>
+/\ installers = {l1}
+/\ cacheLoad = [pv |-> 0, fv |-> 0, fc |-> "value"]
+/\ cfg = [pv |-> 0, fv |-> 0, fc |-> "value"]
+/\ outcome = <<>>
+/\ lastStore = l1
+/\ cacheLock = "none"
+/\ cPc = <<>>
+/\ over = (l1 :> 0 @@ l2 :> 0)
+/\ sPc = <<>>
+/\ attached = <<>>
+/\ pstate = "READY"
+/\ seen = <<>>
+/\ parsed = (l1 :> [c |-> "value", v |-> 0] @@ l2 :> [c |-> "value", v |-> 0])
+/\ aCalls = <<>>
+/\ dStopMode = "none"
+/\ readyRan = <<>>
+/\ hev = <<>>
+/\ attachNo = <<>>
+/\ sResult = <<>>
+/\ claimer = "none"
+/\ rOutcome = (l1 :> "ok" @@ l2 :> "none")
+/\ snap = [pv |-> 0, by |-> l2]
+/\ detachedUpTo = <<>>
+/\ prop = 0
+/\ slot = <<>>
+/\ startedLate = FALSE
+/\ dStop = "none"
+/\ result = ( l1 :> [pv |-> 0, fv |-> 0, fc |-> "value"] @@
+  l2 :> [pv |-> 0, fv |-> 0, fc |-> "none"] )
+/\ attachment = [n |-> 0, ch |-> "none"]
+/\ xPc = <<>>
+/\ xCalls = <<>>
+/\ st = "NotStarted"
+/\ mState = <<>>
+/\ file = [c |-> "value", v |-> 0]
+/\ cacheTok = l1
+/\ dStartMode = "none"
+/\ aPc = <<>>
+/\ newestInstalled = 0
+/\ monitor = <<>>
+/\ aLast = <<>>
+/\ interrupted = FALSE
+
+State 13: <EnterCache(l2) line 128, col 5 to line 143, col 79 of module Hocon>
+/\ copy = (l1 :> 0 @@ l2 :> 0)
+/\ overtaken = FALSE
+/\ lastReturn = "none"
+/\ component = "hocon"
+/\ mInited = <<>>
+/\ rPc = (l1 :> "stored" @@ l2 :> "locked")
+/\ since = (l1 :> [pv |-> 0, fv |-> 0] @@ l2 :> [pv |-> 0, fv |-> 0])
+/\ dPhase = "none"
+/\ em = <<>>
+/\ dShutdowns = 0
+/\ ev = <<>>
+/\ installers = {l1}
+/\ cacheLoad = [pv |-> 0, fv |-> 0, fc |-> "none"]
+/\ cfg = [pv |-> 0, fv |-> 0, fc |-> "value"]
+/\ outcome = <<>>
+/\ lastStore = l1
+/\ cacheLock = l2
+/\ cPc = <<>>
+/\ over = (l1 :> 0 @@ l2 :> 0)
+/\ sPc = <<>>
+/\ attached = <<>>
+/\ pstate = "READY"
+/\ seen = <<>>
+/\ parsed = (l1 :> [c |-> "value", v |-> 0] @@ l2 :> [c |-> "value", v |-> 0])
+/\ aCalls = <<>>
+/\ dStopMode = "none"
+/\ readyRan = <<>>
+/\ hev = <<>>
+/\ attachNo = <<>>
+/\ sResult = <<>>
+/\ claimer = "none"
+/\ rOutcome = (l1 :> "ok" @@ l2 :> "none")
+/\ snap = [pv |-> 0, by |-> l2]
+/\ detachedUpTo = <<>>
+/\ prop = 0
+/\ slot = <<>>
+/\ startedLate = FALSE
+/\ dStop = "none"
+/\ result = ( l1 :> [pv |-> 0, fv |-> 0, fc |-> "value"] @@
+  l2 :> [pv |-> 0, fv |-> 0, fc |-> "none"] )
+/\ attachment = [n |-> 0, ch |-> "none"]
+/\ xPc = <<>>
+/\ xCalls = <<>>
+/\ st = "NotStarted"
+/\ mState = <<>>
+/\ file = [c |-> "value", v |-> 0]
+/\ cacheTok = l2
+/\ dStartMode = "none"
+/\ aPc = <<>>
+/\ newestInstalled = 0
+/\ monitor = <<>>
+/\ aLast = <<>>
+/\ interrupted = FALSE
+
+State 14: <MCChangeFile("broken") line 30, col 20 to line 30, col 54 of module MC>
+/\ copy = (l1 :> 0 @@ l2 :> 0)
+/\ overtaken = FALSE
+/\ lastReturn = "none"
+/\ component = "hocon"
+/\ mInited = <<>>
+/\ rPc = (l1 :> "stored" @@ l2 :> "locked")
+/\ since = (l1 :> [pv |-> 0, fv |-> 0] @@ l2 :> [pv |-> 0, fv |-> 0])
+/\ dPhase = "none"
+/\ em = <<>>
+/\ dShutdowns = 0
+/\ ev = <<>>
+/\ installers = {l1}
+/\ cacheLoad = [pv |-> 0, fv |-> 0, fc |-> "none"]
+/\ cfg = [pv |-> 0, fv |-> 0, fc |-> "value"]
+/\ outcome = <<>>
+/\ lastStore = l1
+/\ cacheLock = l2
+/\ cPc = <<>>
+/\ over = (l1 :> 0 @@ l2 :> 0)
+/\ sPc = <<>>
+/\ attached = <<>>
+/\ pstate = "READY"
+/\ seen = <<>>
+/\ parsed = (l1 :> [c |-> "value", v |-> 0] @@ l2 :> [c |-> "value", v |-> 0])
+/\ aCalls = <<>>
+/\ dStopMode = "none"
+/\ readyRan = <<>>
+/\ hev = <<>>
+/\ attachNo = <<>>
+/\ sResult = <<>>
+/\ claimer = "none"
+/\ rOutcome = (l1 :> "ok" @@ l2 :> "none")
+/\ snap = [pv |-> 0, by |-> l2]
+/\ detachedUpTo = <<>>
+/\ prop = 0
+/\ slot = <<>>
+/\ startedLate = FALSE
+/\ dStop = "none"
+/\ result = ( l1 :> [pv |-> 0, fv |-> 0, fc |-> "value"] @@
+  l2 :> [pv |-> 0, fv |-> 0, fc |-> "none"] )
+/\ attachment = [n |-> 0, ch |-> "none"]
+/\ xPc = <<>>
+/\ xCalls = <<>>
+/\ st = "NotStarted"
+/\ mState = <<>>
+/\ file = [c |-> "broken", v |-> 1]
+/\ cacheTok = l2
+/\ dStartMode = "none"
+/\ aPc = <<>>
+/\ newestInstalled = 0
+/\ monitor = <<>>
+/\ aLast = <<>>
+/\ interrupted = FALSE
+
+State 15: <ReadFile(l2) line 147, col 5 to line 156, col 100 of module Hocon>
+/\ copy = (l1 :> 0 @@ l2 :> 0)
+/\ overtaken = FALSE
+/\ lastReturn = "none"
+/\ component = "hocon"
+/\ mInited = <<>>
+/\ rPc = (l1 :> "stored" @@ l2 :> "failed")
+/\ since = (l1 :> [pv |-> 0, fv |-> 0] @@ l2 :> [pv |-> 0, fv |-> 0])
+/\ dPhase = "none"
+/\ em = <<>>
+/\ dShutdowns = 0
+/\ ev = <<>>
+/\ installers = {l1}
+/\ cacheLoad = [pv |-> 0, fv |-> 0, fc |-> "none"]
+/\ cfg = [pv |-> 0, fv |-> 0, fc |-> "value"]
+/\ outcome = <<>>
+/\ lastStore = l1
+/\ cacheLock = "none"
+/\ cPc = <<>>
+/\ over = (l1 :> 0 @@ l2 :> 0)
+/\ sPc = <<>>
+/\ attached = <<>>
+/\ pstate = "READY"
+/\ seen = <<>>
+/\ parsed = (l1 :> [c |-> "value", v |-> 0] @@ l2 :> [c |-> "broken", v |-> 1])
+/\ aCalls = <<>>
+/\ dStopMode = "none"
+/\ readyRan = <<>>
+/\ hev = <<>>
+/\ attachNo = <<>>
+/\ sResult = <<>>
+/\ claimer = "none"
+/\ rOutcome = (l1 :> "ok" @@ l2 :> "failed")
+/\ snap = [pv |-> 0, by |-> l2]
+/\ detachedUpTo = <<>>
+/\ prop = 0
+/\ slot = <<>>
+/\ startedLate = FALSE
+/\ dStop = "none"
+/\ result = ( l1 :> [pv |-> 0, fv |-> 0, fc |-> "value"] @@
+  l2 :> [pv |-> 0, fv |-> 0, fc |-> "none"] )
+/\ attachment = [n |-> 0, ch |-> "none"]
+/\ xPc = <<>>
+/\ xCalls = <<>>
+/\ st = "NotStarted"
+/\ mState = <<>>
+/\ file = [c |-> "broken", v |-> 1]
+/\ cacheTok = l2
+/\ dStartMode = "none"
+/\ aPc = <<>>
+/\ newestInstalled = 0
+/\ monitor = <<>>
+/\ aLast = <<>>
+/\ interrupted = FALSE
+
+State 16: <StoreStateError(l2) line 214, col 5 to line 221, col 36 of module Hocon>
+/\ copy = (l1 :> 0 @@ l2 :> 0)
+/\ overtaken = FALSE
+/\ lastReturn = "none"
+/\ component = "hocon"
+/\ mInited = <<>>
+/\ rPc = (l1 :> "stored" @@ l2 :> "stored")
+/\ since = (l1 :> [pv |-> 0, fv |-> 0] @@ l2 :> [pv |-> 0, fv |-> 0])
+/\ dPhase = "none"
+/\ em = <<>>
+/\ dShutdowns = 0
+/\ ev = <<>>
+/\ installers = {l1}
+/\ cacheLoad = [pv |-> 0, fv |-> 0, fc |-> "none"]
+/\ cfg = [pv |-> 0, fv |-> 0, fc |-> "value"]
+/\ outcome = <<>>
+/\ lastStore = l2
+/\ cacheLock = "none"
+/\ cPc = <<>>
+/\ over = (l1 :> 0 @@ l2 :> 0)
+/\ sPc = <<>>
+/\ attached = <<>>
+/\ pstate = "ERROR"
+/\ seen = <<>>
+/\ parsed = (l1 :> [c |-> "value", v |-> 0] @@ l2 :> [c |-> "broken", v |-> 1])
+/\ aCalls = <<>>
+/\ dStopMode = "none"
+/\ readyRan = <<>>
+/\ hev = <<>>
+/\ attachNo = <<>>
+/\ sResult = <<>>
+/\ claimer = "none"
+/\ rOutcome = (l1 :> "ok" @@ l2 :> "failed")
+/\ snap = [pv |-> 0, by |-> l2]
+/\ detachedUpTo = <<>>
+/\ prop = 0
+/\ slot = <<>>
+/\ startedLate = FALSE
+/\ dStop = "none"
+/\ result = ( l1 :> [pv |-> 0, fv |-> 0, fc |-> "value"] @@
+  l2 :> [pv |-> 0, fv |-> 0, fc |-> "none"] )
+/\ attachment = [n |-> 0, ch |-> "none"]
+/\ xPc = <<>>
+/\ xCalls = <<>>
+/\ st = "NotStarted"
+/\ mState = <<>>
+/\ file = [c |-> "broken", v |-> 1]
+/\ cacheTok = l2
+/\ dStartMode = "none"
+/\ aPc = <<>>
+/\ newestInstalled = 0
+/\ monitor = <<>>
+/\ aLast = <<>>
+/\ interrupted = FALSE
+
+State 17: <ReturnFromReload(l2) line 224, col 5 to line 229, col 52 of module Hocon>
+/\ copy = (l1 :> 0 @@ l2 :> 0)
+/\ overtaken = FALSE
+/\ lastReturn = l2
+/\ component = "hocon"
+/\ mInited = <<>>
+/\ rPc = (l1 :> "stored" @@ l2 :> "done")
+/\ since = (l1 :> [pv |-> 0, fv |-> 0] @@ l2 :> [pv |-> 0, fv |-> 0])
+/\ dPhase = "none"
+/\ em = <<>>
+/\ dShutdowns = 0
+/\ ev = <<>>
+/\ installers = {l1}
+/\ cacheLoad = [pv |-> 0, fv |-> 0, fc |-> "none"]
+/\ cfg = [pv |-> 0, fv |-> 0, fc |-> "value"]
+/\ outcome = <<>>
+/\ lastStore = l2
+/\ cacheLock = "none"
+/\ cPc = <<>>
+/\ over = (l1 :> 0 @@ l2 :> 0)
+/\ sPc = <<>>
+/\ attached = <<>>
+/\ pstate = "ERROR"
+/\ seen = <<>>
+/\ parsed = (l1 :> [c |-> "value", v |-> 0] @@ l2 :> [c |-> "broken", v |-> 1])
+/\ aCalls = <<>>
+/\ dStopMode = "none"
+/\ readyRan = <<>>
+/\ hev = <<>>
+/\ attachNo = <<>>
+/\ sResult = <<>>
+/\ claimer = "none"
+/\ rOutcome = (l1 :> "ok" @@ l2 :> "failed")
+/\ snap = [pv |-> 0, by |-> l2]
+/\ detachedUpTo = <<>>
+/\ prop = 0
+/\ slot = <<>>
+/\ startedLate = FALSE
+/\ dStop = "none"
+/\ result = ( l1 :> [pv |-> 0, fv |-> 0, fc |-> "value"] @@
+  l2 :> [pv |-> 0, fv |-> 0, fc |-> "none"] )
+/\ attachment = [n |-> 0, ch |-> "none"]
+/\ xPc = <<>>
+/\ xCalls = <<>>
+/\ st = "NotStarted"
+/\ mState = <<>>
+/\ file = [c |-> "broken", v |-> 1]
+/\ cacheTok = l2
+/\ dStartMode = "none"
+/\ aPc = <<>>
+/\ newestInstalled = 0
+/\ monitor = <<>>
+/\ aLast = <<>>
+/\ interrupted = FALSE
+
+State 18: <ReturnFromReload(l1) line 224, col 5 to line 229, col 52 of module Hocon>
+/\ copy = (l1 :> 0 @@ l2 :> 0)
+/\ overtaken = FALSE
+/\ lastReturn = l1
+/\ component = "hocon"
+/\ mInited = <<>>
+/\ rPc = (l1 :> "done" @@ l2 :> "done")
+/\ since = (l1 :> [pv |-> 0, fv |-> 0] @@ l2 :> [pv |-> 0, fv |-> 0])
+/\ dPhase = "none"
+/\ em = <<>>
+/\ dShutdowns = 0
+/\ ev = <<>>
+/\ installers = {l1}
+/\ cacheLoad = [pv |-> 0, fv |-> 0, fc |-> "none"]
+/\ cfg = [pv |-> 0, fv |-> 0, fc |-> "value"]
+/\ outcome = <<>>
+/\ lastStore = l2
+/\ cacheLock = "none"
+/\ cPc = <<>>
+/\ over = (l1 :> 0 @@ l2 :> 0)
+/\ sPc = <<>>
+/\ attached = <<>>
+/\ pstate = "ERROR"
+/\ seen = <<>>
+/\ parsed = (l1 :> [c |-> "value", v |-> 0] @@ l2 :> [c |-> "broken", v |-> 1])
+/\ aCalls = <<>>
+/\ dStopMode = "none"
+/\ readyRan = <<>>
+/\ hev = <<>>
+/\ attachNo = <<>>
+/\ sResult = <<>>
+/\ claimer = "none"
+/\ rOutcome = (l1 :> "ok" @@ l2 :> "failed")
+/\ snap = [pv |-> 0, by |-> l2]
+/\ detachedUpTo = <<>>
+/\ prop = 0
+/\ slot = <<>>
+/\ startedLate = FALSE
+/\ dStop = "none"
+/\ result = ( l1 :> [pv |-> 0, fv |-> 0, fc |-> "value"] @@
+  l2 :> [pv |-> 0, fv |-> 0, fc |-> "none"] )
+/\ attachment = [n |-> 0, ch |-> "none"]
+/\ xPc = <<>>
+/\ xCalls = <<>>
+/\ st = "NotStarted"
+/\ mState = <<>>
+/\ file = [c |-> "broken", v |-> 1]
+/\ cacheTok = l2
+/\ dStartMode = "none"
+/\ aPc = <<>>
+/\ newestInstalled = 0
+/\ monitor = <<>>
+/\ aLast = <<>>
+/\ interrupted = FALSE
+
+12837 states generated, 6380 distinct states found, 1130 states left on queue.
+The depth of the complete state graph search is 18.
+Checkpointing of run $TLC_STATE_DIR/tlc-states-SXv1u4/26-12-29-10-48-44.135
+Checkpointing completed at (2026-12-29 10:48:44)
+Finished in 00s at (2026-12-29 10:48:44)
+Trace exploration spec path: ./MCX_TTrace_1798559324.tla

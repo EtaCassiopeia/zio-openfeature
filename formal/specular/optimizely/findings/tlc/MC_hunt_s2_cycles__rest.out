@@ -1,0 +1,42 @@
+TLC2 Version 2026.12.06.053005 (rev: ee917f6)
+Running breadth-first search Model-Checking with fp 70 and seed 143555303634189739 with 4 workers on 10 cores with 1963MB heap and 2048MB offheap memory (Mac OS X 27.2.1 aarch64, Eclipse Adoptium 21.0.5 64bit, OffHeapDiskFPSet, DiskStateQueue).
+Parsing file spec/MC.tla
+Parsing file spec/base.tla
+Parsing file $TMPDIR/tlc-6664415135172772439/_TLCTrace.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file $TMPDIR/tlc-6664415135172772439/Integers.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Parsing file $TMPDIR/tlc-6664415135172772439/Sequences.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file $TMPDIR/tlc-6664415135172772439/FiniteSets.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file $TMPDIR/tlc-6664415135172772439/Bags.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Bags.tla)
+Parsing file $TMPDIR/tlc-6664415135172772439/TLC.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file $TMPDIR/tlc-6664415135172772439/Naturals.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file $TMPDIR/tlc-6664415135172772439/TLCExt.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module Bags
+Semantic processing of module TLC
+Semantic processing of module base
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module MC
+Linting of module base
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module MC
+Starting... (2026-12-30 01:51:28)
+Warning: The set Tracker has been defined to be a symmetry set but contains less than two elements.
+(Use the -nowarning option to disable this warning.)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-30 01:51:28.
+Progress(28) at 2026-12-30 01:51:31: 283,224 states generated (283,224 s/min), 93,231 distinct states found (93,231 ds/min), 20,933 states left on queue.
+Progress(47) at 2026-12-30 01:52:31: 10,191,604 states generated (9,908,380 s/min), 3,086,761 distinct states found (2,993,530 ds/min), 305,016 states left on queue.
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 4.7E-6
+  based on the actual fingerprints:  val = 9.7E-7
+20375691 states generated, 5978727 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 65.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 4 and the 95th percentile is 2).
+Finished in 01min 55s at (2026-12-30 01:53:23)

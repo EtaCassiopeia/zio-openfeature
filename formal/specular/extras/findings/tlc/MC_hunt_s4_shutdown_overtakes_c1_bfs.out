@@ -1,0 +1,578 @@
+TLC2 Version 2026.12.06.053005 (rev: ee917f6)
+Running breadth-first search Model-Checking with fp 37 and seed -3398478688154325835 with 1 worker on 10 cores with 981MB heap and 1024MB offheap memory (Mac OS X 27.2.1 aarch64, Eclipse Adoptium 21.0.5 64bit, OffHeapDiskFPSet, DiskStateQueue).
+Parsing file spec/MC.tla
+Parsing file spec/base.tla
+Parsing file $TMPDIR/tlc-7662425490418426663/TLC.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file $TMPDIR/tlc-7662425490418426663/_TLCTrace.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file spec/Deferred.tla
+Parsing file spec/Hocon.tla
+Parsing file spec/Channel.tla
+Parsing file spec/State.tla
+Parsing file $TMPDIR/tlc-7662425490418426663/Naturals.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file $TMPDIR/tlc-7662425490418426663/Sequences.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file $TMPDIR/tlc-7662425490418426663/FiniteSets.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file $TMPDIR/tlc-7662425490418426663/TLCExt.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Parsing file $TMPDIR/tlc-7662425490418426663/Integers.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Semantic processing of module State
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module Deferred
+Semantic processing of module Hocon
+Semantic processing of module Channel
+Semantic processing of module base
+Semantic processing of module TLC
+Semantic processing of module Integers
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module MC
+Linting of module State
+Linting of module Deferred
+Linting of module Hocon
+Linting of module Channel
+Linting of module base
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module MC
+Starting... (2026-12-29 11:06:34)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-29 11:06:34.
+Error: Invariant NoInitAfterShutdown is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ copy = <<>>
+/\ overtaken = FALSE
+/\ lastReturn = "none"
+/\ component = "deferred"
+/\ mInited = [shared |-> FALSE]
+/\ rPc = <<>>
+/\ since = <<>>
+/\ dPhase = "none"
+/\ em = <<>>
+/\ dShutdowns = 0
+/\ ev = ( e1 :>
+      [ pc |-> "idle",
+        mgr |-> "none",
+        hooks |-> "none",
+        answer |-> "none",
+        late |-> FALSE ] )
+/\ installers = {}
+/\ cacheLoad = [pv |-> 0, fv |-> 0, fc |-> "value"]
+/\ cfg = [pv |-> 0, fv |-> 0, fc |-> "value"]
+/\ outcome = (d1 :> "none" @@ d2 :> "none")
+/\ lastStore = "none"
+/\ cacheLock = "none"
+/\ cPc = (d1 :> "idle" @@ d2 :> "idle")
+/\ over = <<>>
+/\ sPc = (s1 :> "idle")
+/\ attached = <<>>
+/\ pstate = "READY"
+/\ seen = (r1 :> <<>>)
+/\ parsed = <<>>
+/\ aCalls = <<>>
+/\ dStopMode = "none"
+/\ readyRan = (d1 :> {} @@ d2 :> {})
+/\ hev = <<>>
+/\ attachNo = <<>>
+/\ sResult = (s1 :> "none")
+/\ claimer = "none"
+/\ rOutcome = <<>>
+/\ snap = [pv |-> 0, by |-> "none"]
+/\ detachedUpTo = <<>>
+/\ prop = 0
+/\ slot = (d1 :> "none" @@ d2 :> "none")
+/\ startedLate = FALSE
+/\ dStop = "none"
+/\ result = <<>>
+/\ attachment = [n |-> 0, ch |-> "none"]
+/\ xPc = <<>>
+/\ xCalls = <<>>
+/\ st = "NotStarted"
+/\ mState = [shared |-> "NOT_READY"]
+/\ file = [c |-> "value", v |-> 0]
+/\ cacheTok = "none"
+/\ dStartMode = "none"
+/\ aPc = <<>>
+/\ newestInstalled = 0
+/\ monitor = <<>>
+/\ aLast = <<>>
+/\ interrupted = FALSE
+
+State 2: <Bind(d1) line 85, col 5 to line 90, col 33 of module Deferred>
+/\ copy = <<>>
+/\ overtaken = FALSE
+/\ lastReturn = "none"
+/\ component = "deferred"
+/\ mInited = [shared |-> FALSE]
+/\ rPc = <<>>
+/\ since = <<>>
+/\ dPhase = "none"
+/\ em = <<>>
+/\ dShutdowns = 0
+/\ ev = ( e1 :>
+      [ pc |-> "idle",
+        mgr |-> "none",
+        hooks |-> "none",
+        answer |-> "none",
+        late |-> FALSE ] )
+/\ installers = {}
+/\ cacheLoad = [pv |-> 0, fv |-> 0, fc |-> "value"]
+/\ cfg = [pv |-> 0, fv |-> 0, fc |-> "value"]
+/\ outcome = (d1 :> "none" @@ d2 :> "none")
+/\ lastStore = "none"
+/\ cacheLock = "none"
+/\ cPc = (d1 :> "check" @@ d2 :> "idle")
+/\ over = <<>>
+/\ sPc = (s1 :> "idle")
+/\ attached = <<>>
+/\ pstate = "READY"
+/\ seen = (r1 :> <<>>)
+/\ parsed = <<>>
+/\ aCalls = <<>>
+/\ dStopMode = "none"
+/\ readyRan = (d1 :> {} @@ d2 :> {})
+/\ hev = <<>>
+/\ attachNo = <<>>
+/\ sResult = (s1 :> "none")
+/\ claimer = "none"
+/\ rOutcome = <<>>
+/\ snap = [pv |-> 0, by |-> "none"]
+/\ detachedUpTo = <<>>
+/\ prop = 0
+/\ slot = (d1 :> "shared" @@ d2 :> "none")
+/\ startedLate = FALSE
+/\ dStop = "none"
+/\ result = <<>>
+/\ attachment = [n |-> 0, ch |-> "none"]
+/\ xPc = <<>>
+/\ xCalls = <<>>
+/\ st = "NotStarted"
+/\ mState = [shared |-> "NOT_READY"]
+/\ file = [c |-> "value", v |-> 0]
+/\ cacheTok = "none"
+/\ dStartMode = "none"
+/\ aPc = <<>>
+/\ newestInstalled = 0
+/\ monitor = <<>>
+/\ aLast = <<>>
+/\ interrupted = FALSE
+
+State 3: <InitCheck(d1) line 93, col 5 to line 98, col 112 of module Deferred>
+/\ copy = <<>>
+/\ overtaken = FALSE
+/\ lastReturn = "none"
+/\ component = "deferred"
+/\ mInited = [shared |-> FALSE]
+/\ rPc = <<>>
+/\ since = <<>>
+/\ dPhase = "none"
+/\ em = <<>>
+/\ dShutdowns = 0
+/\ ev = ( e1 :>
+      [ pc |-> "idle",
+        mgr |-> "none",
+        hooks |-> "none",
+        answer |-> "none",
+        late |-> FALSE ] )
+/\ installers = {}
+/\ cacheLoad = [pv |-> 0, fv |-> 0, fc |-> "value"]
+/\ cfg = [pv |-> 0, fv |-> 0, fc |-> "value"]
+/\ outcome = (d1 :> "none" @@ d2 :> "none")
+/\ lastStore = "none"
+/\ cacheLock = "none"
+/\ cPc = (d1 :> "guard" @@ d2 :> "idle")
+/\ over = <<>>
+/\ sPc = (s1 :> "idle")
+/\ attached = <<>>
+/\ pstate = "READY"
+/\ seen = (r1 :> <<>>)
+/\ parsed = <<>>
+/\ aCalls = <<>>
+/\ dStopMode = "none"
+/\ readyRan = (d1 :> {} @@ d2 :> {})
+/\ hev = <<>>
+/\ attachNo = <<>>
+/\ sResult = (s1 :> "none")
+/\ claimer = "none"
+/\ rOutcome = <<>>
+/\ snap = [pv |-> 0, by |-> "none"]
+/\ detachedUpTo = <<>>
+/\ prop = 0
+/\ slot = (d1 :> "shared" @@ d2 :> "none")
+/\ startedLate = FALSE
+/\ dStop = "none"
+/\ result = <<>>
+/\ attachment = [n |-> 0, ch |-> "none"]
+/\ xPc = <<>>
+/\ xCalls = <<>>
+/\ st = "NotStarted"
+/\ mState = [shared |-> "NOT_READY"]
+/\ file = [c |-> "value", v |-> 0]
+/\ cacheTok = "none"
+/\ dStartMode = "none"
+/\ aPc = <<>>
+/\ newestInstalled = 0
+/\ monitor = <<>>
+/\ aLast = <<>>
+/\ interrupted = FALSE
+
+State 4: <InitGuard(d1) line 101, col 5 to line 108, col 33 of module Deferred>
+/\ copy = <<>>
+/\ overtaken = FALSE
+/\ lastReturn = "none"
+/\ component = "deferred"
+/\ mInited = [shared |-> TRUE]
+/\ rPc = <<>>
+/\ since = <<>>
+/\ dPhase = "none"
+/\ em = <<>>
+/\ dShutdowns = 0
+/\ ev = ( e1 :>
+      [ pc |-> "idle",
+        mgr |-> "none",
+        hooks |-> "none",
+        answer |-> "none",
+        late |-> FALSE ] )
+/\ installers = {}
+/\ cacheLoad = [pv |-> 0, fv |-> 0, fc |-> "value"]
+/\ cfg = [pv |-> 0, fv |-> 0, fc |-> "value"]
+/\ outcome = (d1 :> "none" @@ d2 :> "none")
+/\ lastStore = "none"
+/\ cacheLock = "none"
+/\ cPc = (d1 :> "claim" @@ d2 :> "idle")
+/\ over = <<>>
+/\ sPc = (s1 :> "idle")
+/\ attached = <<>>
+/\ pstate = "READY"
+/\ seen = (r1 :> <<>>)
+/\ parsed = <<>>
+/\ aCalls = <<>>
+/\ dStopMode = "none"
+/\ readyRan = (d1 :> {} @@ d2 :> {})
+/\ hev = <<>>
+/\ attachNo = <<>>
+/\ sResult = (s1 :> "none")
+/\ claimer = "none"
+/\ rOutcome = <<>>
+/\ snap = [pv |-> 0, by |-> "none"]
+/\ detachedUpTo = <<>>
+/\ prop = 0
+/\ slot = (d1 :> "shared" @@ d2 :> "none")
+/\ startedLate = FALSE
+/\ dStop = "none"
+/\ result = <<>>
+/\ attachment = [n |-> 0, ch |-> "none"]
+/\ xPc = <<>>
+/\ xCalls = <<>>
+/\ st = "NotStarted"
+/\ mState = [shared |-> "NOT_READY"]
+/\ file = [c |-> "value", v |-> 0]
+/\ cacheTok = "none"
+/\ dStartMode = "none"
+/\ aPc = <<>>
+/\ newestInstalled = 0
+/\ monitor = <<>>
+/\ aLast = <<>>
+/\ interrupted = FALSE
+
+State 5: <Claim(d1) line 114, col 5 to line 122, col 99 of module Deferred>
+/\ copy = <<>>
+/\ overtaken = FALSE
+/\ lastReturn = "none"
+/\ component = "deferred"
+/\ mInited = [shared |-> TRUE]
+/\ rPc = <<>>
+/\ since = <<>>
+/\ dPhase = "none"
+/\ em = <<>>
+/\ dShutdowns = 0
+/\ ev = ( e1 :>
+      [ pc |-> "idle",
+        mgr |-> "none",
+        hooks |-> "none",
+        answer |-> "none",
+        late |-> FALSE ] )
+/\ installers = {}
+/\ cacheLoad = [pv |-> 0, fv |-> 0, fc |-> "value"]
+/\ cfg = [pv |-> 0, fv |-> 0, fc |-> "value"]
+/\ outcome = (d1 :> "none" @@ d2 :> "none")
+/\ lastStore = "none"
+/\ cacheLock = "none"
+/\ cPc = (d1 :> "construct" @@ d2 :> "idle")
+/\ over = <<>>
+/\ sPc = (s1 :> "idle")
+/\ attached = <<>>
+/\ pstate = "READY"
+/\ seen = (r1 :> <<>>)
+/\ parsed = <<>>
+/\ aCalls = <<>>
+/\ dStopMode = "none"
+/\ readyRan = (d1 :> {} @@ d2 :> {})
+/\ hev = <<>>
+/\ attachNo = <<>>
+/\ sResult = (s1 :> "none")
+/\ claimer = d1
+/\ rOutcome = <<>>
+/\ snap = [pv |-> 0, by |-> "none"]
+/\ detachedUpTo = <<>>
+/\ prop = 0
+/\ slot = (d1 :> "shared" @@ d2 :> "none")
+/\ startedLate = FALSE
+/\ dStop = "none"
+/\ result = <<>>
+/\ attachment = [n |-> 0, ch |-> "none"]
+/\ xPc = <<>>
+/\ xCalls = <<>>
+/\ st = "Constructing"
+/\ mState = [shared |-> "NOT_READY"]
+/\ file = [c |-> "value", v |-> 0]
+/\ cacheTok = "none"
+/\ dStartMode = "none"
+/\ aPc = <<>>
+/\ newestInstalled = 0
+/\ monitor = <<>>
+/\ aLast = <<>>
+/\ interrupted = FALSE
+
+State 6: <ConstructEnd(d1) line 135, col 5 to line 141, col 43 of module Deferred>
+/\ copy = <<>>
+/\ overtaken = FALSE
+/\ lastReturn = "none"
+/\ component = "deferred"
+/\ mInited = [shared |-> TRUE]
+/\ rPc = <<>>
+/\ since = <<>>
+/\ dPhase = "built"
+/\ em = <<>>
+/\ dShutdowns = 0
+/\ ev = ( e1 :>
+      [ pc |-> "idle",
+        mgr |-> "none",
+        hooks |-> "none",
+        answer |-> "none",
+        late |-> FALSE ] )
+/\ installers = {}
+/\ cacheLoad = [pv |-> 0, fv |-> 0, fc |-> "value"]
+/\ cfg = [pv |-> 0, fv |-> 0, fc |-> "value"]
+/\ outcome = (d1 :> "none" @@ d2 :> "none")
+/\ lastStore = "none"
+/\ cacheLock = "none"
+/\ cPc = (d1 :> "start" @@ d2 :> "idle")
+/\ over = <<>>
+/\ sPc = (s1 :> "idle")
+/\ attached = <<>>
+/\ pstate = "READY"
+/\ seen = (r1 :> <<>>)
+/\ parsed = <<>>
+/\ aCalls = <<>>
+/\ dStopMode = "none"
+/\ readyRan = (d1 :> {} @@ d2 :> {})
+/\ hev = <<>>
+/\ attachNo = <<>>
+/\ sResult = (s1 :> "none")
+/\ claimer = d1
+/\ rOutcome = <<>>
+/\ snap = [pv |-> 0, by |-> "none"]
+/\ detachedUpTo = <<>>
+/\ prop = 0
+/\ slot = (d1 :> "shared" @@ d2 :> "none")
+/\ startedLate = FALSE
+/\ dStop = "none"
+/\ result = <<>>
+/\ attachment = [n |-> 0, ch |-> "none"]
+/\ xPc = <<>>
+/\ xCalls = <<>>
+/\ st = "Constructing"
+/\ mState = [shared |-> "NOT_READY"]
+/\ file = [c |-> "value", v |-> 0]
+/\ cacheTok = "none"
+/\ dStartMode = "none"
+/\ aPc = <<>>
+/\ newestInstalled = 0
+/\ monitor = <<>>
+/\ aLast = <<>>
+/\ interrupted = FALSE
+
+State 7: <ShutdownSwap(s1) line 267, col 5 to line 274, col 114 of module Deferred>
+/\ copy = <<>>
+/\ overtaken = TRUE
+/\ lastReturn = "none"
+/\ component = "deferred"
+/\ mInited = [shared |-> TRUE]
+/\ rPc = <<>>
+/\ since = <<>>
+/\ dPhase = "built"
+/\ em = <<>>
+/\ dShutdowns = 0
+/\ ev = ( e1 :>
+      [ pc |-> "idle",
+        mgr |-> "none",
+        hooks |-> "none",
+        answer |-> "none",
+        late |-> FALSE ] )
+/\ installers = {}
+/\ cacheLoad = [pv |-> 0, fv |-> 0, fc |-> "value"]
+/\ cfg = [pv |-> 0, fv |-> 0, fc |-> "value"]
+/\ outcome = (d1 :> "none" @@ d2 :> "none")
+/\ lastStore = "none"
+/\ cacheLock = "none"
+/\ cPc = (d1 :> "start" @@ d2 :> "idle")
+/\ over = <<>>
+/\ sPc = (s1 :> "return")
+/\ attached = <<>>
+/\ pstate = "READY"
+/\ seen = (r1 :> <<>>)
+/\ parsed = <<>>
+/\ aCalls = <<>>
+/\ dStopMode = "none"
+/\ readyRan = (d1 :> {} @@ d2 :> {})
+/\ hev = <<>>
+/\ attachNo = <<>>
+/\ sResult = (s1 :> "none")
+/\ claimer = d1
+/\ rOutcome = <<>>
+/\ snap = [pv |-> 0, by |-> "none"]
+/\ detachedUpTo = <<>>
+/\ prop = 0
+/\ slot = (d1 :> "shared" @@ d2 :> "none")
+/\ startedLate = FALSE
+/\ dStop = "none"
+/\ result = <<>>
+/\ attachment = [n |-> 0, ch |-> "none"]
+/\ xPc = <<>>
+/\ xCalls = <<>>
+/\ st = "Shutdown"
+/\ mState = [shared |-> "NOT_READY"]
+/\ file = [c |-> "value", v |-> 0]
+/\ cacheTok = "none"
+/\ dStartMode = "none"
+/\ aPc = <<>>
+/\ newestInstalled = 0
+/\ monitor = <<>>
+/\ aLast = <<>>
+/\ interrupted = FALSE
+
+State 8: <ShutdownReturn(s1) line 296, col 5 to line 300, col 85 of module Deferred>
+/\ copy = <<>>
+/\ overtaken = TRUE
+/\ lastReturn = "none"
+/\ component = "deferred"
+/\ mInited = [shared |-> TRUE]
+/\ rPc = <<>>
+/\ since = <<>>
+/\ dPhase = "built"
+/\ em = <<>>
+/\ dShutdowns = 0
+/\ ev = ( e1 :>
+      [ pc |-> "idle",
+        mgr |-> "none",
+        hooks |-> "none",
+        answer |-> "none",
+        late |-> FALSE ] )
+/\ installers = {}
+/\ cacheLoad = [pv |-> 0, fv |-> 0, fc |-> "value"]
+/\ cfg = [pv |-> 0, fv |-> 0, fc |-> "value"]
+/\ outcome = (d1 :> "none" @@ d2 :> "none")
+/\ lastStore = "none"
+/\ cacheLock = "none"
+/\ cPc = (d1 :> "start" @@ d2 :> "idle")
+/\ over = <<>>
+/\ sPc = (s1 :> "done")
+/\ attached = <<>>
+/\ pstate = "READY"
+/\ seen = (r1 :> <<>>)
+/\ parsed = <<>>
+/\ aCalls = <<>>
+/\ dStopMode = "none"
+/\ readyRan = (d1 :> {} @@ d2 :> {})
+/\ hev = <<>>
+/\ attachNo = <<>>
+/\ sResult = (s1 :> "ok")
+/\ claimer = d1
+/\ rOutcome = <<>>
+/\ snap = [pv |-> 0, by |-> "none"]
+/\ detachedUpTo = <<>>
+/\ prop = 0
+/\ slot = (d1 :> "shared" @@ d2 :> "none")
+/\ startedLate = FALSE
+/\ dStop = "none"
+/\ result = <<>>
+/\ attachment = [n |-> 0, ch |-> "none"]
+/\ xPc = <<>>
+/\ xCalls = <<>>
+/\ st = "Shutdown"
+/\ mState = [shared |-> "NOT_READY"]
+/\ file = [c |-> "value", v |-> 0]
+/\ cacheTok = "none"
+/\ dStartMode = "none"
+/\ aPc = <<>>
+/\ newestInstalled = 0
+/\ monitor = <<>>
+/\ aLast = <<>>
+/\ interrupted = FALSE
+
+State 9: <StartDelegate(d1) line 154, col 5 to line 160, col 115 of module Deferred>
+/\ copy = <<>>
+/\ overtaken = TRUE
+/\ lastReturn = "none"
+/\ component = "deferred"
+/\ mInited = [shared |-> TRUE]
+/\ rPc = <<>>
+/\ since = <<>>
+/\ dPhase = "starting"
+/\ em = <<>>
+/\ dShutdowns = 0
+/\ ev = ( e1 :>
+      [ pc |-> "idle",
+        mgr |-> "none",
+        hooks |-> "none",
+        answer |-> "none",
+        late |-> FALSE ] )
+/\ installers = {}
+/\ cacheLoad = [pv |-> 0, fv |-> 0, fc |-> "value"]
+/\ cfg = [pv |-> 0, fv |-> 0, fc |-> "value"]
+/\ outcome = (d1 :> "none" @@ d2 :> "none")
+/\ lastStore = "none"
+/\ cacheLock = "none"
+/\ cPc = (d1 :> "starting" @@ d2 :> "idle")
+/\ over = <<>>
+/\ sPc = (s1 :> "done")
+/\ attached = <<>>
+/\ pstate = "READY"
+/\ seen = (r1 :> <<>>)
+/\ parsed = <<>>
+/\ aCalls = <<>>
+/\ dStopMode = "none"
+/\ readyRan = (d1 :> {} @@ d2 :> {})
+/\ hev = <<>>
+/\ attachNo = <<>>
+/\ sResult = (s1 :> "ok")
+/\ claimer = d1
+/\ rOutcome = <<>>
+/\ snap = [pv |-> 0, by |-> "none"]
+/\ detachedUpTo = <<>>
+/\ prop = 0
+/\ slot = (d1 :> "shared" @@ d2 :> "none")
+/\ startedLate = TRUE
+/\ dStop = "none"
+/\ result = <<>>
+/\ attachment = [n |-> 0, ch |-> "none"]
+/\ xPc = <<>>
+/\ xCalls = <<>>
+/\ st = "Shutdown"
+/\ mState = [shared |-> "NOT_READY"]
+/\ file = [c |-> "value", v |-> 0]
+/\ cacheTok = "none"
+/\ dStartMode = "returns"
+/\ aPc = <<>>
+/\ newestInstalled = 0
+/\ monitor = <<>>
+/\ aLast = <<>>
+/\ interrupted = FALSE
+
+4230 states generated, 952 distinct states found, 435 states left on queue.
+The depth of the complete state graph search is 9.
+Checkpointing of run $TLC_STATE_DIR/tlc-states-1qRReM/26-12-29-11-06-34.027
+Checkpointing completed at (2026-12-29 11:06:34)
+Finished in 00s at (2026-12-29 11:06:34)
+Trace exploration spec path: ./MC_TTrace_1798560394.tla

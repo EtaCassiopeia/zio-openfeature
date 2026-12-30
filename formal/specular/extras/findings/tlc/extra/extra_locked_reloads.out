@@ -1,0 +1,50 @@
+TLC2 Version 2026.12.06.053005 (rev: ee917f6)
+Running breadth-first search Model-Checking with fp 107 and seed -4976561645205445596 with 1 worker on 10 cores with 981MB heap and 1024MB offheap memory (Mac OS X 27.2.1 aarch64, Eclipse Adoptium 21.0.5 64bit, OffHeapDiskFPSet, DiskStateQueue).
+Parsing file spec/output/extra/MCX.tla
+Parsing file spec/output/extra/MC.tla
+Parsing file $TMPDIR/tlc-2814061912169237088/_TLCTrace.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file spec/output/extra/base.tla
+Parsing file $TMPDIR/tlc-2814061912169237088/TLC.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file spec/output/extra/Deferred.tla
+Parsing file spec/output/extra/Hocon.tla
+Parsing file spec/output/extra/Channel.tla
+Parsing file spec/output/extra/State.tla
+Parsing file $TMPDIR/tlc-2814061912169237088/Naturals.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file $TMPDIR/tlc-2814061912169237088/Sequences.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file $TMPDIR/tlc-2814061912169237088/FiniteSets.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file $TMPDIR/tlc-2814061912169237088/TLCExt.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Parsing file $TMPDIR/tlc-2814061912169237088/Integers.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Semantic processing of module State
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module Deferred
+Semantic processing of module Hocon
+Semantic processing of module Channel
+Semantic processing of module base
+Semantic processing of module TLC
+Semantic processing of module MC
+Semantic processing of module Integers
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module MCX
+Linting of module State
+Linting of module Deferred
+Linting of module Hocon
+Linting of module Channel
+Linting of module base
+Linting of module MC
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module MCX
+Starting... (2026-12-29 10:48:43)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-29 10:48:43.
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 8.9E-12
+25653 states generated, 11789 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 24.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 7 and the 95th percentile is 4).
+Finished in 00s at (2026-12-29 10:48:43)

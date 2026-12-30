@@ -1,0 +1,871 @@
+TLC2 Version 2026.12.06.053005 (rev: ee917f6)
+Running breadth-first search Model-Checking with fp 53 and seed 9123138458637277726 with 1 worker on 10 cores with 981MB heap and 1024MB offheap memory (Mac OS X 27.2.1 aarch64, Eclipse Adoptium 21.0.5 64bit, OffHeapDiskFPSet, DiskStateQueue).
+Parsing file spec/MC.tla
+Parsing file spec/base.tla
+Parsing file $TMPDIR/tlc-12943216327365354209/_TLCTrace.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file $TMPDIR/tlc-12943216327365354209/Integers.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Parsing file $TMPDIR/tlc-12943216327365354209/Sequences.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file $TMPDIR/tlc-12943216327365354209/FiniteSets.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file $TMPDIR/tlc-12943216327365354209/Bags.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Bags.tla)
+Parsing file $TMPDIR/tlc-12943216327365354209/TLC.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file $TMPDIR/tlc-12943216327365354209/Naturals.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file $TMPDIR/tlc-12943216327365354209/TLCExt.tla (jar:file:$TLA_JARS/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module Bags
+Semantic processing of module TLC
+Semantic processing of module base
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module MC
+Linting of module base
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module MC
+Starting... (2026-12-30 01:50:36)
+Warning: The set Tracker has been defined to be a symmetry set but contains less than two elements.
+(Use the -nowarning option to disable this warning.)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-30 01:50:37.
+Error: Invariant NoCrossHandle is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ eSaw = <<>>
+/\ configLatch = FALSE
+/\ announced = 0
+/\ sdkCall = "none"
+/\ latchOpen = {}
+/\ cycle = 0
+/\ watchdog = "none"
+/\ pRev = 0
+/\ epc = <<>>
+/\ lifecycle = "Fresh"
+/\ dLatch = (d1 :> "latch0")
+/\ ipc = (i1 :> "idle" @@ i2 :> "idle")
+/\ clockAhead = FALSE
+/\ service = "any"
+/\ iRev = (i1 :> 0 @@ i2 :> 0)
+/\ kReallyOverdue = FALSE
+/\ iTaken = (i1 :> "none" @@ i2 :> "none")
+/\ notificationHandle = "none"
+/\ pSeen = <<>>
+/\ watchdogRef = FALSE
+/\ pCaptured = 0
+/\ sdkState = "NOT_READY"
+/\ consumer = "running"
+/\ projectConfig = 0
+/\ iAfterDown = (i1 :> FALSE @@ i2 :> FALSE)
+/\ iCycle = (i1 :> 0 @@ i2 :> 0)
+/\ overdue = FALSE
+/\ dTaken = (d1 :> "none")
+/\ optimizelyConfig = 0
+/\ rejectedStored = FALSE
+/\ initialRevisionRef = 0
+/\ pTodo = <<>>
+/\ handlers = <<>>
+/\ tResult = <<>>
+/\ used = [ publish |-> 0,
+  unusable |-> 0,
+  deadline |-> 0,
+  initTimeout |-> 0,
+  blockingTimeout |-> 0,
+  closeTimeout |-> 0,
+  interrupt |-> 0,
+  ownerClose |-> 0 ]
+/\ eResult = <<>>
+/\ eventQueue = <<>>
+/\ iResult = (i1 :> "none" @@ i2 :> "none")
+/\ kpc = "idle"
+/\ removals = (i1 :> 0 @@ i2 :> 0)
+/\ iLoaded = (i1 :> FALSE @@ i2 :> FALSE)
+/\ dCycle = (d1 :> 0)
+/\ iDownAfterLook = (i1 :> FALSE @@ i2 :> FALSE)
+/\ closed = {}
+/\ stateRef = "NOT_READY"
+/\ pool = <<>>
+/\ pHandler = "none"
+/\ alarms = {}
+/\ usableSinceStale = TRUE
+/\ iLatch = (i1 :> "latch0" @@ i2 :> "latch0")
+/\ reallyOverdue = FALSE
+/\ dpc = (d1 :> "idle")
+/\ initLatchRef = "latch0"
+/\ ppc = "idle"
+/\ tpc = <<>>
+
+State 2: <MCSdkInitialize(i1) line 85, col 23 to line 85, col 58 of module MC>
+/\ eSaw = <<>>
+/\ configLatch = FALSE
+/\ announced = 0
+/\ sdkCall = i1
+/\ latchOpen = {}
+/\ cycle = 0
+/\ watchdog = "none"
+/\ pRev = 0
+/\ epc = <<>>
+/\ lifecycle = "Fresh"
+/\ dLatch = (d1 :> "latch0")
+/\ ipc = (i1 :> "casFresh" @@ i2 :> "idle")
+/\ clockAhead = FALSE
+/\ service = "any"
+/\ iRev = (i1 :> 0 @@ i2 :> 0)
+/\ kReallyOverdue = FALSE
+/\ iTaken = (i1 :> "none" @@ i2 :> "none")
+/\ notificationHandle = "none"
+/\ pSeen = <<>>
+/\ watchdogRef = FALSE
+/\ pCaptured = 0
+/\ sdkState = "NOT_READY"
+/\ consumer = "running"
+/\ projectConfig = 0
+/\ iAfterDown = (i1 :> FALSE @@ i2 :> FALSE)
+/\ iCycle = (i1 :> 0 @@ i2 :> 0)
+/\ overdue = FALSE
+/\ dTaken = (d1 :> "none")
+/\ optimizelyConfig = 0
+/\ rejectedStored = FALSE
+/\ initialRevisionRef = 0
+/\ pTodo = <<>>
+/\ handlers = <<>>
+/\ tResult = <<>>
+/\ used = [ publish |-> 0,
+  unusable |-> 0,
+  deadline |-> 0,
+  initTimeout |-> 0,
+  blockingTimeout |-> 0,
+  closeTimeout |-> 0,
+  interrupt |-> 0,
+  ownerClose |-> 0 ]
+/\ eResult = <<>>
+/\ eventQueue = <<>>
+/\ iResult = (i1 :> "none" @@ i2 :> "none")
+/\ kpc = "idle"
+/\ removals = (i1 :> 0 @@ i2 :> 0)
+/\ iLoaded = (i1 :> FALSE @@ i2 :> FALSE)
+/\ dCycle = (d1 :> 0)
+/\ iDownAfterLook = (i1 :> FALSE @@ i2 :> FALSE)
+/\ closed = {}
+/\ stateRef = "NOT_READY"
+/\ pool = <<>>
+/\ pHandler = "none"
+/\ alarms = {}
+/\ usableSinceStale = TRUE
+/\ iLatch = (i1 :> "latch0" @@ i2 :> "latch0")
+/\ reallyOverdue = FALSE
+/\ dpc = (d1 :> "idle")
+/\ initLatchRef = "latch0"
+/\ ppc = "idle"
+/\ tpc = <<>>
+
+State 3: <MCInitializeCasFresh(i1) line 93, col 28 to line 93, col 68 of module MC>
+/\ eSaw = <<>>
+/\ configLatch = FALSE
+/\ announced = 0
+/\ sdkCall = i1
+/\ latchOpen = {}
+/\ cycle = 1
+/\ watchdog = "none"
+/\ pRev = 0
+/\ epc = <<>>
+/\ lifecycle = "Initialized"
+/\ dLatch = (d1 :> "latch0")
+/\ ipc = (i1 :> "readLatch" @@ i2 :> "idle")
+/\ clockAhead = FALSE
+/\ service = "any"
+/\ iRev = (i1 :> 0 @@ i2 :> 0)
+/\ kReallyOverdue = FALSE
+/\ iTaken = (i1 :> "none" @@ i2 :> "none")
+/\ notificationHandle = "none"
+/\ pSeen = <<>>
+/\ watchdogRef = FALSE
+/\ pCaptured = 0
+/\ sdkState = "NOT_READY"
+/\ consumer = "running"
+/\ projectConfig = 0
+/\ iAfterDown = (i1 :> FALSE @@ i2 :> FALSE)
+/\ iCycle = (i1 :> 1 @@ i2 :> 0)
+/\ overdue = FALSE
+/\ dTaken = (d1 :> "none")
+/\ optimizelyConfig = 0
+/\ rejectedStored = FALSE
+/\ initialRevisionRef = 0
+/\ pTodo = <<>>
+/\ handlers = <<>>
+/\ tResult = <<>>
+/\ used = [ publish |-> 0,
+  unusable |-> 0,
+  deadline |-> 0,
+  initTimeout |-> 0,
+  blockingTimeout |-> 0,
+  closeTimeout |-> 0,
+  interrupt |-> 0,
+  ownerClose |-> 0 ]
+/\ eResult = <<>>
+/\ eventQueue = <<>>
+/\ iResult = (i1 :> "none" @@ i2 :> "none")
+/\ kpc = "idle"
+/\ removals = (i1 :> 0 @@ i2 :> 0)
+/\ iLoaded = (i1 :> FALSE @@ i2 :> FALSE)
+/\ dCycle = (d1 :> 0)
+/\ iDownAfterLook = (i1 :> FALSE @@ i2 :> FALSE)
+/\ closed = {}
+/\ stateRef = "NOT_READY"
+/\ pool = <<>>
+/\ pHandler = "none"
+/\ alarms = {}
+/\ usableSinceStale = TRUE
+/\ iLatch = (i1 :> "latch0" @@ i2 :> "latch0")
+/\ reallyOverdue = FALSE
+/\ dpc = (d1 :> "idle")
+/\ initLatchRef = "latch0"
+/\ ppc = "idle"
+/\ tpc = <<>>
+
+State 4: <MCInitializeReadLatch(i1) line 98, col 29 to line 98, col 70 of module MC>
+/\ eSaw = <<>>
+/\ configLatch = FALSE
+/\ announced = 0
+/\ sdkCall = i1
+/\ latchOpen = {}
+/\ cycle = 1
+/\ watchdog = "none"
+/\ pRev = 0
+/\ epc = <<>>
+/\ lifecycle = "Initialized"
+/\ dLatch = (d1 :> "latch0")
+/\ ipc = (i1 :> "clearRevision" @@ i2 :> "idle")
+/\ clockAhead = FALSE
+/\ service = "any"
+/\ iRev = (i1 :> 0 @@ i2 :> 0)
+/\ kReallyOverdue = FALSE
+/\ iTaken = (i1 :> "none" @@ i2 :> "none")
+/\ notificationHandle = "none"
+/\ pSeen = <<>>
+/\ watchdogRef = FALSE
+/\ pCaptured = 0
+/\ sdkState = "NOT_READY"
+/\ consumer = "running"
+/\ projectConfig = 0
+/\ iAfterDown = (i1 :> FALSE @@ i2 :> FALSE)
+/\ iCycle = (i1 :> 1 @@ i2 :> 0)
+/\ overdue = FALSE
+/\ dTaken = (d1 :> "none")
+/\ optimizelyConfig = 0
+/\ rejectedStored = FALSE
+/\ initialRevisionRef = 0
+/\ pTodo = <<>>
+/\ handlers = <<>>
+/\ tResult = <<>>
+/\ used = [ publish |-> 0,
+  unusable |-> 0,
+  deadline |-> 0,
+  initTimeout |-> 0,
+  blockingTimeout |-> 0,
+  closeTimeout |-> 0,
+  interrupt |-> 0,
+  ownerClose |-> 0 ]
+/\ eResult = <<>>
+/\ eventQueue = <<>>
+/\ iResult = (i1 :> "none" @@ i2 :> "none")
+/\ kpc = "idle"
+/\ removals = (i1 :> 0 @@ i2 :> 0)
+/\ iLoaded = (i1 :> FALSE @@ i2 :> FALSE)
+/\ dCycle = (d1 :> 0)
+/\ iDownAfterLook = (i1 :> FALSE @@ i2 :> FALSE)
+/\ closed = {}
+/\ stateRef = "NOT_READY"
+/\ pool = <<>>
+/\ pHandler = "none"
+/\ alarms = {}
+/\ usableSinceStale = TRUE
+/\ iLatch = (i1 :> "latch0" @@ i2 :> "latch0")
+/\ reallyOverdue = FALSE
+/\ dpc = (d1 :> "idle")
+/\ initLatchRef = "latch0"
+/\ ppc = "idle"
+/\ tpc = <<>>
+
+State 5: <MCInitializeClearRevision(i1) line 99, col 33 to line 99, col 78 of module MC>
+/\ eSaw = <<>>
+/\ configLatch = FALSE
+/\ announced = 0
+/\ sdkCall = i1
+/\ latchOpen = {}
+/\ cycle = 1
+/\ watchdog = "none"
+/\ pRev = 0
+/\ epc = <<>>
+/\ lifecycle = "Initialized"
+/\ dLatch = (d1 :> "latch0")
+/\ ipc = (i1 :> "addLock" @@ i2 :> "idle")
+/\ clockAhead = FALSE
+/\ service = "any"
+/\ iRev = (i1 :> 0 @@ i2 :> 0)
+/\ kReallyOverdue = FALSE
+/\ iTaken = (i1 :> "none" @@ i2 :> "none")
+/\ notificationHandle = "none"
+/\ pSeen = <<>>
+/\ watchdogRef = FALSE
+/\ pCaptured = 0
+/\ sdkState = "NOT_READY"
+/\ consumer = "running"
+/\ projectConfig = 0
+/\ iAfterDown = (i1 :> FALSE @@ i2 :> FALSE)
+/\ iCycle = (i1 :> 1 @@ i2 :> 0)
+/\ overdue = FALSE
+/\ dTaken = (d1 :> "none")
+/\ optimizelyConfig = 0
+/\ rejectedStored = FALSE
+/\ initialRevisionRef = 0
+/\ pTodo = <<>>
+/\ handlers = <<>>
+/\ tResult = <<>>
+/\ used = [ publish |-> 0,
+  unusable |-> 0,
+  deadline |-> 0,
+  initTimeout |-> 0,
+  blockingTimeout |-> 0,
+  closeTimeout |-> 0,
+  interrupt |-> 0,
+  ownerClose |-> 0 ]
+/\ eResult = <<>>
+/\ eventQueue = <<>>
+/\ iResult = (i1 :> "none" @@ i2 :> "none")
+/\ kpc = "idle"
+/\ removals = (i1 :> 0 @@ i2 :> 0)
+/\ iLoaded = (i1 :> FALSE @@ i2 :> FALSE)
+/\ dCycle = (d1 :> 0)
+/\ iDownAfterLook = (i1 :> FALSE @@ i2 :> FALSE)
+/\ closed = {}
+/\ stateRef = "NOT_READY"
+/\ pool = <<>>
+/\ pHandler = "none"
+/\ alarms = {}
+/\ usableSinceStale = TRUE
+/\ iLatch = (i1 :> "latch0" @@ i2 :> "latch0")
+/\ reallyOverdue = FALSE
+/\ dpc = (d1 :> "idle")
+/\ initLatchRef = "latch0"
+/\ ppc = "idle"
+/\ tpc = <<>>
+
+State 6: <MCInitializeAddHandlerLock(i1) line 101, col 5 to line 101, col 51 of module MC>
+/\ eSaw = <<>>
+/\ configLatch = FALSE
+/\ announced = 0
+/\ sdkCall = i1
+/\ latchOpen = {}
+/\ cycle = 1
+/\ watchdog = "none"
+/\ pRev = 0
+/\ epc = <<>>
+/\ lifecycle = "Initialized"
+/\ dLatch = (d1 :> "latch0")
+/\ ipc = (i1 :> "addPut" @@ i2 :> "idle")
+/\ clockAhead = FALSE
+/\ service = "any"
+/\ iRev = (i1 :> 0 @@ i2 :> 0)
+/\ kReallyOverdue = FALSE
+/\ iTaken = (i1 :> "none" @@ i2 :> "none")
+/\ notificationHandle = "none"
+/\ pSeen = <<>>
+/\ watchdogRef = FALSE
+/\ pCaptured = 0
+/\ sdkState = "NOT_READY"
+/\ consumer = "running"
+/\ projectConfig = 0
+/\ iAfterDown = (i1 :> FALSE @@ i2 :> FALSE)
+/\ iCycle = (i1 :> 1 @@ i2 :> 0)
+/\ overdue = FALSE
+/\ dTaken = (d1 :> "none")
+/\ optimizelyConfig = 0
+/\ rejectedStored = FALSE
+/\ initialRevisionRef = 0
+/\ pTodo = <<>>
+/\ handlers = <<>>
+/\ tResult = <<>>
+/\ used = [ publish |-> 0,
+  unusable |-> 0,
+  deadline |-> 0,
+  initTimeout |-> 0,
+  blockingTimeout |-> 0,
+  closeTimeout |-> 0,
+  interrupt |-> 0,
+  ownerClose |-> 0 ]
+/\ eResult = <<>>
+/\ eventQueue = <<>>
+/\ iResult = (i1 :> "none" @@ i2 :> "none")
+/\ kpc = "idle"
+/\ removals = (i1 :> 0 @@ i2 :> 0)
+/\ iLoaded = (i1 :> FALSE @@ i2 :> FALSE)
+/\ dCycle = (d1 :> 0)
+/\ iDownAfterLook = (i1 :> FALSE @@ i2 :> FALSE)
+/\ closed = {}
+/\ stateRef = "NOT_READY"
+/\ pool = <<>>
+/\ pHandler = "none"
+/\ alarms = {}
+/\ usableSinceStale = TRUE
+/\ iLatch = (i1 :> "latch0" @@ i2 :> "latch0")
+/\ reallyOverdue = FALSE
+/\ dpc = (d1 :> "idle")
+/\ initLatchRef = "latch0"
+/\ ppc = "idle"
+/\ tpc = <<>>
+
+State 7: <MCInitializeAddHandlerPut(i1) line 102, col 33 to line 102, col 78 of module MC>
+/\ eSaw = <<>>
+/\ configLatch = FALSE
+/\ announced = 0
+/\ sdkCall = i1
+/\ latchOpen = {}
+/\ cycle = 1
+/\ watchdog = "none"
+/\ pRev = 0
+/\ epc = <<>>
+/\ lifecycle = "Initialized"
+/\ dLatch = (d1 :> "latch0")
+/\ ipc = (i1 :> "storeHandle" @@ i2 :> "idle")
+/\ clockAhead = FALSE
+/\ service = "any"
+/\ iRev = (i1 :> 0 @@ i2 :> 0)
+/\ kReallyOverdue = FALSE
+/\ iTaken = (i1 :> "none" @@ i2 :> "none")
+/\ notificationHandle = "none"
+/\ pSeen = <<>>
+/\ watchdogRef = FALSE
+/\ pCaptured = 0
+/\ sdkState = "NOT_READY"
+/\ consumer = "running"
+/\ projectConfig = 0
+/\ iAfterDown = (i1 :> FALSE @@ i2 :> FALSE)
+/\ iCycle = (i1 :> 1 @@ i2 :> 0)
+/\ overdue = FALSE
+/\ dTaken = (d1 :> "none")
+/\ optimizelyConfig = 0
+/\ rejectedStored = FALSE
+/\ initialRevisionRef = 0
+/\ pTodo = <<>>
+/\ handlers = <<i1>>
+/\ tResult = <<>>
+/\ used = [ publish |-> 0,
+  unusable |-> 0,
+  deadline |-> 0,
+  initTimeout |-> 0,
+  blockingTimeout |-> 0,
+  closeTimeout |-> 0,
+  interrupt |-> 0,
+  ownerClose |-> 0 ]
+/\ eResult = <<>>
+/\ eventQueue = <<>>
+/\ iResult = (i1 :> "none" @@ i2 :> "none")
+/\ kpc = "idle"
+/\ removals = (i1 :> 0 @@ i2 :> 0)
+/\ iLoaded = (i1 :> FALSE @@ i2 :> FALSE)
+/\ dCycle = (d1 :> 0)
+/\ iDownAfterLook = (i1 :> FALSE @@ i2 :> FALSE)
+/\ closed = {}
+/\ stateRef = "NOT_READY"
+/\ pool = <<>>
+/\ pHandler = "none"
+/\ alarms = {}
+/\ usableSinceStale = TRUE
+/\ iLatch = (i1 :> "latch0" @@ i2 :> "latch0")
+/\ reallyOverdue = FALSE
+/\ dpc = (d1 :> "idle")
+/\ initLatchRef = "latch0"
+/\ ppc = "idle"
+/\ tpc = <<>>
+
+State 8: <MCShutdownStoreLifecycle(d1) line 87, col 5 to line 87, col 49 of module MC>
+/\ eSaw = <<>>
+/\ configLatch = FALSE
+/\ announced = 0
+/\ sdkCall = i1
+/\ latchOpen = {}
+/\ cycle = 1
+/\ watchdog = "none"
+/\ pRev = 0
+/\ epc = <<>>
+/\ lifecycle = "ShutDown"
+/\ dLatch = (d1 :> "latch0")
+/\ ipc = (i1 :> "storeHandle" @@ i2 :> "idle")
+/\ clockAhead = FALSE
+/\ service = "any"
+/\ iRev = (i1 :> 0 @@ i2 :> 0)
+/\ kReallyOverdue = FALSE
+/\ iTaken = (i1 :> "none" @@ i2 :> "none")
+/\ notificationHandle = "none"
+/\ pSeen = <<>>
+/\ watchdogRef = FALSE
+/\ pCaptured = 0
+/\ sdkState = "NOT_READY"
+/\ consumer = "running"
+/\ projectConfig = 0
+/\ iAfterDown = (i1 :> FALSE @@ i2 :> FALSE)
+/\ iCycle = (i1 :> 1 @@ i2 :> 0)
+/\ overdue = FALSE
+/\ dTaken = (d1 :> "none")
+/\ optimizelyConfig = 0
+/\ rejectedStored = FALSE
+/\ initialRevisionRef = 0
+/\ pTodo = <<>>
+/\ handlers = <<i1>>
+/\ tResult = <<>>
+/\ used = [ publish |-> 0,
+  unusable |-> 0,
+  deadline |-> 0,
+  initTimeout |-> 0,
+  blockingTimeout |-> 0,
+  closeTimeout |-> 0,
+  interrupt |-> 0,
+  ownerClose |-> 0 ]
+/\ eResult = <<>>
+/\ eventQueue = <<>>
+/\ iResult = (i1 :> "none" @@ i2 :> "none")
+/\ kpc = "idle"
+/\ removals = (i1 :> 0 @@ i2 :> 0)
+/\ iLoaded = (i1 :> FALSE @@ i2 :> FALSE)
+/\ dCycle = (d1 :> 1)
+/\ iDownAfterLook = (i1 :> FALSE @@ i2 :> FALSE)
+/\ closed = {}
+/\ stateRef = "NOT_READY"
+/\ pool = <<>>
+/\ pHandler = "none"
+/\ alarms = {}
+/\ usableSinceStale = TRUE
+/\ iLatch = (i1 :> "latch0" @@ i2 :> "latch0")
+/\ reallyOverdue = FALSE
+/\ dpc = (d1 :> "readLatch")
+/\ initLatchRef = "latch0"
+/\ ppc = "idle"
+/\ tpc = <<>>
+
+State 9: <MCSdkInitialize(i2) line 85, col 23 to line 85, col 58 of module MC>
+/\ eSaw = <<>>
+/\ configLatch = FALSE
+/\ announced = 0
+/\ sdkCall = i2
+/\ latchOpen = {}
+/\ cycle = 1
+/\ watchdog = "none"
+/\ pRev = 0
+/\ epc = <<>>
+/\ lifecycle = "ShutDown"
+/\ dLatch = (d1 :> "latch0")
+/\ ipc = (i1 :> "storeHandle" @@ i2 :> "casFresh")
+/\ clockAhead = FALSE
+/\ service = "any"
+/\ iRev = (i1 :> 0 @@ i2 :> 0)
+/\ kReallyOverdue = FALSE
+/\ iTaken = (i1 :> "none" @@ i2 :> "none")
+/\ notificationHandle = "none"
+/\ pSeen = <<>>
+/\ watchdogRef = FALSE
+/\ pCaptured = 0
+/\ sdkState = "NOT_READY"
+/\ consumer = "running"
+/\ projectConfig = 0
+/\ iAfterDown = (i1 :> FALSE @@ i2 :> FALSE)
+/\ iCycle = (i1 :> 1 @@ i2 :> 0)
+/\ overdue = FALSE
+/\ dTaken = (d1 :> "none")
+/\ optimizelyConfig = 0
+/\ rejectedStored = FALSE
+/\ initialRevisionRef = 0
+/\ pTodo = <<>>
+/\ handlers = <<i1>>
+/\ tResult = <<>>
+/\ used = [ publish |-> 0,
+  unusable |-> 0,
+  deadline |-> 0,
+  initTimeout |-> 0,
+  blockingTimeout |-> 0,
+  closeTimeout |-> 0,
+  interrupt |-> 0,
+  ownerClose |-> 0 ]
+/\ eResult = <<>>
+/\ eventQueue = <<>>
+/\ iResult = (i1 :> "none" @@ i2 :> "none")
+/\ kpc = "idle"
+/\ removals = (i1 :> 0 @@ i2 :> 0)
+/\ iLoaded = (i1 :> FALSE @@ i2 :> FALSE)
+/\ dCycle = (d1 :> 1)
+/\ iDownAfterLook = (i1 :> FALSE @@ i2 :> FALSE)
+/\ closed = {}
+/\ stateRef = "NOT_READY"
+/\ pool = <<>>
+/\ pHandler = "none"
+/\ alarms = {}
+/\ usableSinceStale = TRUE
+/\ iLatch = (i1 :> "latch0" @@ i2 :> "latch0")
+/\ reallyOverdue = FALSE
+/\ dpc = (d1 :> "readLatch")
+/\ initLatchRef = "latch0"
+/\ ppc = "idle"
+/\ tpc = <<>>
+
+State 10: <MCInitializeCasFresh(i2) line 93, col 28 to line 93, col 68 of module MC>
+/\ eSaw = <<>>
+/\ configLatch = FALSE
+/\ announced = 0
+/\ sdkCall = i2
+/\ latchOpen = {}
+/\ cycle = 1
+/\ watchdog = "none"
+/\ pRev = 0
+/\ epc = <<>>
+/\ lifecycle = "ShutDown"
+/\ dLatch = (d1 :> "latch0")
+/\ ipc = (i1 :> "storeHandle" @@ i2 :> "readLifecycle")
+/\ clockAhead = FALSE
+/\ service = "any"
+/\ iRev = (i1 :> 0 @@ i2 :> 0)
+/\ kReallyOverdue = FALSE
+/\ iTaken = (i1 :> "none" @@ i2 :> "none")
+/\ notificationHandle = "none"
+/\ pSeen = <<>>
+/\ watchdogRef = FALSE
+/\ pCaptured = 0
+/\ sdkState = "NOT_READY"
+/\ consumer = "running"
+/\ projectConfig = 0
+/\ iAfterDown = (i1 :> FALSE @@ i2 :> FALSE)
+/\ iCycle = (i1 :> 1 @@ i2 :> 0)
+/\ overdue = FALSE
+/\ dTaken = (d1 :> "none")
+/\ optimizelyConfig = 0
+/\ rejectedStored = FALSE
+/\ initialRevisionRef = 0
+/\ pTodo = <<>>
+/\ handlers = <<i1>>
+/\ tResult = <<>>
+/\ used = [ publish |-> 0,
+  unusable |-> 0,
+  deadline |-> 0,
+  initTimeout |-> 0,
+  blockingTimeout |-> 0,
+  closeTimeout |-> 0,
+  interrupt |-> 0,
+  ownerClose |-> 0 ]
+/\ eResult = <<>>
+/\ eventQueue = <<>>
+/\ iResult = (i1 :> "none" @@ i2 :> "none")
+/\ kpc = "idle"
+/\ removals = (i1 :> 0 @@ i2 :> 0)
+/\ iLoaded = (i1 :> FALSE @@ i2 :> FALSE)
+/\ dCycle = (d1 :> 1)
+/\ iDownAfterLook = (i1 :> FALSE @@ i2 :> FALSE)
+/\ closed = {}
+/\ stateRef = "NOT_READY"
+/\ pool = <<>>
+/\ pHandler = "none"
+/\ alarms = {}
+/\ usableSinceStale = TRUE
+/\ iLatch = (i1 :> "latch0" @@ i2 :> "latch0")
+/\ reallyOverdue = FALSE
+/\ dpc = (d1 :> "readLatch")
+/\ initLatchRef = "latch0"
+/\ ppc = "idle"
+/\ tpc = <<>>
+
+State 11: <MCInitializeReadLifecycle(i2) line 94, col 33 to line 94, col 78 of module MC>
+/\ eSaw = <<>>
+/\ configLatch = FALSE
+/\ announced = 0
+/\ sdkCall = i2
+/\ latchOpen = {}
+/\ cycle = 1
+/\ watchdog = "none"
+/\ pRev = 0
+/\ epc = <<>>
+/\ lifecycle = "ShutDown"
+/\ dLatch = (d1 :> "latch0")
+/\ ipc = (i1 :> "storeHandle" @@ i2 :> "casShutDown")
+/\ clockAhead = FALSE
+/\ service = "any"
+/\ iRev = (i1 :> 0 @@ i2 :> 0)
+/\ kReallyOverdue = FALSE
+/\ iTaken = (i1 :> "none" @@ i2 :> "none")
+/\ notificationHandle = "none"
+/\ pSeen = <<>>
+/\ watchdogRef = FALSE
+/\ pCaptured = 0
+/\ sdkState = "NOT_READY"
+/\ consumer = "running"
+/\ projectConfig = 0
+/\ iAfterDown = (i1 :> FALSE @@ i2 :> FALSE)
+/\ iCycle = (i1 :> 1 @@ i2 :> 0)
+/\ overdue = FALSE
+/\ dTaken = (d1 :> "none")
+/\ optimizelyConfig = 0
+/\ rejectedStored = FALSE
+/\ initialRevisionRef = 0
+/\ pTodo = <<>>
+/\ handlers = <<i1>>
+/\ tResult = <<>>
+/\ used = [ publish |-> 0,
+  unusable |-> 0,
+  deadline |-> 0,
+  initTimeout |-> 0,
+  blockingTimeout |-> 0,
+  closeTimeout |-> 0,
+  interrupt |-> 0,
+  ownerClose |-> 0 ]
+/\ eResult = <<>>
+/\ eventQueue = <<>>
+/\ iResult = (i1 :> "none" @@ i2 :> "none")
+/\ kpc = "idle"
+/\ removals = (i1 :> 0 @@ i2 :> 0)
+/\ iLoaded = (i1 :> FALSE @@ i2 :> FALSE)
+/\ dCycle = (d1 :> 1)
+/\ iDownAfterLook = (i1 :> FALSE @@ i2 :> FALSE)
+/\ closed = {}
+/\ stateRef = "NOT_READY"
+/\ pool = <<>>
+/\ pHandler = "none"
+/\ alarms = {}
+/\ usableSinceStale = TRUE
+/\ iLatch = (i1 :> "latch0" @@ i2 :> "latch0")
+/\ reallyOverdue = FALSE
+/\ dpc = (d1 :> "readLatch")
+/\ initLatchRef = "latch0"
+/\ ppc = "idle"
+/\ tpc = <<>>
+
+State 12: <MCInitializeCasShutDown(i2) line 95, col 31 to line 95, col 74 of module MC>
+/\ eSaw = <<>>
+/\ configLatch = FALSE
+/\ announced = 0
+/\ sdkCall = i2
+/\ latchOpen = {}
+/\ cycle = 2
+/\ watchdog = "none"
+/\ pRev = 0
+/\ epc = <<>>
+/\ lifecycle = "Initialized"
+/\ dLatch = (d1 :> "latch0")
+/\ ipc = (i1 :> "storeHandle" @@ i2 :> "newLatch")
+/\ clockAhead = FALSE
+/\ service = "any"
+/\ iRev = (i1 :> 0 @@ i2 :> 0)
+/\ kReallyOverdue = FALSE
+/\ iTaken = (i1 :> "none" @@ i2 :> "none")
+/\ notificationHandle = "none"
+/\ pSeen = <<>>
+/\ watchdogRef = FALSE
+/\ pCaptured = 0
+/\ sdkState = "NOT_READY"
+/\ consumer = "running"
+/\ projectConfig = 0
+/\ iAfterDown = (i1 :> FALSE @@ i2 :> FALSE)
+/\ iCycle = (i1 :> 1 @@ i2 :> 2)
+/\ overdue = FALSE
+/\ dTaken = (d1 :> "none")
+/\ optimizelyConfig = 0
+/\ rejectedStored = FALSE
+/\ initialRevisionRef = 0
+/\ pTodo = <<>>
+/\ handlers = <<i1>>
+/\ tResult = <<>>
+/\ used = [ publish |-> 0,
+  unusable |-> 0,
+  deadline |-> 0,
+  initTimeout |-> 0,
+  blockingTimeout |-> 0,
+  closeTimeout |-> 0,
+  interrupt |-> 0,
+  ownerClose |-> 0 ]
+/\ eResult = <<>>
+/\ eventQueue = <<>>
+/\ iResult = (i1 :> "none" @@ i2 :> "none")
+/\ kpc = "idle"
+/\ removals = (i1 :> 0 @@ i2 :> 0)
+/\ iLoaded = (i1 :> FALSE @@ i2 :> FALSE)
+/\ dCycle = (d1 :> 1)
+/\ iDownAfterLook = (i1 :> FALSE @@ i2 :> FALSE)
+/\ closed = {}
+/\ stateRef = "NOT_READY"
+/\ pool = <<>>
+/\ pHandler = "none"
+/\ alarms = {}
+/\ usableSinceStale = TRUE
+/\ iLatch = (i1 :> "latch0" @@ i2 :> "latch0")
+/\ reallyOverdue = FALSE
+/\ dpc = (d1 :> "readLatch")
+/\ initLatchRef = "latch0"
+/\ ppc = "idle"
+/\ tpc = <<>>
+
+State 13: <MCInitializeStoreHandle(i1) line 103, col 31 to line 103, col 74 of module MC>
+/\ eSaw = <<>>
+/\ configLatch = FALSE
+/\ announced = 0
+/\ sdkCall = i2
+/\ latchOpen = {}
+/\ cycle = 2
+/\ watchdog = "none"
+/\ pRev = 0
+/\ epc = <<>>
+/\ lifecycle = "Initialized"
+/\ dLatch = (d1 :> "latch0")
+/\ ipc = (i1 :> "checkRegistered" @@ i2 :> "newLatch")
+/\ clockAhead = FALSE
+/\ service = "any"
+/\ iRev = (i1 :> 0 @@ i2 :> 0)
+/\ kReallyOverdue = FALSE
+/\ iTaken = (i1 :> "none" @@ i2 :> "none")
+/\ notificationHandle = i1
+/\ pSeen = <<>>
+/\ watchdogRef = FALSE
+/\ pCaptured = 0
+/\ sdkState = "NOT_READY"
+/\ consumer = "running"
+/\ projectConfig = 0
+/\ iAfterDown = (i1 :> FALSE @@ i2 :> FALSE)
+/\ iCycle = (i1 :> 1 @@ i2 :> 2)
+/\ overdue = FALSE
+/\ dTaken = (d1 :> "none")
+/\ optimizelyConfig = 0
+/\ rejectedStored = FALSE
+/\ initialRevisionRef = 0
+/\ pTodo = <<>>
+/\ handlers = <<i1>>
+/\ tResult = <<>>
+/\ used = [ publish |-> 0,
+  unusable |-> 0,
+  deadline |-> 0,
+  initTimeout |-> 0,
+  blockingTimeout |-> 0,
+  closeTimeout |-> 0,
+  interrupt |-> 0,
+  ownerClose |-> 0 ]
+/\ eResult = <<>>
+/\ eventQueue = <<>>
+/\ iResult = (i1 :> "none" @@ i2 :> "none")
+/\ kpc = "idle"
+/\ removals = (i1 :> 0 @@ i2 :> 0)
+/\ iLoaded = (i1 :> FALSE @@ i2 :> FALSE)
+/\ dCycle = (d1 :> 1)
+/\ iDownAfterLook = (i1 :> FALSE @@ i2 :> FALSE)
+/\ closed = {}
+/\ stateRef = "NOT_READY"
+/\ pool = <<>>
+/\ pHandler = "none"
+/\ alarms = {"crossHandle"}
+/\ usableSinceStale = TRUE
+/\ iLatch = (i1 :> "latch0" @@ i2 :> "latch0")
+/\ reallyOverdue = FALSE
+/\ dpc = (d1 :> "readLatch")
+/\ initLatchRef = "latch0"
+/\ ppc = "idle"
+/\ tpc = <<>>
+
+3992 states generated, 1482 distinct states found, 487 states left on queue.
+The depth of the complete state graph search is 13.
+Checkpointing of run $TLC_STATE_DIR/tlc-states-uoOmtd/26-12-30-01-50-36.363
+Checkpointing completed at (2026-12-30 01:50:37)
+Finished in 01s at (2026-12-30 01:50:37)
+Trace exploration spec path: ./MC_TTrace_1798613436.tla

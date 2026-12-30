@@ -1,0 +1,603 @@
+diff --git a/optimizely/src/main/java/com/optimizely/ab/ObservingOptimizelyHttpClient.java b/optimizely/src/main/java/com/optimizely/ab/ObservingOptimizelyHttpClient.java
+index 9005514a..aae49acc 100644
+--- a/optimizely/src/main/java/com/optimizely/ab/ObservingOptimizelyHttpClient.java
++++ b/optimizely/src/main/java/com/optimizely/ab/ObservingOptimizelyHttpClient.java
+@@ -4,6 +4,7 @@ import java.io.IOException;
+ import org.apache.http.client.methods.CloseableHttpResponse;
+ import org.apache.http.client.methods.HttpUriRequest;
+ import org.apache.http.impl.client.CloseableHttpClient;
++import zio.openfeature.optimizely.trace.Recorder;
+ 
+ /**
+  * An {@link OptimizelyHttpClient} that observes datafile-fetch outcomes so the OpenFeature provider can detect that
+@@ -30,6 +31,9 @@ public final class ObservingOptimizelyHttpClient extends OptimizelyHttpClient {
+     /** Invoked once per successful datafile fetch (HTTP status &lt; 400). */
+     private final Runnable onSuccessfulFetch;
+ 
++    /** Trace harness: records the poller's requests. Off unless a scenario constructs the provider. */
++    private final Recorder trace = Recorder.current();
++
+     private ObservingOptimizelyHttpClient(CloseableHttpClient underlying, Runnable onSuccessfulFetch) {
+         super(underlying);
+         this.onSuccessfulFetch = onSuccessfulFetch;
+@@ -54,6 +58,15 @@ public final class ObservingOptimizelyHttpClient extends OptimizelyHttpClient {
+ 
+     @Override
+     public CloseableHttpResponse execute(HttpUriRequest request) throws IOException {
++        return trace.fetch(this, request, () -> observed(request));
++    }
++
++    @Override
++    public void close() throws IOException {
++        trace.closeConfigManager(super::close);
++    }
++
++    private CloseableHttpResponse observed(HttpUriRequest request) throws IOException {
+         // Delegate to the real fetch first; if it throws (network failure) we simply never record a success.
+         CloseableHttpResponse response = super.execute(request);
+         if (response.getStatusLine().getStatusCode() < 400) {
+diff --git a/optimizely/src/main/scala/zio/openfeature/optimizely/OptimizelyFeatureProvider.scala b/optimizely/src/main/scala/zio/openfeature/optimizely/OptimizelyFeatureProvider.scala
+index 64a67f50..b0abcdf2 100644
+--- a/optimizely/src/main/scala/zio/openfeature/optimizely/OptimizelyFeatureProvider.scala
++++ b/optimizely/src/main/scala/zio/openfeature/optimizely/OptimizelyFeatureProvider.scala
+@@ -1,6 +1,7 @@
+ package zio.openfeature.optimizely
+ 
+ import com.optimizely.ab.Optimizely
++import com.optimizely.ab.config.ProjectConfig
+ import com.optimizely.ab.optimizelydecision.OptimizelyDecision
+ import dev.openfeature.sdk.exceptions.{GeneralError, ProviderNotReadyError, TargetingKeyMissingError}
+ import dev.openfeature.sdk.{
+@@ -16,7 +17,14 @@ import dev.openfeature.sdk.{
+   Value
+ }
+ import java.util.concurrent.atomic.{AtomicInteger, AtomicLong, AtomicReference}
+-import java.util.concurrent.{CountDownLatch, Executors, ScheduledExecutorService, ThreadFactory, TimeUnit}
++import java.util.concurrent.{
++  CountDownLatch,
++  Executors,
++  ScheduledExecutorService,
++  ScheduledFuture,
++  ThreadFactory,
++  TimeUnit
++}
+ import scala.jdk.CollectionConverters._
+ import scala.util.Try
+ 
+@@ -95,6 +103,16 @@ final class OptimizelyFeatureProvider private[optimizely] (
+   // can cancel it — its thread is a daemon, so even a missed cancel can never keep the JVM alive.
+   private val watchdogRef = new AtomicReference[ScheduledExecutorService](null)
+ 
++  // Trace harness: records the steps below for spec/Trace.tla. Off unless a scenario constructs the provider.
++  private val trace = zio.openfeature.optimizely.trace.Recorder.current()
++  trace.firstLatch(initLatchRef.get())
++  trace.show("stateRef", () => stateRef.get())
++  trace.show("lifecycle", () => lifecycle.get())
++  trace.show("notificationHandle", () => Int.box(notificationHandle.get()))
++  trace.show("initLatchRef", () => initLatchRef.get())
++  trace.show("initialRevisionRef", () => initialRevisionRef.get())
++  trace.show("watchdogRef", () => Boolean.box(watchdogRef.get() != null))
++
+   @scala.annotation.nowarn("msg=deprecated")
+   override def getMetadata: Metadata = new Metadata {
+     override def getName: String = OptimizelyFeatureProvider.Name
+@@ -103,7 +121,10 @@ final class OptimizelyFeatureProvider private[optimizely] (
+   @scala.annotation.nowarn("msg=deprecated")
+   override def getState: ProviderState = stateRef.get()
+ 
+-  override def initialize(ctx: OFEvaluationContext): Unit = {
++  override def initialize(ctx: OFEvaluationContext): Unit =
++    trace.initializing(this, () => initializeTraced())
++
++  private def initializeTraced(): Unit = {
+     // Lifecycle transitions: Fresh -> Initialized (first init), Initialized -> no-op (idempotent),
+     // ShutDown -> Initialized only for caller-managed clients (closeOnShutdown = false), and
+     // Failed -> Initialized for a clean retry after a throwing init. A provider whose client was closed on
+@@ -111,38 +132,72 @@ final class OptimizelyFeatureProvider private[optimizely] (
+     // non-throwing initialize as success, so a silent no-op here would leave every subsequent evaluation failing
+     // with PROVIDER_NOT_READY far from the cause).
+     val transitioned =
+-      lifecycle.compareAndSet(Lifecycle.Fresh, Lifecycle.Initialized) || {
+-        if (lifecycle.get() == Lifecycle.ShutDown) {
++      trace.step[Boolean](
++        "InitializeCasFresh",
++        "won",
++        () => lifecycle.compareAndSet(Lifecycle.Fresh, Lifecycle.Initialized),
++        "lifecycle"
++      ) || {
++        if (trace.step[Lifecycle]("InitializeReadLifecycle", "saw", () => lifecycle.get()) == Lifecycle.ShutDown) {
+           if (closeOnShutdown)
+             throw new IllegalStateException(
+               "OptimizelyFeatureProvider was shut down and its Optimizely client closed; create a new instance via OptimizelyProvider.make"
+             )
+-          else if (lifecycle.compareAndSet(Lifecycle.ShutDown, Lifecycle.Initialized)) {
+-            initLatchRef.set(new CountDownLatch(1)) // fresh single-use latch for this init cycle
++          else if (
++            trace.step[Boolean](
++              "InitializeCasShutDown",
++              "won",
++              () => lifecycle.compareAndSet(Lifecycle.ShutDown, Lifecycle.Initialized),
++              "lifecycle"
++            )
++          ) {
++            newLatch() // fresh single-use latch for this init cycle
+             true
+           } else false
+-        } else if (lifecycle.compareAndSet(Lifecycle.Failed, Lifecycle.Initialized)) {
++        } else if (
++          trace.step[Boolean](
++            "InitializeCasFailed",
++            "won",
++            () => lifecycle.compareAndSet(Lifecycle.Failed, Lifecycle.Initialized),
++            "lifecycle"
++          )
++        ) {
+           // Clean retry after a failed init (mirrors the ShutDown caller-managed retry): a fresh latch and a
+           // re-registered handler. `failInitialize` already removed the previous handler and set state ERROR.
+-          initLatchRef.set(new CountDownLatch(1))
++          newLatch()
+           true
+         } else false
+       }
+     if (!transitioned) return
+ 
+-    val initLatch = initLatchRef.get()
+-    initialRevisionRef.set(null) // fresh per init cycle; captured when this cycle reaches READY
+-
+-    val handlerId = optimizely.addUpdateConfigNotificationHandler { _ =>
+-      // Suppress the CONFIGURATION_CHANGED event for the initial datafile load (which isn't a "change" and would
+-      // otherwise be delivered ahead of PROVIDER_READY); emit only for genuine later revisions. The discriminator is
+-      // the datafile REVISION, not READY timing: emit iff the current revision differs from the one the provider
+-      // initialized with. This is deterministic regardless of whether the initial-load fire or the `optimizely.isValid`
+-      // fast-path READY transition wins the init race — a late initial-load fire delivered post-READY still matches the
+-      // captured initial revision and is suppressed (the old `stateRef == READY` gate leaked it).
+-      initLatch.countDown()
+-      if (OptimizelyFeatureProvider.shouldEmitConfigChange(initialRevisionRef.get(), currentRevision()))
+-        emitProviderConfigurationChanged(ProviderEventDetails.builder().build()): Unit
++    val initLatch = trace.step[CountDownLatch]("InitializeReadLatch", "latch", () => initLatchRef.get())
++    // fresh per init cycle; captured when this cycle reaches READY
++    trace.run("InitializeClearRevision", () => initialRevisionRef.set(null), "initialRevisionRef")
++
++    val call      = trace.call()
++    val handlerId = trace.addHandler { () =>
++      optimizely.addUpdateConfigNotificationHandler { _ =>
++        // Suppress the CONFIGURATION_CHANGED event for the initial datafile load (which isn't a "change" and would
++        // otherwise be delivered ahead of PROVIDER_READY); emit only for genuine later revisions. The discriminator is
++        // the datafile REVISION, not READY timing: emit iff the current revision differs from the one the provider
++        // initialized with. This is deterministic regardless of whether the initial-load fire or the
++        // `optimizely.isValid` fast-path READY transition wins the init race — a late initial-load fire delivered
++        // post-READY still matches the captured initial revision and is suppressed (the old `stateRef == READY` gate
++        // leaked it).
++        trace.handling(
++          call,
++          () => {
++            trace.countDown("HandlerOpenLatch", initLatch)
++            val captured = trace.step[String]("HandlerReadCaptured", "captured", () => initialRevisionRef.get())
++            val current  = trace.step[String]("HandlerReadCurrent", "current", () => currentRevision())
++            if (OptimizelyFeatureProvider.shouldEmitConfigChange(captured, current))
++              trace.run(
++                "HandlerEmit",
++                () => emitProviderConfigurationChanged(ProviderEventDetails.builder().build()): Unit
++              )
++          }
++        )
++      }
+     }
+     // Optimizely's NotificationManager returns a non-positive id when registration fails (e.g. a duplicate handler
+     // is already present). Without the handler we'd silently never count down the latch via the datafile-update
+@@ -151,13 +206,13 @@ final class OptimizelyFeatureProvider private[optimizely] (
+       failInitialize(
+         s"Optimizely datafile update handler registration failed (returned id=$handlerId); cannot drive init"
+       )
+-    notificationHandle.set(handlerId)
++    trace.run("InitializeStoreHandle", () => notificationHandle.set(handlerId), "notificationHandle")
+ 
+     // A shutdown() may have interleaved between registering the handler and recording its id above; its
+     // getAndSet(-1) would then have observed the stale -1 and never removed our handler (a leak + duplicate
+     // CONFIGURATION_CHANGED on any re-init). Re-check now: if shut down, remove the handler we just registered and
+     // abort — do not start polling, await, or announce READY.
+-    if (lifecycle.get() == Lifecycle.ShutDown) {
++    if (trace.step[Lifecycle]("InitializeCheckRegistered", "saw", () => lifecycle.get()) == Lifecycle.ShutDown) {
+       abortForShutdown()
+       return
+     }
+@@ -171,12 +226,16 @@ final class OptimizelyFeatureProvider private[optimizely] (
+     // For a manager we own, read its cache: `optimizely.isValid` blocks up to the SDK's blocking timeout while no
+     // datafile has loaded, which would stack in front of `initWait` and let the outer FeatureFlags init timeout fire
+     // first, hiding the specific error below. A caller-managed client keeps `isValid`.
+-    if (configManager.fold(optimizely.isValid)(_.getCachedConfig != null)) initLatch.countDown()
++    if (
++      configManager.fold(trace.isValid(() => optimizely.isValid))(m =>
++        trace.step[ProjectConfig]("InitializeCheckDatafile", "saw", () => m.getCachedConfig) != null
++      )
++    ) trace.countDown("InitializeOpenLatch", initLatch)
+ 
+-    val loaded = initLatch.await(initWait.toMillis, TimeUnit.MILLISECONDS)
++    val loaded = trace.await(initLatch, initWait.toMillis)
+     // `shutdown()` releases the wait. Checked before `isValid`, which on a closed client can still answer from the
+     // datafile it cached before closing.
+-    if (lifecycle.get() == Lifecycle.ShutDown) {
++    if (trace.step[Lifecycle]("InitializeCheckWaited", "saw", () => lifecycle.get()) == Lifecycle.ShutDown) {
+       abortForShutdown()
+       return
+     }
+@@ -185,26 +244,29 @@ final class OptimizelyFeatureProvider private[optimizely] (
+         s"Optimizely datafile did not load within $initWait; check the SDK key and network reachability"
+       )
+ 
+-    if (optimizely.isValid) {
++    if (trace.isValid(() => optimizely.isValid)) {
+       // Capture the datafile revision that brought us to READY (the initial load) BEFORE announcing READY, so the
+       // update handler can suppress that revision and emit only genuine later ones.
+-      initialRevisionRef.set(currentRevision())
+-      stateRef.set(ProviderState.READY)
++      val revision = trace.readRevision(() => currentRevision())
++      trace.run("InitializeStoreRevision", () => initialRevisionRef.set(revision), "initialRevisionRef")
++      trace.run("InitializeStoreReady", () => stateRef.set(ProviderState.READY), "stateRef")
+       // Guard against a shutdown() that interleaved after the abort re-check above: shutdown sets
+       // lifecycle = ShutDown first thing, so if it did, revert to NOT_READY rather than report READY on a
+       // shut-down provider.
+-      if (lifecycle.get() != Lifecycle.Initialized) stateRef.set(ProviderState.NOT_READY)
++      if (trace.step[Lifecycle]("InitializeCheckReady", "saw", () => lifecycle.get()) != Lifecycle.Initialized)
++        trace.run("InitializeUndoReady", () => stateRef.set(ProviderState.NOT_READY), "stateRef")
+       else
+         // Start the staleness watchdog only after the provider has genuinely reached READY (never before, so we can't
+         // emit STALE ahead of PROVIDER_READY). Reseed the fetch baseline to now: the initial datafile load just
+         // succeeded, so staleness is measured from this known-good point rather than the observer's construction time.
+         staleness.foreach { cfg =>
+-          cfg.observer.reset()
++          trace.run("InitializeResetClock", () => cfg.observer.reset(), "overdue")
+           startWatchdog(cfg)
+           // A shutdown that interleaved after we set READY may have run stopWatchdog() before this executor existed
+           // (watchdogRef was still null, so it cancelled nothing). Re-check and cancel the just-started executor so it
+           // can't leak — mirrors the post-CAS shutdown guards elsewhere in the lifecycle.
+-          if (lifecycle.get() != Lifecycle.Initialized) stopWatchdog()
++          if (trace.step[Lifecycle]("InitializeCheckWatchdog", "saw", () => lifecycle.get()) != Lifecycle.Initialized)
++            stopWatchdog("Initialize")
+         }
+     } else
+       failInitialize(
+@@ -212,6 +274,9 @@ final class OptimizelyFeatureProvider private[optimizely] (
+       )
+   }
+ 
++  private def newLatch(): Unit =
++    trace.run("InitializeNewLatch", () => initLatchRef.set(trace.latch(new CountDownLatch(1))), "initLatchRef")
++
+   /** Current datafile revision as reported by the Optimizely client, or null when no valid config is loaded.
+     * Best-effort (the SDK may not yet have a config): any failure or absent config reads as null, which the emit gate
+     * treats as "cannot determine a change" and suppresses.
+@@ -222,12 +287,24 @@ final class OptimizelyFeatureProvider private[optimizely] (
+ 
+   /** `initialize()` found the provider shut down: remove the handler it registered and leave the provider NOT_READY. */
+   private def abortForShutdown(): Unit = {
+-    val handle = notificationHandle.getAndSet(-1)
++    removeHandler("AbortForShutdown")
++    trace.run("AbortForShutdownStoreState", () => stateRef.set(ProviderState.NOT_READY), "stateRef")
++  }
++
++  // Trace harness: P:225-229, P:240-244 and P:258-263 are the same lines. The event is named after the caller.
++  private def removeHandler(caller: String): Unit = {
++    val handle =
++      trace.step[Int](s"${caller}TakeHandle", "took", () => notificationHandle.getAndSet(-1), "notificationHandle")
+     if (handle > 0) {
+-      val _ = Try(optimizely.getNotificationCenter.removeNotificationListener(handle))
++      // Removing the handler is best-effort; if the notification center is already shut down we ignore.
++      val _ = trace.step[Boolean](
++        s"${caller}Remove",
++        "removed",
++        () => Try(optimizely.getNotificationCenter.removeNotificationListener(handle)).getOrElse(false),
++        "handlers"
++      )
+       ()
+     }
+-    stateRef.set(ProviderState.NOT_READY)
+   }
+ 
+   /** Common failure path for `initialize()`: remove the handler registered this cycle (best-effort, as `shutdown` does)
+@@ -236,36 +313,37 @@ final class OptimizelyFeatureProvider private[optimizely] (
+     * shut down meanwhile stays `ShutDown` and NOT_READY, so a later `initialize()` meets the shut-down rule.
+     */
+   private def failInitialize(msg: String): Nothing = {
+-    stopWatchdog()
+-    val handle = notificationHandle.getAndSet(-1)
+-    if (handle > 0) {
+-      val _ = Try(optimizely.getNotificationCenter.removeNotificationListener(handle))
+-      ()
+-    }
++    stopWatchdog("FailInitialize")
++    removeHandler("FailInitialize")
+     // ERROR first, then the transition, as the READY path does: a shutdown landing in between still ends NOT_READY.
+-    stateRef.set(ProviderState.ERROR)
+-    if (!lifecycle.compareAndSet(Lifecycle.Initialized, Lifecycle.Failed)) stateRef.set(ProviderState.NOT_READY)
++    trace.run("FailInitializeStoreError", () => stateRef.set(ProviderState.ERROR), "stateRef")
++    if (
++      !trace.step[Boolean](
++        "FailInitializeCasFailed",
++        "won",
++        () => lifecycle.compareAndSet(Lifecycle.Initialized, Lifecycle.Failed),
++        "lifecycle"
++      )
++    ) trace.run("FailInitializeStoreNotReady", () => stateRef.set(ProviderState.NOT_READY), "stateRef")
+     throw new RuntimeException(msg)
+   }
+ 
+-  override def shutdown(): Unit = {
++  override def shutdown(): Unit = trace.shuttingDown(() => shutdownTraced())
++
++  private def shutdownTraced(): Unit = {
+     // Set ShutDown first so any watchdog tick already in flight sees it and won't emit STALE/READY after teardown,
+     // then cancel the watchdog thread before touching the underlying client.
+-    lifecycle.set(Lifecycle.ShutDown)
++    trace.run("ShutdownStoreLifecycle", () => lifecycle.set(Lifecycle.ShutDown), "lifecycle")
+     // Wakes an `initialize()` waiting for the datafile, which then aborts instead of waiting out `initWait`.
+-    initLatchRef.get().countDown()
+-    stopWatchdog()
+-    val handle = notificationHandle.getAndSet(-1)
+-    if (handle > 0) {
+-      // Removing the handler is best-effort; if the notification center is already shut down we ignore.
+-      val _ = Try(optimizely.getNotificationCenter.removeNotificationListener(handle))
+-      ()
+-    }
++    val latch = trace.step[CountDownLatch]("ShutdownReadLatch", "latch", () => initLatchRef.get())
++    trace.countDown("ShutdownOpenLatch", latch)
++    stopWatchdog("Shutdown")
++    removeHandler("Shutdown")
+     if (closeOnShutdown) {
+       val _ = Try(optimizely.close())
+       ownedResources.foreach(r => Try(r.close()))
+     }
+-    stateRef.set(ProviderState.NOT_READY)
++    trace.run("ShutdownStoreState", () => stateRef.set(ProviderState.NOT_READY), "stateRef")
+   }
+ 
+   // Staleness watchdog
+@@ -278,20 +356,39 @@ final class OptimizelyFeatureProvider private[optimizely] (
+   // PROVIDER_READY. STALE is an evaluable state — the provider keeps serving the last-known datafile (see `decide`).
+ 
+   private def startWatchdog(cfg: OptimizelyFeatureProvider.StalenessConfig): Unit = {
+-    val exec = Executors.newSingleThreadScheduledExecutor(OptimizelyFeatureProvider.watchdogThreadFactory)
++    val exec =
++      trace.watchdog(Executors.newSingleThreadScheduledExecutor(OptimizelyFeatureProvider.watchdogThreadFactory))
+     // Only one watchdog runs at a time. A re-init while one is already running keeps the existing one (CAS fails, and
+     // we discard the freshly-created executor); shutdown()/failInitialize null the ref so the next init starts fresh.
+-    if (watchdogRef.compareAndSet(null, exec)) {
++    if (
++      trace.step[Boolean]("StartWatchdogPublish", "won", () => watchdogRef.compareAndSet(null, exec), "watchdogRef")
++    ) {
+       val periodMs = math.max(OptimizelyProvider.MinCheckIntervalMs, cfg.checkInterval.toMillis)
+       // scheduleWithFixedDelay (not fixedRate) so ticks never pile up if one is slow; each tick is trivial anyway.
+-      exec.scheduleWithFixedDelay(() => watchdogTick(cfg), periodMs, periodMs, TimeUnit.MILLISECONDS)
++      val _ = trace.attempt[ScheduledFuture[_]](
++        "StartWatchdogSchedule",
++        () =>
++          exec.scheduleWithFixedDelay(
++            () => trace.ticking(() => watchdogTick(cfg)),
++            periodMs,
++            periodMs,
++            TimeUnit.MILLISECONDS
++          ),
++        "watchdogShut"
++      )
+       ()
+     } else exec.shutdownNow(): Unit
+   }
+ 
+-  private def stopWatchdog(): Unit = {
+-    val exec = watchdogRef.getAndSet(null)
+-    if (exec != null) exec.shutdownNow(): Unit
++  // Trace harness: the events are named after the caller.
++  private def stopWatchdog(caller: String): Unit = {
++    val exec = trace.step[ScheduledExecutorService](
++      s"${caller}StopWatchdogTake",
++      "had",
++      () => watchdogRef.getAndSet(null),
++      "watchdogRef"
++    )
++    if (exec != null) trace.run(s"${caller}StopWatchdogShut", () => exec.shutdownNow(): Unit, "watchdogShut")
+   }
+ 
+   private def watchdogTick(cfg: OptimizelyFeatureProvider.StalenessConfig): Unit =
+@@ -303,26 +400,28 @@ final class OptimizelyFeatureProvider private[optimizely] (
+   private def tick(cfg: OptimizelyFeatureProvider.StalenessConfig): Unit =
+     // Never fight the lifecycle state machine: only act while genuinely Initialized. If a shutdown or failed init
+     // has moved us elsewhere, do nothing — those paths own the state and the executor is being cancelled anyway.
+-    if (lifecycle.get() == Lifecycle.Initialized) {
+-      val idleNanos = System.nanoTime() - cfg.observer.lastSuccessNanos
+-      if (idleNanos >= cfg.staleAfter.toNanos) {
++    if (trace.runIf("TickReadLifecycle", () => lifecycle.get() == Lifecycle.Initialized)) {
++      if (trace.step[Boolean]("TickReadClock", "overdue", () => OptimizelyFeatureProvider.overdue(cfg))) {
+         // Datafile fetches have not succeeded within the window -> mark STALE exactly once (CAS off READY) and signal.
+-        if (stateRef.compareAndSet(ProviderState.READY, ProviderState.STALE)) {
+-          if (lifecycle.get() == Lifecycle.Initialized)
+-            emitProviderStale(ProviderEventDetails.builder().build()): Unit
++        if (tickCas("TickCasStale", ProviderState.READY, ProviderState.STALE)) {
++          if (trace.step[Lifecycle]("TickCheckStale", "saw", () => lifecycle.get()) == Lifecycle.Initialized)
++            trace.run("TickEmitStale", () => emitProviderStale(ProviderEventDetails.builder().build()): Unit)
+           // A shutdown interleaved after our CAS: let its NOT_READY win rather than leave the provider STALE.
+-          else stateRef.compareAndSet(ProviderState.STALE, ProviderState.NOT_READY): Unit
++          else tickCas("TickUndoStale", ProviderState.STALE, ProviderState.NOT_READY): Unit
+         }
+       } else {
+         // A fresh successful fetch landed -> recover STALE -> READY exactly once and signal.
+-        if (stateRef.compareAndSet(ProviderState.STALE, ProviderState.READY)) {
+-          if (lifecycle.get() == Lifecycle.Initialized)
+-            emitProviderReady(ProviderEventDetails.builder().build()): Unit
+-          else stateRef.compareAndSet(ProviderState.READY, ProviderState.NOT_READY): Unit
++        if (tickCas("TickCasReady", ProviderState.STALE, ProviderState.READY)) {
++          if (trace.step[Lifecycle]("TickCheckReady", "saw", () => lifecycle.get()) == Lifecycle.Initialized)
++            trace.run("TickEmitReady", () => emitProviderReady(ProviderEventDetails.builder().build()): Unit)
++          else tickCas("TickUndoReady", ProviderState.READY, ProviderState.NOT_READY): Unit
+         }
+       }
+     }
+ 
++  private def tickCas(event: String, from: ProviderState, to: ProviderState): Boolean =
++    trace.step[Boolean](event, "won", () => stateRef.compareAndSet(from, to), "stateRef")
++
+   override def getBooleanEvaluation(
+     key: String,
+     defaultValue: java.lang.Boolean,
+@@ -457,32 +556,55 @@ final class OptimizelyFeatureProvider private[optimizely] (
+     eventName: String,
+     ctx: OFEvaluationContext,
+     details: dev.openfeature.sdk.TrackingEventDetails
++  ): Unit = trace.tracking(() => trackTraced(eventName, ctx, details))
++
++  private def trackTraced(
++    eventName: String,
++    ctx: OFEvaluationContext,
++    details: dev.openfeature.sdk.TrackingEventDetails
+   ): Unit = {
+-    val state  = stateRef.get()
++    val state  = trace.step[ProviderState]("TrackReadState", "saw", () => stateRef.get())
+     val userId = ContextTransformer.userId(ctx)
+     if (state != ProviderState.READY && state != ProviderState.STALE)
+       throw new ProviderNotReadyError(s"Optimizely provider is not ready ($state)")
+     if (userId.isEmpty) throw new TargetingKeyMissingError("Optimizely tracking needs a targeting key")
+-    if (!optimizely.getProjectConfig.getEventNameMapping.containsKey(eventName))
++    if (
++      !trace
++        .attempt[ProjectConfig]("TrackReadConfig", () => optimizely.getProjectConfig)
++        .getEventNameMapping
++        .containsKey(eventName)
++    )
+       throw new GeneralError(s"Optimizely event '$eventName' is not in the datafile")
+-    optimizely
+-      .createUserContext(userId, ContextTransformer.attributes(ctx))
+-      .trackEvent(eventName, ContextTransformer.eventTags(details))
++    trace.converting(() =>
++      optimizely
++        .createUserContext(userId, ContextTransformer.attributes(ctx))
++        .trackEvent(eventName, ContextTransformer.eventTags(details))
++    )
+   }
+ 
+-  private def decide(key: String, ctx: OFEvaluationContext): Either[String, OptimizelyDecision] = {
++  private def decide(key: String, ctx: OFEvaluationContext): Either[String, OptimizelyDecision] =
++    trace.evaluating(() => decideTraced(key, ctx))
++
++  private def decideTraced(key: String, ctx: OFEvaluationContext): Either[String, OptimizelyDecision] = {
+     // Extract only the targeting key up front — cheap — and gate on it before normalizing attributes, so the
+     // NOT_READY / missing-key / invalid short-circuits don't pay for a full attribute conversion whose result is
+     // discarded.
+     val userId = ContextTransformer.userId(ctx)
+-    val state  = stateRef.get()
++    val state  = trace.step[ProviderState]("DecideReadState", "saw", () => stateRef.get())
+     // STALE is an evaluable state per OpenFeature semantics: the provider keeps serving the last-known (aging)
+     // datafile while the watchdog waits for polling to recover. Only genuinely non-ready states short-circuit.
+     if (state != ProviderState.READY && state != ProviderState.STALE) Left("PROVIDER_NOT_READY")
+     else if (userId.isEmpty) Left("TARGETING_KEY_MISSING")
+-    else if (!Try(optimizely.isValid).getOrElse(false)) Left("PROVIDER_NOT_READY")
++    else if (!trace.step[Boolean]("DecideIsValid", "valid", () => Try(optimizely.isValid).getOrElse(false)))
++      Left("PROVIDER_NOT_READY")
+     else
+-      Try(optimizely.createUserContext(userId, ContextTransformer.attributes(ctx)).decide(key)).toEither.left
++      trace
++        .deciding[Try[OptimizelyDecision]](
++          () => Try(optimizely.createUserContext(userId, ContextTransformer.attributes(ctx)).decide(key)),
++          _.isSuccess
++        )
++        .toEither
++        .left
+         .map(t => Option(t.getMessage).getOrElse(t.getClass.getSimpleName))
+         .flatMap { decision =>
+           if (isFlagNotFound(decision)) Left("FLAG_NOT_FOUND")
+@@ -578,6 +700,12 @@ object OptimizelyFeatureProvider {
+     checkInterval: java.time.Duration
+   )
+ 
++  /** Whether no fetch has succeeded for `staleAfter`. */
++  private[optimizely] def overdue(cfg: StalenessConfig): Boolean = {
++    val idleNanos = System.nanoTime() - cfg.observer.lastSuccessNanos
++    idleNanos >= cfg.staleAfter.toNanos
++  }
++
+   /** Daemon thread factory for the watchdog. Daemon so a leaked watchdog can never keep the JVM (or a forked test run)
+     * alive — this repo is sensitive to non-daemon thread leaks (see the pre-push hook).
+     */
+diff --git a/optimizely/src/main/scala/zio/openfeature/optimizely/OptimizelyProvider.scala b/optimizely/src/main/scala/zio/openfeature/optimizely/OptimizelyProvider.scala
+index 69b581d2..3c180679 100644
+--- a/optimizely/src/main/scala/zio/openfeature/optimizely/OptimizelyProvider.scala
++++ b/optimizely/src/main/scala/zio/openfeature/optimizely/OptimizelyProvider.scala
+@@ -7,7 +7,8 @@ import com.optimizely.ab.event.{AsyncEventHandler, BatchEventProcessor, EventHan
+ import zio._
+ import zio.openfeature.FeatureFlagError
+ import zio.openfeature.internal.Timeouts
+-import java.util.concurrent.{ExecutorService, Executors, ThreadFactory, TimeUnit}
++import zio.openfeature.optimizely.trace.{Recorder, SdkParts}
++import java.util.concurrent.{ExecutorService, ThreadFactory, TimeUnit}
+ 
+ /** Scala-friendly factories for an Optimizely-backed OpenFeature provider.
+   *
+@@ -271,6 +272,8 @@ object OptimizelyProvider {
+       // the fetch-success signal is shared between the observing HTTP client (below) and the provider's watchdog.
+       staleness = stalenessConfig(config)
+       observer  = staleness.map(_.observer)
++      trace     = Recorder.current()
++      _ = staleness.foreach(cfg => trace.show("overdue", () => Boolean.box(OptimizelyFeatureProvider.overdue(cfg))))
+       built <- ZIO
+         .attempt(
+           buildClient(
+@@ -294,7 +297,8 @@ object OptimizelyProvider {
+       // Closed in order after `optimizely.close()`, which has flushed the event processor by then. The event
+       // processor's executor goes first: `BatchEventProcessor.close()` stops its consumer loop but never shuts the
+       // executor down. The HTTP client goes last, as the event handler may use it until the processor is closed.
+-      ownedResources = built.eventExecutor.toList.map(shutdownOnClose) :+ built.cmabHttpClient
++      ownedResources = built.eventExecutor.toList.map(e => trace.owned("CloseEventExecutor", shutdownOnClose(e))) :+
++        trace.owned("CloseCmabClient", built.cmabHttpClient)
+     )
+ 
+   private def shutdownOnClose(executor: ExecutorService): java.io.Closeable =
+@@ -456,7 +460,8 @@ object OptimizelyProvider {
+     // updates — observed empirically. The initial load still wakes the init latch because we also poll
+     // `optimizely.isValid` directly, but the OpenFeature `PROVIDER_CONFIGURATION_CHANGED` event would never fire on
+     // any datafile revision after the first one.
+-    val notificationCenter = new com.optimizely.ab.notification.NotificationCenter()
++    val trace              = Recorder.current()
++    val notificationCenter = SdkParts.notificationCenter(trace)
+     val configBuilder = HttpProjectConfigManager.builder().withSdkKey(sdkKey).withNotificationCenter(notificationCenter)
+     datafileUrl.foreach(configBuilder.withUrl)
+     pollingInterval.foreach(d =>
+@@ -497,10 +502,11 @@ object OptimizelyProvider {
+     // either completes before `initialize()` runs — caught by `initialize()`'s `optimizely.isValid` fallback check
+     // — or is still in flight and finishes normally afterward.
+     val configManager = configBuilder.build(true)
++    trace.manager(configManager)
+     // CMAB experiments decide through a CmabService (SDK 4.6). Without one the SDK serves a placeholder "$" variation
+     // and logs a WARN on every build. Wired like `OptimizelyFactory.newDefaultInstance`, except that this provider owns
+     // the CMAB HTTP client so it can close it: `Optimizely.close()` does not.
+-    val cmabHttpClient = com.optimizely.ab.OptimizelyHttpClient.builder().build()
++    val cmabHttpClient = SdkParts.cmabClient(trace, com.optimizely.ab.OptimizelyHttpClient.builder().build())
+     val cmabService    = com.optimizely.ab.cmab.service.DefaultCmabService
+       .builder()
+       .withClient(new com.optimizely.ab.cmab.DefaultCmabClient(cmabHttpClient))
+@@ -530,16 +536,18 @@ object OptimizelyProvider {
+             .build()
+         )
+         // An executor the provider owns, so it can shut it down: `BatchEventProcessor.close()` does not (see make).
+-        val executor  = Executors.newSingleThreadExecutor(EventProcessorThreadFactory)
+-        val processor = BatchEventProcessor
+-          .builder()
+-          .withEventHandler(handler)
+-          .withNotificationCenter(notificationCenter)
+-          .withBatchSize(Integer.valueOf(batched.batchSize))
+-          .withFlushInterval(java.lang.Long.valueOf(math.max(1L, batched.flushInterval.toMillis)))
+-          .withTimeout(closeTimeoutMs, TimeUnit.MILLISECONDS)
+-          .withExecutor(executor)
+-          .build()
++        val executor  = SdkParts.eventExecutor(trace, EventProcessorThreadFactory)
++        val processor = SdkParts.eventProcessor(
++          trace,
++          BatchEventProcessor
++            .builder()
++            .withEventHandler(handler)
++            .withNotificationCenter(notificationCenter)
++            .withBatchSize(Integer.valueOf(batched.batchSize))
++            .withFlushInterval(java.lang.Long.valueOf(math.max(1L, batched.flushInterval.toMillis)))
++            .withTimeout(closeTimeoutMs, TimeUnit.MILLISECONDS)
++            .withExecutor(executor)
++        )
+         builder.withEventProcessor(processor): Unit
+         Some(executor)
+     }

@@ -207,6 +207,15 @@ provider's own `ERROR`, `FATAL` or failed `initialize` opened, instead of waitin
 or one that failures opened, it changes nothing. `Ignore` does nothing. A circuit
 opened by failures closes only through `resetTimeout` and a successful probe.
 
+**What `initialize` does to the circuit.** An `initialize` that returns is a fresh start: it closes a circuit that
+anything opened before, forgets the counted failures, and the outcome of a call admitted earlier counts for nothing. The
+circuit is open after it in these cases only:
+
+- the provider sent `ERROR`, or `STALE` under `StalePolicy.Open`, since the call began, and no `READY` after it;
+- its `getState()` then reads `ERROR`, `FATAL` or (under `Open`) `STALE`, or throws. It is read at every `initialize`.
+
+Polls during the call announce nothing; the status it leads to is sent once, at its end.
+
 **What an open circuit reports.** `ERROR`, except when the provider's `STALE` opened it: then it reports `STALE`,
 the provider's own health, while it still rejects calls. A later `ERROR` or `FATAL` from the provider, or a failed
 probe, makes it report `ERROR`. This is the breaker's `getState`, which differs from the events it emits: failures and a
@@ -214,6 +223,32 @@ polled `ERROR` or `FATAL` are announced as `PROVIDER_STALE`. At startup this dec
 default `Open` policy a provider that is `STALE` while it starts builds with status `Stale`, and its calls are rejected
 until the circuit closes as described above. Under `HalfOpen` and `Ignore` it builds as the provider reports and
 nothing is rejected.
+
+**The status after a start.** The breaker tells the library which status it came up with:
+
+| After `initialize` | Status |
+|---|---|
+| circuit closed | what the wrapped provider states (a chain), otherwise `Ready` |
+| opened by the provider's `ERROR` event | `Error`, or `Fatal` if the event said `PROVIDER_FATAL`, with its message |
+| opened by a poll, or by a `STALE` event; or half-open | `Stale` |
+| not closed, around a chain that states a problem | the chain's status |
+
+After a poll `getState` reads `ERROR` for an unhealthy provider although the status is `Stale`. So a synchronous build
+over a provider that reads `ERROR` or `FATAL`, or that sent `ERROR` while it started, fails. An asynchronous build starts
+with `Error`, `Fatal` or `Stale`, and `setProvider` succeeds with it and shuts the previous provider down. A registry's
+`getClient` fails after an `ERROR` event, and the next call initializes again. Because the status is stated at the end of
+`initialize`, a `STALE` sent during a slow one shows only once it returns.
+
+Limits:
+
+- A provider that sends `ERROR` during `initialize`, recovers, and returns without sending `READY` is rejected until a
+  probe succeeds; with `resetTimeout = Duration.Infinity`, until it sends `READY`.
+- An `ERROR` or `STALE` from before the call that is delivered during it counts as sent during it.
+- A `READY` from a failed `initialize` that arrives after the failure closes the circuit, and the status is `Ready`, as
+  for a provider without the breaker.
+- The Java SDK used without this library asks nobody for a status. It writes `READY` when `initialize` returns, so its
+  status can read `READY` over an open circuit until the next event; every read is rejected with a message that names
+  the circuit. A chain registered with the SDK directly has the same limit.
 
 A rejected call fails with a `GeneralError`, for example `Circuit breaker rejected: open for 4210ms due to consecutive
 failures, resets after 30000ms`. The reason is `consecutive failures`, `delegate reported unhealthy state`,

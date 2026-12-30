@@ -14,6 +14,7 @@ TAKEOVER = 'ELSE IF probeElapsed THEN c.successes'
 RESET_GUARD = 'IF s.circuit.kind = "Open" /\\ s.circuit.reason \\in op.openers THEN'
 INTERRUPTED = 'IF c.kind = "HalfOpen" /\\ c.probing THEN'
 RELEASE = 'Transition(s, HalfOpen(c.successes, FALSE), s.failures) ELSE s'
+RESTART = 'RestartNext(s) == Transition(s, Closed, 0)'
 mutants = {
     # A transition keeps the epoch: an outcome from an earlier state passes current(permit).
     'a transition does not bump the epoch': ('StaleOutcomeIgnored', main_cfg, [
@@ -57,6 +58,13 @@ mutants = {
     # An event takes over a poll's circuit with either's stale, not both: an event ERROR would read as STALE.
     'the event takeover keeps stale if either was stale': ('StaleFlag', signals_cfg, [
         ('c.stale /\\ op.stale', 'c.stale \\/ op.stale')]),
+    # restart leaves a circuit that failures opened, as reset does: an initialized delegate stays rejected.
+    'restart leaves a circuit that failures opened': ('RestartCloses', main_cfg, [
+        (RESTART, 'RestartNext(s) == IF s.circuit.kind = "Open" /\\ s.circuit.reason = "Failures" THEN s '
+                  'ELSE Transition(s, Closed, 0)')]),
+    # restart keeps the epoch: a call admitted on the closed circuit before it still counts.
+    'restart keeps the epoch': ('StaleOutcomeIgnored', main_cfg, [
+        (RESTART, 'RestartNext(s) == [circuit |-> Closed, failures |-> 0, epoch |-> s.epoch]')]),
 }
 missed = []
 for name, (expected, config, edits) in mutants.items():

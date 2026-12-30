@@ -127,6 +127,23 @@ call is reachable, without which `BoundedWait` would say little.
 
 ## What ties this to the code
 
-Nothing checks runs of the library against these models. `code-paths` lists the code they describe: a pull request that
-changes one of those files without changing this directory states why in its description, with a line
-`formal/evaluation: unaffected because <reason>`, which the `Formal model` workflow's `model-or-reason` job checks.
+`EvaluationTrace.tla` and `TimedCallTrace.tla` check recorded runs of the library against the two models.
+`EvaluationBranchesSpec` and `EvaluationInterruptionSpec` in testkit drive the branches with the evaluation probe,
+recording hooks and a recording provider; with `ZOF_TRACE=1` each run writes its lines under
+`ZOF_TRACE_DIR/evaluation`. `trace_labels.py` turns them into labels and `validate.py` has TLC search for a behaviour of
+each model that takes them in order; `--coverage` also fails when an action is taken by no accepted run.
+`trace-map.md` says which line records each action and which actions are silent.
+The fixtures named `recorded-…` under `traces/accept` are runs of those specs, and together take every counted action. The
+others are written from the models.
+
+```sh
+python3 validate.py tla2tools.jar CommunityModules-deps.jar --selftest traces   # the fixtures, both ways
+python3 preconditions.py tla2tools.jar CommunityModules-deps.jar               # each guard has a reject fixture
+ZOF_TRACE=1 ZOF_TRACE_DIR=/abs/dir sbt "testkit/testOnly *EvaluationBranchesSpec *EvaluationInterruptionSpec"
+python3 validate.py tla2tools.jar CommunityModules-deps.jar /abs/dir/evaluation --coverage
+```
+
+The `evaluation-traces` job of the `Formal model` workflow runs these on the pull requests that change a path in that
+workflow's filter. `code-paths` lists the code the models describe: a pull request that changes one of those files
+without changing this directory states why in its description, with a line `formal/evaluation: unaffected because
+<reason>`, which the `model-or-reason` job checks.

@@ -292,8 +292,11 @@ object SharedApiSwapRaceSpec extends ZIOSpecDefault {
     test("reconciling after a swap ignores the state of a provider the slot no longer binds") {
       val api   = OpenFeatureAPI.createIsolated()
       val first = new Gated(open = true)
-      val next  = new Gated(open = true)
-      // Named apart from `next`: the event bridge attributes an event to its provider by name.
+      // Each has its own name: the event bridge attributes an event to its provider by name, and so does the probe
+      // below, which must not take a late READY of `first` for the one of `next`.
+      val next = new Gated(open = true) {
+        override def getMetadata: Metadata = new Metadata { override def getName: String = "next" }
+      }
       val bad = new Gated(open = true) {
         override def getMetadata: Metadata                      = new Metadata { override def getName: String = "bad" }
         override def initialize(ctx: OFEvaluationContext): Unit = throw new GeneralError("bad boom")
@@ -309,8 +312,8 @@ object SharedApiSwapRaceSpec extends ZIOSpecDefault {
           probe = new LifecycleProbe {
             def at(p: Point): UIO[Unit] =
               (p match {
-                case Point.DeliverEvent("PROVIDER_READY", "gated") if armed.get() => nextReady.succeed(()).unit
-                case _                                                            => ZIO.unit
+                case Point.DeliverEvent("PROVIDER_READY", "next") => nextReady.succeed(()).unit
+                case _                                            => ZIO.unit
               }) *> holds.at(p)
           }
           a         <- probedBuild(api, first, "s", probe)

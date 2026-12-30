@@ -205,7 +205,8 @@ probe.
 
 **Other ways it opens.** At most once per `stateCheckInterval` the breaker polls the provider's state: `ERROR` or
 `FATAL` opens, as does a `getState()` that throws, and a polled `READY` closes a circuit a poll opened. One poll runs at
-a time, and other calls go on without waiting. A circuit that failures opened is not polled. A poll's answer is dropped
+a time, and other calls go on without waiting. The call that polls waits for at most `evaluationTimeout`, and an answer
+that takes longer counts when it comes. A circuit that failures opened is not polled. A poll's answer is dropped
 if the provider sent `READY`, `STALE` or `ERROR`, or the breaker was initialized, after the poll started; the next call
 polls again. With an `EventProvider`, `PROVIDER_ERROR` opens and
 `PROVIDER_READY` closes a circuit an event or a poll opened. A failed `initialize` opens it too, and a `STALE` provider
@@ -213,6 +214,13 @@ opens it under the default `stalePolicy`. With `HalfOpen`, a `STALE` report lets
 provider's own `ERROR`, `FATAL` or failed `initialize` opened, instead of waiting `resetTimeout`; on a closed circuit,
 or one that failures opened, it changes nothing. `Ignore` does nothing. A circuit
 opened by failures closes only through `resetTimeout` and a successful probe.
+
+**A `getState()` that hangs.** One call waits `evaluationTimeout` for it, and as long again if its evaluation hangs too.
+No other poll starts until it returns or the breaker is initialized again, so meanwhile the provider's state is not
+watched. Failures and events still open the circuit. A circuit that a poll opened recovers through a probe after
+`resetTimeout`, or through a `READY` event; with `resetTimeout = Duration.Infinity` only through the event. An
+`initialize` waits no longer than `evaluationTimeout` for its own poll either. With `evaluationTimeout =
+Duration.Infinity` nothing limits a poll, and the call that started it waits until `getState()` returns.
 
 **What `initialize` does to the circuit.** An `initialize` that returns is a fresh start: it closes a circuit that
 anything opened before, forgets the counted failures, and the outcome of a call admitted earlier counts for nothing. The
@@ -279,10 +287,10 @@ call, and the interrupt flag stays set unless the provider clears it.
 |---|---|---|---|
 | `failureThreshold` | `5` | `withFailureThreshold(n)` | consecutive failures that open it; at least `1` |
 | `resetTimeout` | `30.seconds` | `withResetTimeout(d)` | how long the circuit stays open before a probe; greater than zero. `Duration.Infinity`: only a `READY` signal closes it, so a circuit opened by failures stays open |
-| `evaluationTimeout` | `500.millis` | `withEvaluationTimeout(d)` | longest wait for one call, above zero; keep it below the callers' own deadlines, since an interrupted call is not counted. `Duration.Infinity` disables it, and a hung probe then keeps the circuit half-open until it returns |
+| `evaluationTimeout` | `500.millis` | `withEvaluationTimeout(d)` | longest wait for one call or one state poll, above zero; keep it below the callers' own deadlines, since an interrupted call is not counted. `Duration.Infinity` disables it, and a hung probe then keeps the circuit half-open until it returns |
 | `halfOpenMaxCalls` | `1` | `withHalfOpenMaxCalls(n)` | successful probes that close the circuit; at least `1` |
 | `stalePolicy` | `StalePolicy.Open` | `withStalePolicy(p)` | what a `STALE` provider does: `Open`, `HalfOpen` or `Ignore` |
-| `stateCheckInterval` | `1.second` | `withStateCheckInterval(d)` | time between state polls; `Duration.Zero` polls every call unless another call's poll is running, `Duration.Infinity` polls once |
+| `stateCheckInterval` | `1.second` | `withStateCheckInterval(d)` | time between state polls; `Duration.Zero` polls every call unless another call's poll is running, `Duration.Infinity` polls once. The call that polls waits for the answer, for at most `evaluationTimeout` |
 
 A duration longer than `Duration.Infinity` (about 292 years) means the same as `Duration.Infinity`.
 

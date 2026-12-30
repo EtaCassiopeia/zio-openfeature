@@ -51,10 +51,12 @@ object CircuitBreakerReplaySpec extends ZIOSpecDefault {
     def recordSuccess(permit: Permit): Unit
     def recordReachable(permit: Permit): Unit
     def recordFailure(permit: Permit): Unit
+    def release(permit: Permit): Unit
     def trip(reason: OpenReason, stale: Boolean): Unit
     def reset(): Unit
     def resetIfOpenedBy(reason: OpenReason): Unit
     def transitionToHalfOpen(): Unit
+    def restart(): Unit
     def state: CircuitBreakerState = stateRef.get()
   }
 
@@ -75,10 +77,12 @@ object CircuitBreakerReplaySpec extends ZIOSpecDefault {
     def recordSuccess(permit: Permit): Unit            = { breaker.recordSuccess(permit); () }
     def recordReachable(permit: Permit): Unit          = breaker.recordReachable(permit)
     def recordFailure(permit: Permit): Unit            = { breaker.recordFailure(permit); () }
+    def release(permit: Permit): Unit                  = breaker.release(permit)
     def trip(reason: OpenReason, stale: Boolean): Unit = breaker.trip(reason, stale)
     def reset(): Unit                                  = breaker.reset()
     def resetIfOpenedBy(reason: OpenReason): Unit      = breaker.resetIfOpenedBy(reason)
     def transitionToHalfOpen(): Unit                   = breaker.transitionToHalfOpen()
+    def restart(): Unit                                = breaker.restart()
   }
 
   /** The real breaker, with the methods a planted bug changes left to override. */
@@ -89,10 +93,12 @@ object CircuitBreakerReplaySpec extends ZIOSpecDefault {
     def recordSuccess(permit: Permit): Unit            = underlying.recordSuccess(permit)
     def recordReachable(permit: Permit): Unit          = underlying.recordReachable(permit)
     def recordFailure(permit: Permit): Unit            = underlying.recordFailure(permit)
+    def release(permit: Permit): Unit                  = underlying.release(permit)
     def trip(reason: OpenReason, stale: Boolean): Unit = underlying.trip(reason, stale)
     def reset(): Unit                                  = underlying.reset()
     def resetIfOpenedBy(reason: OpenReason): Unit      = underlying.resetIfOpenedBy(reason)
     def transitionToHalfOpen(): Unit                   = underlying.transitionToHalfOpen()
+    def restart(): Unit                                = underlying.restart()
   }
 
   // transition: the new epoch is from.epoch + 1
@@ -107,10 +113,12 @@ object CircuitBreakerReplaySpec extends ZIOSpecDefault {
     override def recordSuccess(permit: Permit): Unit   = keepEpoch(super.recordSuccess(permit))
     override def recordReachable(permit: Permit): Unit = keepEpoch(super.recordReachable(permit))
     override def recordFailure(permit: Permit): Unit   = keepEpoch(super.recordFailure(permit))
+    override def release(permit: Permit): Unit         = keepEpoch(super.release(permit))
     override def trip(reason: OpenReason, stale: Boolean): Unit = keepEpoch(super.trip(reason, stale))
     override def reset(): Unit                                  = keepEpoch(super.reset())
     override def resetIfOpenedBy(reason: OpenReason): Unit      = keepEpoch(super.resetIfOpenedBy(reason))
     override def transitionToHalfOpen(): Unit                   = keepEpoch(super.transitionToHalfOpen())
+    override def restart(): Unit                                = keepEpoch(super.restart())
   }
 
   // reset(): resetIf(r => r == External || r == Polled) becomes resetIf(_ => true)
@@ -134,6 +142,20 @@ object CircuitBreakerReplaySpec extends ZIOSpecDefault {
     override def recordSuccess(permit: Permit): Unit   = super.recordSuccess(Permit(state.epoch))
     override def recordReachable(permit: Permit): Unit = super.recordReachable(Permit(state.epoch))
     override def recordFailure(permit: Permit): Unit   = super.recordFailure(Permit(state.epoch))
+    override def release(permit: Permit): Unit         = super.release(Permit(state.epoch))
+  }
+
+  // release: the decision of recordReachable, which also resets a closed circuit's failures
+  final class ReleaseAsReachable(underlying: Breaker) extends Wrapped(underlying) {
+    override def release(permit: Permit): Unit = super.recordReachable(permit)
+  }
+
+  // restart(): leaves a circuit that failures opened, as reset() does
+  final class RestartSparesFailures(underlying: Breaker) extends Wrapped(underlying) {
+    override def restart(): Unit = state.circuit match {
+      case CircuitState.Open(_, OpenReason.Failures, _) => ()
+      case _                                            => super.restart()
+    }
   }
 
   // What the replay reads of a model state.
@@ -187,10 +209,11 @@ object CircuitBreakerReplaySpec extends ZIOSpecDefault {
   /** Whether the model's `RecordNext(outcome, st) # st` for a state of the circuit. */
   private def changesState(outcome: String, v: View): Boolean =
     v.kind != "Open" && (outcome match {
-      case "failure"   => true
-      case "success"   => v.kind == "HalfOpen" || v.failures != 0
-      case "reachable" => if (v.kind == "Closed") v.failures != 0 else v.probing
-      case other       => sys.error(s"unexpected outcome $other")
+      case "failure"     => true
+      case "success"     => v.kind == "HalfOpen" || v.failures != 0
+      case "reachable"   => if (v.kind == "Closed") v.failures != 0 else v.probing
+      case "interrupted" => v.kind == "HalfOpen" && v.probing
+      case other         => sys.error(s"unexpected outcome $other")
     })
 
   private def openReason(name: String): OpenReason = name match {
@@ -249,10 +272,11 @@ object CircuitBreakerReplaySpec extends ZIOSpecDefault {
     def record(): Unit = {
       val permit = Permit(before.permitEpoch(p))
       act.str("outcome") match {
-        case "success"   => code.recordSuccess(permit); reached += "call:recordSuccess"
-        case "reachable" => code.recordReachable(permit); reached += "call:recordReachable"
-        case "failure"   => code.recordFailure(permit); reached += "call:recordFailure"
-        case other       => sys.error(s"unexpected outcome $other")
+        case "success"     => code.recordSuccess(permit); reached += "call:recordSuccess"
+        case "reachable"   => code.recordReachable(permit); reached += "call:recordReachable"
+        case "failure"     => code.recordFailure(permit); reached += "call:recordFailure"
+        case "interrupted" => code.release(permit); reached += "call:release"
+        case other         => sys.error(s"unexpected outcome $other")
       }
     }
 
@@ -274,6 +298,7 @@ object CircuitBreakerReplaySpec extends ZIOSpecDefault {
               code.resetIfOpenedBy(OpenReason.Polled); reached += "call:resetIfOpenedBy"
             } else sys.error(s"unexpected openers $openers")
           case "ToHalfOpen" => code.transitionToHalfOpen(); reached += "call:transitionToHalfOpen"
+          case "Restart"    => code.restart(); reached += "call:restart"
           case other        => sys.error(s"unexpected signal $other")
         }
       case other => sys.error(s"signal step without its op: $other")
@@ -370,6 +395,11 @@ object CircuitBreakerReplaySpec extends ZIOSpecDefault {
         after.pc(p) match {
           case "SArrive" =>
             reach("won"); reach(s"won:$opKind")
+            if (opKind == "Restart") {
+              if (was.kind == "Closed") reached += "case:restart of a closed circuit"
+              if (was.probing) reached += "case:restart of a running probe"
+              if (was.kind == "Open" && was.reason == "Failures") reached += "case:restart meets Open(Failures)"
+            }
             act.params("op") match {
               case Json.Obj(op) if opKind == "Trip" =>
                 val external = op("reason") == Json.Str("External")
@@ -452,6 +482,9 @@ object CircuitBreakerReplaySpec extends ZIOSpecDefault {
   val resetFromAnyReason: () => Breaker   = () => new ResetFromAnyReason(new Real)
   val noProbeTakeover: () => Breaker      = () => new NoProbeTakeover(new Real)
   val stalePermitIsCurrent: () => Breaker = () => new StalePermitIsCurrent(new Real)
+  val releaseAsReachable: () => Breaker   = () => new ReleaseAsReachable(new Real)
+
+  val restartSparesFailures: () => Breaker = () => new RestartSparesFailures(new Real)
 
   // Every label of the map, with the case each has, and the named cases of the issue.
   val expectedLabels: Set[String] = Set(
@@ -479,13 +512,18 @@ object CircuitBreakerReplaySpec extends ZIOSpecDefault {
     "call:recordSuccess",
     "call:recordReachable",
     "call:recordFailure",
+    "call:release",
     "call:trip",
     "call:reset",
     "call:resetIfOpenedBy",
     "call:transitionToHalfOpen",
+    "call:restart",
+    // A restart is never a no-op.
+    "SCas:won:Restart",
     "won:success",
     "won:reachable",
-    "won:failure"
+    "won:failure",
+    "won:interrupted"
   ) ++ (for {
     when <- List("noop", "won")
     op   <- List("Trip", "Reset", "ResetPolled", "ToHalfOpen")
@@ -502,7 +540,10 @@ object CircuitBreakerReplaySpec extends ZIOSpecDefault {
     "case:trip clears stale",
     "case:probes close the circuit",
     "case:probe after resetTimeout",
-    "case:probe of a free half-open slot"
+    "case:probe of a free half-open slot",
+    "case:restart of a closed circuit",
+    "case:restart of a running probe",
+    "case:restart meets Open(Failures)"
   )
 
   private val location: Option[String] =
@@ -527,7 +568,11 @@ object CircuitBreakerReplaySpec extends ZIOSpecDefault {
     "polled-takeover",
     "stale-trip-cleared",
     "stale-outcome-counts",
-    "replaced-probe-late"
+    "replaced-probe-late",
+    "interrupted-probe",
+    "interrupted-keeps-failures",
+    "restart-meets-failures",
+    "restart-closed-late-outcome"
   ).map(n => s"target-$n.ndjson")
 
   /** A planted bug, the replay's mismatch that must show it, and the targeted behaviours (`target-*`, from
@@ -555,6 +600,18 @@ object CircuitBreakerReplaySpec extends ZIOSpecDefault {
       stalePermitIsCurrent,
       m => m.action == "CRecordRead" && m.fields.nonEmpty,
       Set("target-stale-outcome-counts.ndjson", "target-replaced-probe-late.ndjson")
+    ),
+    Planted(
+      "release",
+      releaseAsReachable,
+      m => m.action == "CRecordRead" && m.fields.contains("failures"),
+      Set("target-interrupted-keeps-failures.ndjson")
+    ),
+    Planted(
+      "restart",
+      restartSparesFailures,
+      m => m.action == "SCas" && m.fields.contains("kind"),
+      Set("target-restart-meets-failures.ndjson")
     )
   )
 
@@ -621,6 +678,12 @@ object CircuitBreakerReplaySpec extends ZIOSpecDefault {
     },
     test("an outcome recorded under a stale permit that counts fails the replay") {
       caught(planted(3))
+    },
+    test("a release that resets the failure count like a reachable answer fails the replay") {
+      caught(planted(4))
+    },
+    test("a restart that leaves a circuit that failures opened fails the replay") {
+      caught(planted(5))
     }
   ).provideShared(ZLayer.fromZIO(loaded)) @@ (
     if (location.isEmpty && !required) TestAspect.ignore

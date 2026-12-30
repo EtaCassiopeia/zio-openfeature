@@ -12,6 +12,9 @@ from breakercheck import edit, liveness_cfg, main_cfg, signals_cfg, spec, tlc
 jar = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else 'tla2tools.jar')
 TAKEOVER = 'ELSE IF probeElapsed THEN c.successes'
 RESET_GUARD = 'IF s.circuit.kind = "Open" /\\ s.circuit.reason \\in op.openers THEN'
+INTERRUPTED = 'IF c.kind = "HalfOpen" /\\ c.probing THEN'
+RELEASE = 'Transition(s, HalfOpen(c.successes, FALSE), s.failures) ELSE s'
+RESTART = 'RestartNext(s) == Transition(s, Closed, 0)'
 mutants = {
     # A transition keeps the epoch: an outcome from an earlier state passes current(permit).
     'a transition does not bump the epoch': ('StaleOutcomeIgnored', main_cfg, [
@@ -30,6 +33,14 @@ mutants = {
         ('CAcquireCas:\n    if st = snap then', 'CAcquireCas:\n    if TRUE then')]),
     # No caller can steal the slot of a probe that died.
     'no probeTimeout takeover': ('temporal', liveness_cfg, [(TAKEOVER, 'ELSE IF FALSE THEN c.successes')]),
+    # An interrupted call counts as reachability: in a closed circuit it forgets the failures.
+    'an interrupted call resets the count': ('InterruptTeachesNothing', main_cfg, [
+        (RELEASE, 'Transition(s, HalfOpen(c.successes, FALSE), s.failures) ELSE [s EXCEPT !.failures = 0]')]),
+    # An interrupted probe counts as a failure of the delegate.
+    'an interrupted probe opens the circuit': ('InterruptTeachesNothing', main_cfg, [
+        (f'{INTERRUPTED} {RELEASE}', f'{INTERRUPTED} Transition(s, Open("Failures", FALSE), s.failures + 1) ELSE s')]),
+    # The permit of an interrupted probe is dropped, and the slot stays taken until probeTimeout.
+    'an interrupted probe keeps the slot': ('InterruptTeachesNothing', main_cfg, [(INTERRUPTED, 'IF FALSE THEN')]),
     # resetIf also closes a circuit failures opened: an event READY overrides the failure count.
     'resetIf resets a circuit that failures opened': ('ReasonRespected', main_cfg, [
         (RESET_GUARD, 'IF s.circuit.kind = "Open" /\\ (s.circuit.reason \\in op.openers \\/ s.circuit.reason = "Failures") THEN')]),
@@ -47,6 +58,13 @@ mutants = {
     # An event takes over a poll's circuit with either's stale, not both: an event ERROR would read as STALE.
     'the event takeover keeps stale if either was stale': ('StaleFlag', signals_cfg, [
         ('c.stale /\\ op.stale', 'c.stale \\/ op.stale')]),
+    # restart leaves a circuit that failures opened, as reset does: an initialized delegate stays rejected.
+    'restart leaves a circuit that failures opened': ('RestartCloses', main_cfg, [
+        (RESTART, 'RestartNext(s) == IF s.circuit.kind = "Open" /\\ s.circuit.reason = "Failures" THEN s '
+                  'ELSE Transition(s, Closed, 0)')]),
+    # restart keeps the epoch: a call admitted on the closed circuit before it still counts.
+    'restart keeps the epoch': ('StaleOutcomeIgnored', main_cfg, [
+        (RESTART, 'RestartNext(s) == [circuit |-> Closed, failures |-> 0, epoch |-> s.epoch]')]),
 }
 missed = []
 for name, (expected, config, edits) in mutants.items():

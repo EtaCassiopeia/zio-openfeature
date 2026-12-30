@@ -1,16 +1,20 @@
 # Event lane model
 
 `Lane.tla` is a PlusCal model of `OrderedEmitter` (`core/.../internal/OrderedEmitter.scala`), the single-thread lane
-that `ManagedProvider`, `CachingProvider` and `CircuitBreakerProvider` re-emit their events through. Its environment is
+that `ManagedProvider`, `CachingProvider` and `CircuitBreakerProvider` re-emit their events through, as does the
+multi-provider chain (`LongAwareMultiProvider`), which has one per initialization and closes it in `shutdown()` and in
+the next `initialize()`, never holding its own lock while it waits. Its environment is
 the OpenFeature Java SDK's (1.23.0) emitter pools and API lock. It checks the lane's two claims: the slot's state is
 written in the order the wrapper received the events, and the lane cannot deadlock with the SDK's lock. It also checks
 `ManagedProvider`'s hold on its lane (`Gated`): an event must not reach the state manager a `setProvider` bind just made
 before the SDK's init task has read it, or the SDK skips the `initialize()` the wrapper counts as queued (MC-1 of the
-Specular run over this model). And an emission the provider reported under the registration the bind replaced must not
-reach the new one, since the new one's `initialize()` supersedes it (CR-7).
+Specular run over this model). And an emission the provider reported before that `initialize()` entered must not reach
+the new state manager, however late it is delivered, since the call supersedes it (CR-7). Last, the SDK writes `READY`
+for every `initialize()` that returns, so what a provider that states its own status (a chain) reports since that call
+started waits for this write, which would otherwise overwrite it.
 
 ```sh
-curl -sSLo tla2tools.jar https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+../fetch-tools.sh   # the jars CI pins
 java -cp tla2tools.jar pcal.trans -nocfg Lane.tla   # after editing the algorithm
 java -cp tla2tools.jar tlc2.TLC -workers auto -config Lane.cfg Lane.tla
 python3 witness.py tla2tools.jar
@@ -18,8 +22,8 @@ python3 mutants.py tla2tools.jar
 ```
 
 The PlusCal algorithm is in the comment at the top of `Lane.tla`, and its translation, between `BEGIN TRANSLATION`
-and `END TRANSLATION`, is checked in. After editing the algorithm, run `pcal.trans` and commit both. TLC's deadlock
-check stays **on**, unlike in the lifecycle model: a state where some thread waits forever is an error here.
+and `END TRANSLATION`, is checked in. After editing the algorithm, run `pcal.trans` from the pinned jar and commit both.
+TLC's deadlock check stays **on**, unlike in the lifecycle model: a state where some thread waits forever is an error here.
 
 ## Processes and the code
 
@@ -27,11 +31,11 @@ check stays **on**, unlike in the lifecycle model: a state where some thread wai
 |:--|:--|
 | `Delegate` | the wrapped provider's `emit`. With `DelegateAwaits` it awaits each emission before the next |
 | `Forwarder` | the callback `EventProviderAccess.attach` registers on the delegate. The delegate's own emitter pool runs it, for any emission it holds, in any order. `OrderedEmitter.enqueue` submits to the lane's executor and returns. Once the lane is closed it is a no-op |
-| `Lane` | `OrderedEmitter`'s single daemon thread: `emitAndAwait`, which is the owner's emit step and then `await()`, one emission at a time. `ManagedProvider`'s emit step (`emitWhenReleased`) checks its hold and calls `emit`, which captures the wrapper's listener, in one step under `cycleLock` (`LEmit`), waits outside every lock while held, and drops the emission while a cancelled call is queued, or when the registration it was reported under (`tag`, recorded by `bindSlot`'s `registered`) has been replaced. The model does not tell configuration changes apart, which the code always delivers |
-| `InitTask` | the SDK's init task for the `setProvider` bind (`ProviderRepository.java:257`): `initialize()` only if the new state manager is `NOT_READY`. The call's claim in `ManagedProvider.observeInit` ends the hold |
+| `Lane` | `OrderedEmitter`'s single daemon thread: `emitAndAwait`, which is the owner's emit step and then `await()`, one emission at a time. `ManagedProvider`'s emit step (`emitWhenReleased`) checks its hold and calls `emit`, which captures the wrapper's listener, in one step under `cycleLock` (`LEmit`), waits outside every lock while held, and drops the emission while a cancelled call is queued, or when the epoch it was reported under (`tag`) has been replaced by a later `initialize()` entering. The callback, attached again at each entry, drops such a status before it is enqueued; the model drops it here, and sets `tag` where the delegate reports (`DIssue`), not where the callback runs. An emission enqueued since the call started (`under`) waits until the SDK has written `READY` for it, or is dropped once the wrapper has been shut down (`awaitsReady`). The model lets every provider's emissions wait; the code does so only for a provider that states its status. The model does not tell configuration changes apart, which the code always delivers |
+| `InitTask` | the SDK's init task for the `setProvider` bind (`ProviderRepository.java:257`): `initialize()` only if the new state manager is `NOT_READY`. The call's claim in `ManagedProvider.observeInit` ends the hold and replaces the wrapper's `epoch`. After the call has returned, the SDK writes `READY` to the state manager (`IWrite`). A call that throws, or that a shutdown ends, is not modelled apart |
 | `Emitter` (one per emission) | the task `EventProvider.emit` submits to the wrapper's cached `emitterExecutor` (`EventProvider.java:109`). It takes the attachment's read lock, which is the API's lock (`:112`), writes the slot state (`onEmit`), submits the handlers (`runHandlersForProvider`, `OpenFeatureAPI.java:524`), releases the lock and calls `awaitable.wakeup()` (`:120`) |
 | `Writer` | the API's write-lock holders: `setProvider` for its bind (`OpenFeatureAPI.java:222`, `:240`; `initialize()` runs on the SDK's task executor, outside the lock), and handler registration (`on`, `removeHandler`, `addHandler`, `:476-:501`) |
-| `Writer` `"setProvider"` | `ProviderRegistration.bindSlot`: its last check starts the hold (`holdEventsForBind`, `WBody`); the SDK then installs the new state manager as the wrapper's listener and queues the init task (`WBind`), and the bound callback records the registration (`registered`) and the call (`submitted`) and ends the binding's own hold (`WRecord`) |
+| `Writer` `"setProvider"` | `ProviderRegistration.bindSlot`: its last check starts the hold (`holdEventsForBind`, `WBody`); the SDK then installs the new state manager as the wrapper's listener and queues the init task (`WBind`), and the bound callback records the call (`registered`, `submitted`) and ends the binding's own hold (`WRecord`) |
 | `Writer` `"setProviderAndWait"` | only with `LibraryCallsSetProviderAndWait`; the library never calls it. `setProviderAndWait` holds the write lock across `initialize()` (`:262`, `:284`), which with `InitAwaitsEmission` emits and awaits that emission |
 | `Writer` `"setProviderAndWait"`, then | its `shutDownOld`, still under the write lock: the replaced wrapper's `shutdown()` closes its lane |
 | `Shutdown` | `OpenFeatureAPI.shutdown`: the prepare step under the write lock (`:418`), then, outside it, the providers' `shutdown()` (`:425`, "to avoid deadlock"), which cancels a queued call (`ManagedProvider.endCycle`, `SCancel`) and calls `OrderedEmitter.close()`. That drains the lane, or cuts off what is still queued once its bound (3 s, `EventSupport.SHUTDOWN_TIMEOUT_SECONDS`) has elapsed |
@@ -50,10 +54,11 @@ held a lock while waiting deadlock.
 | `ForwardNeverBlocks` | invariant | Whenever the delegate's pool holds an emission, the forwarder can take it. |
 | `NoDrop` | invariant | No emission the lane accepted is cut off by its close. Emissions enqueued once the lane has closed are no-ops by design, and are kept apart (`late`). This rests on the time abstraction: the bound elapses only when `Stalled == pc["lane"] = "LAwait" /\ pc[laneCur] = "ERead" /\ ~CanRead /\ writer = "setProviderAndWait" /\ pc[writer] \in {"WInit", "WClose"}`, that is, the lane's emission waits for the lock and the lock's holder is itself waiting. |
 | `InitNotSkipped` | invariant | The SDK's init task never reads the state manager the bind made off `NOT_READY`, so it never skips the call the wrapper counts as queued. |
-| `DroppedOnlyWhenSuperseded` | invariant | The lane drops an emission only while a shutdown has cancelled the queued call, whose registration never serves, or when it was reported under the registration the bind replaced (`tag`, the listener at enqueue). |
-| `NoStaleStateOverReinit` | invariant | An emission reported under the registration the bind replaced never reaches the new state manager. |
+| `DroppedOnlyWhenSuperseded` | invariant | The lane drops an emission only while a shutdown has cancelled the queued call, whose registration never serves, or when it was reported before the last `initialize()` entered (`tag`), or when the wrapper is shut down while it waits for the SDK's `READY`. |
+| `NoStaleStateOverReinit` | invariant | An emission reported before the queued `initialize()` entered (`before`) never reaches the new state manager. |
+| `NoReportOverwritten` | invariant | The SDK's `READY` for a call never overwrites a state that was enqueued since the call started. |
 | deadlock | TLC's check | Every state either has a step or has every thread finished. |
-| `EmissionsLand` | under fairness | Every emission the forwarder received is written, or arrived once the lane had closed, or was dropped for a cancelled call. |
+| `EmissionsLand` | under fairness | Every emission the forwarder received is written, or arrived once the lane had closed, or was dropped (`DroppedOnlyWhenSuperseded`). |
 | `WritersProceed` | under fairness | Every writer that queues for the lock gets it. |
 
 `witness.py` checks that the documented limits stay reachable, each with exactly the expected verdict:
@@ -77,10 +82,13 @@ held a lock while waiting deadlock.
 | The library calls `setProviderAndWait` | `NoDrop` |
 | The wrapper does not hold its emissions (`Gated = FALSE`) | `InitNotSkipped` or `NoStaleStateOverReinit`, whichever TLC reports first: MC-1, an emission handed over after the bind reaches the new manager first |
 | The lane checks the hold, then captures the listener in a second step | `InitNotSkipped` or `NoStaleStateOverReinit`: the bind installs the new manager in between, before the bound callback records it |
-| A shutdown that cancels the queued call releases the held emissions to the new manager | `InitNotSkipped`: the cancelled call is then skipped, never enters, and reads as queued for good |
-| The lane does not check the registration an emission was reported under | `NoStaleStateOverReinit`: CR-7, an emission held across the bind reaches the new manager once the call has entered |
+| A shutdown that cancels the queued call releases the held emissions to the new manager | `InitNotSkipped`, the cancelled call being then skipped, never entering and reading as queued for good, or `NoStaleStateOverReinit`, whichever TLC reports first |
+| The lane does not check the epoch an emission was reported under | `NoStaleStateOverReinit`: CR-7, an emission held across the bind reaches the new manager once the call has entered |
+| The epoch is read when the callback runs, not when the delegate reported | `NoStaleStateOverReinit`: an emission the delegate's pool runs late looks current |
+| The epoch is replaced when the binding records its call, not when the call enters | `NoStaleStateOverReinit`: an emission reported while the call is queued looks current |
+| The lane does not wait for the SDK to write `READY` | `NoReportOverwritten`: a status reported during or right after `initialize()` lands first, and is lost |
 
-The issue expected that last mutant to deadlock. It is caught by `NoDrop` instead, because `Lane.cfg` keeps
+The issue expected the `setProviderAndWait` mutant to deadlock. It is caught by `NoDrop` instead, because `Lane.cfg` keeps
 `InitAwaitsEmission = FALSE`: `setProviderAndWait` itself never waits on an emission there. Its `shutDownOld` closes the
 lane under the write lock, finds it stalled, and cuts the queue off. With `InitAwaitsEmission` it can also deadlock, as
 `witness.py` checks. TLC may then report either, since a `shutdown` that closed the lane first turns the
@@ -108,9 +116,12 @@ The hold is checked against the code the same way: `EventBeforeInitTaskSpec` (co
 rollback after their bind, with the SDK's init-task thread started late, and has the provider report READY meanwhile;
 each still initializes it once. `EventHoldSpec` (core) drives the hold directly: events stay held, in order, until the
 queued call enters; a shutdown that cancels the call drops them and the lane stops at once; and the hold counts
-overlapping bindings; and it drops a state event reported under a registration a later binding replaced, but not a
-configuration change nor one a reused manager still holds. `RollbackQueuedEventSpec` (core) has a provider report an
-ERROR during a failed swap's rollback; the restored provider stays Ready. Removing the release in the call's claim, the release in the shutdown, or turning the binding count into a flag each
+overlapping bindings; and it drops a state event reported before a later `initialize()` entered, but not a
+configuration change nor one a reused manager still holds. `ManagedProviderEventEpochSpec` (core) delivers callbacks
+late across a later `initialize()` and a registry's retry, and `RollbackOldEventSpec` (core) does so across a failed
+swap's rollback. `RollbackQueuedEventSpec` (core) has a provider report an
+ERROR during a failed swap's rollback; the restored provider stays Ready. `MultiProviderStatusAfterInitSpec` (core) holds
+the SDK's thread before it writes `READY` and has a chain's member report an ERROR meanwhile; the status ends as Error. Removing the release in the call's claim, the release in the shutdown, or turning the binding count into a flag each
 fails one of them.
 
 Each check fails when the lane's code is changed: dropping `.await()` from `emitAndAwait`, a lane of two threads, and a

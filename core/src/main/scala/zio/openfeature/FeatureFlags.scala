@@ -953,9 +953,12 @@ object FeatureFlags extends FeatureFlagsTransactionAccessors {
     * `track` goes to every child, in order, whatever the strategy; a bare `new MultiProvider(...)` drops it. If a child
     * throws, the rest still receive the event and the call fails with the first error; a fatal error, such as a
     * `LinkageError`, ends the call at once. `shutdown()` reaches every child at the same time, so a child whose
-    * `shutdown()` never returns keeps none of the others from shutting down. It fails with the first child's failure,
+    * `shutdown()` never returns keeps none of the others from shutting down. Every call waits until no child is still
+    * shutting down, whichever call told it to. It fails with the first failure among the children it shut down itself,
     * with an `Error` as the cause of an exception. A child that has not started by then is not initialized any more,
-    * and one that comes up after it is shut down by the chain's next `shutdown()`.
+    * and one that comes up after it is shut down by the chain's next `shutdown()`. An `initialize()` still running then
+    * fails, and the chain can be initialized again. A start that fails throws a child's own exception, the first fatal
+    * one or else the first, with the others suppressed, so a `PROVIDER_FATAL` failure is final for the chain too.
     *
     * A chain with a domain-scoped child is domain-scoped too, so it serves one domain: give each domain its own chain
     * and its own instance of that child.
@@ -1125,7 +1128,9 @@ object FeatureFlags extends FeatureFlagsTransactionAccessors {
     * @param acquire
     *   the real provider as a scoped effect (typically `ZIO.attemptBlocking(new Provider(...))`). The library owns the
     *   provider it returns; its `Scope` is for that provider's other resources, and closes after the provider's
-    *   `shutdown()` has returned, waiting up to 15 s for one that outlasts the OpenFeature SDK's own 3 s wait
+    *   `shutdown()` has returned, waiting up to 15 s for one that outlasts the OpenFeature SDK's own 3 s wait. Build a
+    *   domain-scoped provider here, one per layer: it is initialized for `config`'s domain, and the SDK cannot refuse
+    *   one instance shared by two layers
     * @param fallback
     *   a scoped effect producing a FRESH fallback instance each time it is run. Its `Scope` is for that instance's
     *   resources: the layer's for the first fallback, and one of the fresh fallback's own, which closes after its

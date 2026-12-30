@@ -8,10 +8,11 @@
 (*                                                                         *)
 (* Callers take a permit, run the delegate, and record the outcome against *)
 (* the permit, or die without recording.  Signals are the delegate's       *)
-(* events and polls: trip, reset and transitionToHalfOpen.  The clock only *)
-(* says whether a deadline has passed.  Budgets keep the state space       *)
-(* finite; a caller may always arrive once a probe has died, so a budget   *)
-(* cannot be what leaves a slot pinned.                                    *)
+(* events and polls: trip, reset and transitionToHalfOpen, and restart,    *)
+(* which the wrapper calls once the delegate has been initialized.  The    *)
+(* clock only says whether a deadline has passed.  Budgets keep the state  *)
+(* space finite; a caller may always arrive once a probe has died, so a    *)
+(* budget cannot be what leaves a slot pinned.                             *)
 (***************************************************************************)
 EXTENDS Integers, FiniteSets, TLC
 
@@ -35,7 +36,7 @@ HalfOpen(successes, probing) == [Closed EXCEPT !.kind = "HalfOpen", !.successes 
 \* CircuitBreaker.transition: every circuit transition starts a new epoch.
 Transition(s, to, failures) == [circuit |-> to, failures |-> failures, epoch |-> s.epoch + 1]
 
-\* recordSuccess, recordReachable and recordFailure, given a permit that is current.
+\* recordSuccess, recordReachable, recordFailure and release, given a permit that is current.
 RecordNext(outcome, s) ==
     LET c == s.circuit IN
     CASE c.kind = "Open" -> s
@@ -47,6 +48,8 @@ RecordNext(outcome, s) ==
            IF c.kind = "Closed" THEN [s EXCEPT !.failures = 0]
            ELSE IF ~c.probing THEN s
            ELSE Transition(s, HalfOpen(c.successes, FALSE), s.failures)
+      [] outcome = "interrupted" ->
+           IF c.kind = "HalfOpen" /\ c.probing THEN Transition(s, HalfOpen(c.successes, FALSE), s.failures) ELSE s
       [] outcome = "failure" ->
            IF c.kind = "Closed" /\ s.failures + 1 < FailureThreshold THEN [s EXCEPT !.failures = s.failures + 1]
            ELSE Transition(s, Open("Failures", FALSE), s.failures + 1)
@@ -71,17 +74,21 @@ ToHalfOpenNext(s) ==
     THEN Transition(s, HalfOpen(0, FALSE), s.failures)
     ELSE s
 
+\* restart: closed from any state, with no failures, and always a new epoch.
+RestartNext(s) == Transition(s, Closed, 0)
+
 SignalNext(op, s) ==
     CASE op.kind = "Trip" -> TripNext(op, s)
       [] op.kind = "Reset" -> ResetNext(op, s)
       [] op.kind = "ToHalfOpen" -> ToHalfOpenNext(s)
+      [] op.kind = "Restart" -> RestartNext(s)
 
 Op(kind, reason, stale, openers) == [kind |-> kind, reason |-> reason, stale |-> stale, openers |-> openers]
 \* The trips of an event and of a poll, stale or worse; an event READY; a polled READY; a stale delegate under
-\* StalePolicy.HalfOpen.
+\* StalePolicy.HalfOpen; an initialize() that returned.
 Ops == {Op("Trip", r, s, {}) : r \in {"External", "Polled"}, s \in BOOLEAN}
        \cup {Op("Reset", "none", FALSE, {"External", "Polled"}), Op("Reset", "none", FALSE, {"Polled"}),
-             Op("ToHalfOpen", "none", FALSE, {})}
+             Op("ToHalfOpen", "none", FALSE, {}), Op("Restart", "none", FALSE, {})}
 NoOp == Op("none", "none", FALSE, {})
 
 Init0 == [circuit |-> Closed, failures |-> 0, epoch |-> 0]
@@ -113,9 +120,10 @@ define
 end define;
 
 \* One successful CAS.  Open to Open keeps sinceNanos, so it keeps resetElapsed; any other transition starts afresh.
+\* A restart is a transition even when it leaves the circuit as it was.
 \* st goes last: the assignments before it read the state the CAS replaced.
-macro install(to, staleNow) begin
-    generation := IF to.circuit # st.circuit THEN generation + 1 ELSE generation;
+macro install(to, staleNow, restarted) begin
+    generation := IF restarted \/ to.circuit # st.circuit THEN generation + 1 ELSE generation;
     resetElapsed := resetElapsed /\ st.circuit.kind = "Open" /\ to.circuit.kind = "Open";
     probeElapsed := FALSE;
     probesInFlight := 0;
@@ -164,7 +172,7 @@ begin
       permit[self] := NoPermit;
       goto CArrive;
     or
-      with o \in {"success", "reachable", "failure"} do outcome := o; end with;
+      with o \in {"success", "reachable", "failure", "interrupted"} do outcome := o; end with;
     end either;
   \* current(permit), then the outcome's decision on that state.
   CRecordRead:
@@ -178,7 +186,7 @@ begin
   CRecordCas:
     if st = snap then
       staleOutcomesApplied := staleOutcomesApplied + (IF permit[self].generation # generation THEN 1 ELSE 0);
-      install(RecordNext(outcome, snap), FALSE);
+      install(RecordNext(outcome, snap), FALSE, FALSE);
       permit[self] := NoPermit;
       outcome := "none";
       snap := NoSnap;
@@ -197,7 +205,7 @@ begin
     signals := signals + 1;
     with o \in Ops do op := o; end with;
   SRead:
-    if SignalNext(op, st).circuit = st.circuit then
+    if op.kind # "Restart" /\ SignalNext(op, st).circuit = st.circuit then
       if op.kind = "Trip" then staleAllowed := staleAllowed /\ op.stale; end if;
       op := NoOp;
       goto SArrive;
@@ -207,7 +215,8 @@ begin
   SCas:
     if st = sigSnap then
       install(SignalNext(op, sigSnap),
-              op.kind = "Trip" /\ IF sigSnap.circuit.kind = "Open" THEN staleAllowed /\ op.stale ELSE op.stale);
+              op.kind = "Trip" /\ IF sigSnap.circuit.kind = "Open" THEN staleAllowed /\ op.stale ELSE op.stale,
+              op.kind = "Restart");
       op := NoOp;
       sigSnap := NoSnap;
       goto SArrive;
@@ -233,8 +242,8 @@ end process;
 
 end algorithm; *)
 \* BEGIN TRANSLATION
-VARIABLES st, resetElapsed, probeElapsed, permit, calls, deaths, signals, 
-          generation, probesInFlight, staleOutcomesApplied, staleAllowed, pc
+VARIABLES pc, st, resetElapsed, probeElapsed, permit, calls, deaths, signals, 
+          generation, probesInFlight, staleOutcomesApplied, staleAllowed
 
 (* define statement *)
 Probing == st.circuit.kind = "HalfOpen" /\ st.circuit.probing
@@ -249,8 +258,8 @@ ProbeFrom(c) ==
 
 VARIABLES snap, outcome, sigSnap, op
 
-vars == << st, resetElapsed, probeElapsed, permit, calls, deaths, signals, 
-           generation, probesInFlight, staleOutcomesApplied, staleAllowed, pc, 
+vars == << pc, st, resetElapsed, probeElapsed, permit, calls, deaths, signals, 
+           generation, probesInFlight, staleOutcomesApplied, staleAllowed, 
            snap, outcome, sigSnap, op >>
 
 ProcSet == (Callers) \cup (Signals) \cup {"clock"}
@@ -330,7 +339,7 @@ CEvaluate(self) == /\ pc[self] = "CEvaluate"
                          /\ permit' = [permit EXCEPT ![self] = NoPermit]
                          /\ pc' = [pc EXCEPT ![self] = "CArrive"]
                          /\ UNCHANGED outcome
-                      \/ /\ \E o \in {"success", "reachable", "failure"}:
+                      \/ /\ \E o \in {"success", "reachable", "failure", "interrupted"}:
                               outcome' = [outcome EXCEPT ![self] = o]
                          /\ pc' = [pc EXCEPT ![self] = "CRecordRead"]
                          /\ UNCHANGED <<permit, deaths>>
@@ -356,7 +365,7 @@ CRecordRead(self) == /\ pc[self] = "CRecordRead"
 CRecordCas(self) == /\ pc[self] = "CRecordCas"
                     /\ IF st = snap[self]
                           THEN /\ staleOutcomesApplied' = staleOutcomesApplied + (IF permit[self].generation # generation THEN 1 ELSE 0)
-                               /\ generation' = (IF (RecordNext(outcome[self], snap[self])).circuit # st.circuit THEN generation + 1 ELSE generation)
+                               /\ generation' = (IF FALSE \/ (RecordNext(outcome[self], snap[self])).circuit # st.circuit THEN generation + 1 ELSE generation)
                                /\ resetElapsed' = (resetElapsed /\ st.circuit.kind = "Open" /\ (RecordNext(outcome[self], snap[self])).circuit.kind = "Open")
                                /\ probeElapsed' = FALSE
                                /\ probesInFlight' = 0
@@ -391,7 +400,7 @@ SArrive(self) == /\ pc[self] = "SArrive"
                                  outcome, sigSnap >>
 
 SRead(self) == /\ pc[self] = "SRead"
-               /\ IF SignalNext(op[self], st).circuit = st.circuit
+               /\ IF op[self].kind # "Restart" /\ SignalNext(op[self], st).circuit = st.circuit
                      THEN /\ IF op[self].kind = "Trip"
                                 THEN /\ staleAllowed' = (staleAllowed /\ op[self].stale)
                                 ELSE /\ TRUE
@@ -408,7 +417,7 @@ SRead(self) == /\ pc[self] = "SRead"
 
 SCas(self) == /\ pc[self] = "SCas"
               /\ IF st = sigSnap[self]
-                    THEN /\ generation' = (IF (SignalNext(op[self], sigSnap[self])).circuit # st.circuit THEN generation + 1 ELSE generation)
+                    THEN /\ generation' = (IF (op[self].kind = "Restart") \/ (SignalNext(op[self], sigSnap[self])).circuit # st.circuit THEN generation + 1 ELSE generation)
                          /\ resetElapsed' = (resetElapsed /\ st.circuit.kind = "Open" /\ (SignalNext(op[self], sigSnap[self])).circuit.kind = "Open")
                          /\ probeElapsed' = FALSE
                          /\ probesInFlight' = 0
@@ -474,17 +483,33 @@ AtMostOneProbe ==
 StaleOutcomeIgnored == staleOutcomesApplied = 0
 
 \* The code's rules for which step may move which circuit (CircuitBreaker.scala, trip, resetIf, transitionToHalfOpen).
+\* A restart closes whatever it finds, so it is exempt.
+Restarting == \E s \in Signals : pc[s] = "SCas" /\ pc'[s] = "SArrive" /\ op[s].kind = "Restart"
 ReasonStep ==
     LET o == st.circuit
         n == st'.circuit
         eventReset == \E s \in Signals : pc[s] = "SCas" /\ op[s].kind = "Reset" /\ "External" \in op[s].openers
-    IN  /\ (o.kind = "Open" /\ n.kind = "Closed") => o.reason # "Failures" /\ (o.reason = "External" => eventReset)
-        /\ (o.kind = "Open" /\ n.kind = "HalfOpen") => (n.probing => resetElapsed) /\ (~n.probing => o.reason # "Failures")
-        /\ (o.kind = "Open" /\ n.kind = "Open") => n.reason = o.reason \/ (o.reason = "Polled" /\ n.reason = "External")
+    IN  \/ Restarting
+        \/ /\ (o.kind = "Open" /\ n.kind = "Closed") => o.reason # "Failures" /\ (o.reason = "External" => eventReset)
+           /\ (o.kind = "Open" /\ n.kind = "HalfOpen") => (n.probing => resetElapsed) /\ (~n.probing => o.reason # "Failures")
+           /\ (o.kind = "Open" /\ n.kind = "Open") => n.reason = o.reason \/ (o.reason = "Polled" /\ n.reason = "External")
 ReasonRespected == [][ReasonStep]_st
+
+\* A restart leaves the circuit closed with no failures, whatever it found.
+RestartCloses == [][Restarting => st'.circuit = Closed /\ st'.failures = 0]_vars
 
 \* An open circuit is stale exactly when a stale trip opened it and no worse trip has landed since.
 StaleFlag == st.circuit.kind = "Open" => (st.circuit.stale <=> staleAllowed)
+
+\* A call its caller interrupted says nothing about the delegate: under a current permit, recording it only frees a
+\* probe's slot, and under a stale one it changes nothing.
+InterruptStep ==
+    \A c \in Callers :
+        (outcome[c] = "interrupted" /\ pc[c] \in {"CRecordRead", "CRecordCas"} /\ pc'[c] = "CArrive") =>
+            IF permit[c].generation = generation /\ Probing
+            THEN st'.circuit = [st.circuit EXCEPT !.probing = FALSE] /\ st'.failures = st.failures
+            ELSE st' = st
+InterruptTeachesNothing == [][InterruptStep]_vars
 
 \* A dead probe cannot pin the breaker.
 SlotFreed == Probing ~> ~Probing
@@ -496,9 +521,17 @@ LostCasNeverHappens ==
     /\ \A s \in Signals : pc[s] = "SCas" => st = sigSnap[s]
 OutcomesAreNeverLate == \A c \in Callers : pc[c] = "CRecordRead" => permit[c].epoch = st.epoch
 SlotNeverWedges == ~Wedged
+NoProbeIsInterrupted ==
+    ~\E c \in Callers : pc[c] = "CRecordRead" /\ outcome[c] = "interrupted" /\ permit[c].kind = "probe"
 ResetNeverMeetsFailures == ~\E s \in Signals : pc[s] = "SRead" /\ op[s].kind = "Reset" /\ st.circuit.reason = "Failures"
+RestartNeverMeetsFailures ==
+    ~\E s \in Signals : pc[s] = "SRead" /\ op[s].kind = "Restart" /\ st.circuit.reason = "Failures"
+RestartNeverMeetsProbe == ~\E s \in Signals : pc[s] = "SRead" /\ op[s].kind = "Restart" /\ Probing /\ ~Wedged
 NoTakeover == [][~(Probing /\ Probing' /\ generation' # generation)]_generation
-ProbesNeverClose == [][~(st.circuit.kind = "HalfOpen" /\ st'.circuit.kind = "Closed")]_st
+\* A probe's own step: a restart closes a half-open circuit too.
+ProbesNeverClose ==
+    [][~(/\ st.circuit.kind = "HalfOpen" /\ st'.circuit.kind = "Closed"
+         /\ \E c \in Callers : pc[c] = "CRecordCas" /\ pc'[c] = "CArrive")]_st
 PollNeverHandsOverStale ==
     [][~(st.circuit.reason = "Polled" /\ st'.circuit.reason = "External" /\ st'.circuit.stale)]_st
 

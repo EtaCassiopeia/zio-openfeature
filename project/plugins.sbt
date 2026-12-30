@@ -1,10 +1,10 @@
 addSbtPlugin("org.scalameta"  % "sbt-scalafmt"         % "2.6.2")
-addSbtPlugin("org.scoverage"  % "sbt-scoverage"        % "2.4.4")
+addSbtPlugin("org.scoverage"  % "sbt-scoverage"        % "2.4.5")
 addSbtPlugin("com.github.sbt" % "sbt-ci-release"       % "1.12.1")
-addSbtPlugin("net.nmoncho"    % "sbt-dependency-check" % "2.0.0")
+addSbtPlugin("net.nmoncho"    % "sbt-dependency-check" % "2.0.1")
 addSbtPlugin("com.typesafe"   % "sbt-mima-plugin"      % "1.2.1")
 // TASTy compatibility of the Scala 3 artifacts, which MiMa's bytecode check does not see. See RELEASING.md.
 addSbtPlugin("ch.epfl.scala"      % "sbt-tasty-mima" % "1.4.0")
-addSbtPlugin("io.stryker-mutator" % "sbt-stryker4s"  % "1.1.1")
+addSbtPlugin("io.stryker-mutator" % "sbt-stryker4s"  % "1.1.2")
 // Opt-in per module (`noTrigger`): only `providerFaultTests` enables it. See the note on that module in build.sbt.
 addSbtPlugin("io.github.achird-labs" % "sbt-rift" % "0.4.0")

@@ -19,6 +19,7 @@ import java.util.concurrent.atomic.{AtomicInteger, AtomicLong, AtomicReference}
 import java.util.concurrent.{CountDownLatch, Executors, ScheduledExecutorService, ThreadFactory, TimeUnit}
 import scala.jdk.CollectionConverters._
 import scala.util.Try
+import zio.{duration2DurationOps, Duration}
 
 /** OpenFeature `FeatureProvider` implementation that delegates to the Optimizely Java SDK.
   *
@@ -173,7 +174,7 @@ final class OptimizelyFeatureProvider private[optimizely] (
     // first, hiding the specific error below. A caller-managed client keeps `isValid`.
     if (configManager.fold(optimizely.isValid)(_.getCachedConfig != null)) initLatch.countDown()
 
-    val loaded = initLatch.await(initWait.toMillis, TimeUnit.MILLISECONDS)
+    val loaded = initLatch.await(initWait.min(Duration.Infinity).toMillis, TimeUnit.MILLISECONDS)
     // `shutdown()` releases the wait. Checked before `isValid`, which on a closed client can still answer from the
     // datafile it cached before closing.
     if (lifecycle.get() == Lifecycle.ShutDown) {

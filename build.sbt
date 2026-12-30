@@ -324,6 +324,7 @@ lazy val core = (project in file("core"))
         ProblemMatcher.make("zio.openfeature.internal.ProviderRegistration.registerAndAwait"),
         ProblemMatcher.make("zio.openfeature.internal.ProviderRegistration.registerThenAwait"),
         ProblemMatcher.make("zio.openfeature.internal.ProviderRegistration.Registration.settle"),
+        ProblemMatcher.make("zio.openfeature.internal.ProviderRegistration.boundedInitialize"),
         ProblemMatcher.make("zio.openfeature.FeatureFlagsLive.<init>"),         // non-public: private[openfeature]
         ProblemMatcher.make("zio.openfeature.FeatureFlagsLive.switchProvider"), // non-public: private[openfeature]
         ProblemMatcher.make("zio.openfeature.internal.FeatureFlagsFactories.buildAsync"),
@@ -349,9 +350,8 @@ lazy val extras = (project in file("extras"))
     name := "zio-openfeature-extras",
     commonSettings,
     libraryDependencies ++= Seq(
-      "dev.zio"     %% "zio"       % zioVersion,
-      "dev.zio"     %% "zio-cache" % "0.2.8",
-      "com.typesafe" % "config"    % "1.4.10",
+      "dev.zio"     %% "zio"    % zioVersion,
+      "com.typesafe" % "config" % "1.4.10",
       // Linearizability checks of the lock-free state machines. Test scope only.
       "org.jetbrains.lincheck" % "lincheck" % "4.0" % Test
     ),
@@ -362,7 +362,15 @@ lazy val extras = (project in file("extras"))
     // JVM does not inherit the build JVM's properties, so it is passed on.
     Test / javaOptions ++= sys.props.get("zof.breaker.behaviours").map("-Dzof.breaker.behaviours=" + _).toList,
     // The same for the cache replay (CachingReplaySpec).
-    Test / javaOptions ++= sys.props.get("zof.caching.behaviours").map("-Dzof.caching.behaviours=" + _).toList
+    Test / javaOptions ++= sys.props.get("zof.caching.behaviours").map("-Dzof.caching.behaviours=" + _).toList,
+    // The cache's internals are private[extras], public only in the TASTy of this module.
+    tastyMiMaConfig ~= (_.withMoreProblemFilters(
+      java.util.Arrays.asList(
+        ProblemMatcher.make("zio.openfeature.extras.CacheKey.*"),                       // non-public: private[extras]
+        ProblemMatcher.make("zio.openfeature.extras.CachingProvider.probe"),            // non-public: private[extras]
+        ProblemMatcher.make("zio.openfeature.extras.CachingProvider.currentGeneration") // non-public: private[extras]
+      )
+    ))
   )
 
 // Patched, aligned Jackson family for the OFREP provider's transitive HTTP stack. Applied to `ofrep` both as

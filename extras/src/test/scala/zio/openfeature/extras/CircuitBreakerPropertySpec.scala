@@ -27,6 +27,7 @@ object CircuitBreakerPropertySpec extends ZIOSpecDefault {
   private case object Succeed   extends Outcome
   private case object Fail      extends Outcome
   private case object Reachable extends Outcome
+  private case object Release   extends Outcome
 
   /** Records the outcome and returns whether it closed (success) or opened (failure) the circuit. */
   private def settle(cb: CircuitBreaker, outcome: Outcome, permit: CircuitBreaker.Permit): (Boolean, Boolean) =
@@ -34,6 +35,7 @@ object CircuitBreakerPropertySpec extends ZIOSpecDefault {
       case Succeed   => (cb.recordSuccess(permit), false)
       case Fail      => (false, cb.recordFailure(permit))
       case Reachable => cb.recordReachable(permit); (false, false)
+      case Release   => cb.release(permit); (false, false)
     }
 
   /** Slots in use in a half-open state: banked successes plus the in-flight probe. */
@@ -42,7 +44,7 @@ object CircuitBreakerPropertySpec extends ZIOSpecDefault {
     case _                                            => 0
   }
 
-  private val outcomes: Gen[Any, Outcome] = Gen.elements[Outcome](Succeed, Fail, Reachable)
+  private val outcomes: Gen[Any, Outcome] = Gen.elements[Outcome](Succeed, Fail, Reachable, Release)
 
   private val configs: Gen[Any, CircuitBreakerConfig] =
     for {

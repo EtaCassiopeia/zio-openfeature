@@ -76,10 +76,10 @@
 (*    released by the next step.                                          *)
 (*  - The same Lookup, or SwapRefused, twice in a row would change no     *)
 (*    variable: a stutter,                                                 *)
-(*    which Trace drops, leaving the behaviour short.  It is not taken.    *)
+(*    which TLC drops, leaving the behaviour short.  It is not taken.      *)
 (*  - Closes are held back to the levels from CloseFrom on; once nothing   *)
 (*    can happen, `Done` repeats, counting, so every behaviour reaches     *)
-(*    Depth: TLC's Trace keeps no stuttering step.                         *)
+(*    Depth: TLC takes no stuttering step.                                 *)
 (*                                                                         *)
 (* Restricting only removes choices: every behaviour is one of Registry.   *)
 (* The ghost `total` counts each provider's shutdowns over all its         *)
@@ -89,7 +89,7 @@
 (* one ndjson file of its states: every variable of the model, the ghosts  *)
 (* and `act`.                                                              *)
 (***************************************************************************)
-EXTENDS Registry, Json, TLCExt, Sequences
+EXTENDS Registry, Json, TLC, Sequences
 
 CONSTANTS
     OutDir,          \* the directory the behaviours are written to, absolute
@@ -389,7 +389,21 @@ ThenEnabled == then # None => ENABLED Work
 \* The semaphore a Check took is released by its Create, the step held to next (which ThenEnabled checks can be taken).
 LockProgresses == lock # None => then = [name |-> "Create", i |-> lock]
 
+\* One state as it is written: every variable of the model and of this module.  generate.py checks that none is missing.
+Written ==
+    [phase |-> phase, domainOf |-> domainOf, owner |-> owner, apiOpen |-> apiOpen, lock |-> lock,
+     swapping |-> swapping, swaps |-> swaps, bound |-> bound, registered |-> registered,
+     userOwned |-> userOwned, shuts |-> shuts, by |-> by, everBound |-> everBound, failedOn |-> failedOn,
+     deciding |-> deciding, prior |-> prior, swappedOff |-> swappedOff, builtOn |-> builtOn,
+     replaced |-> replaced, pending |-> pending, orphans |-> orphans, leftBehind |-> leftBehind,
+     abandoned |-> abandoned, queued |-> queued, tearingDown |-> tearingDown, stale |-> stale, act |-> act,
+     ready |-> ready, inFlight |-> inFlight, total |-> total, then |-> then]
+
+\* TLC evaluates this once on each state a walk reaches, before its next step.  Its register 1 holds the walk so far, and
+\* the last state writes it out.  The behaviour's number comes from TLC's own count.  Both are why generate.py runs one
+\* worker.
 Export ==
-    TLCGet("level") = Depth =>
-        ndJsonSerialize(OutDir \o "/" \o ToString(TLCGet("stats").traces) \o ".ndjson", Trace)
+    LET level == TLCGet("level") IN
+    /\ TLCSet(1, IF level = 1 THEN << Written >> ELSE Append(SubSeq(TLCGet(1), 1, level - 1), Written))
+    /\ level = Depth => ndJsonSerialize(OutDir \o "/" \o ToString(TLCGet("stats").traces) \o ".ndjson", TLCGet(1))
 =============================================================================

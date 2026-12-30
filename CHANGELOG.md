@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fails on an action no accepted run takes, or on a stale entry in its list of unreachable ones. CI counts the suites' runs and the simulation's together and
   writes each model's coverage to the job summary. Its first run found that no recorded run reached a swap the SDK
   refuses to bind; `LifecycleFaultSpec` now records one.
+- **The multi-provider chain has a TLA+ model** (#1200, test-only). `formal/multiprovider` covers overlapping
+  `initialize()` and `shutdown()` calls, the members' own calls and status events and the chain's re-emission, over
+  repeated cycles. CI checks its configs and, with `mutants.py`, that each fix taken back out is caught, on every pull
+  request. It replaces the generated model under `formal/specular/multiprovider/spec/`. The runs the chain's specs
+  record are checked against it, and must take its actions.
 - **A race the lifecycle model finds can be replayed on the real runtime** (#1049, test-only). A choreography holds
   several lifecycle probe points at once and lets them go in a scripted order, so a schedule that needs two or three
   steps in one order reproduces in a single run, SDK threads included. `formal/lifecycle/choreography.py` writes the
@@ -29,6 +34,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   1.23.0) run code outside a ZIO fiber, and which probe point reaches each place. The choreography runner's
   `InitReturns` now waits until the SDK has entered the provider's `initialize()` before releasing it, so a release can
   no longer be lost to the SDK's pool.
+- **The evaluation path has its own TLA+ models** (#1179, test-only). `formal/evaluation` checks one instance's
+  evaluations with transactions, forked fibers, `NestedPolicy`, hook stages and the hooks and contexts they are given,
+  and the timed provider call with its abandoned-call count. `mutants.py` puts each fixed evaluation bug back and
+  requires a property to fail. The `Formal model` workflow runs them on every pull request. `EvaluationTrace.tla` and
+  `TimedCallTrace.tla` check the runs `EvaluationBranchesSpec` and `EvaluationInterruptionSpec` record, which must take
+  every action of both models but two no run can force; the scenarios of the archived evaluation run are now those
+  specs.
 - **The lifecycle model takes the branches the fixes from its last bug hunt live in** (#1103, test-only).
   `formal/lifecycle/Lifecycle.tla` gains, behind a new constant `Branches`, the orphan watcher's bounded wait elapsing
   with the SDK's shutdown still queued, a rollback whose own wait times out, a hung `shutdown()` that keeps running
@@ -41,6 +53,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   check turns every branch on: a new recorded suite, `LifecycleBranchesSpec`, runs each branch through the code, its
   runs of two instances on one API are checked as the instance under test sees them, and a `setProvider` a run saw
   refused is checked against the guard that refuses it. New reject fixtures show each new guard's run.
+- **A test for a rollback refused because the previous provider's shutdown is queued** (#1207, test-only). No test
+  failed when a rollback stopped refusing such a provider, which the SDK then closes while it serves.
+  `RollbackRefusedSpec` forces both orders: a provider the library wraps, owed the SDK's shutdown, and a provider the
+  user registered, which another swap is moving off.
 - **The registry model takes the branches the fixes from its last bug hunt live in** (#1113, test-only).
   `formal/registry/Registry.tla` gains, behind a new constant `Branches`, the SDK running the shutdown of a replaced
   provider later than the swap or build that replaced it, an API built on again after its owner tore it down, with the
@@ -50,6 +66,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   close leaves the reused API alone. `mutants.py` puts each fix's guard back out and requires a property to fail.
   `Registry.cfg` checks all three branches on every pull request. A new recorded suite, `RegistryBranchesSpec`, runs
   them through the code.
+
+### Changed
+
+- **`zio-openfeature-extras` no longer depends on zio-cache** (#1222). `CachingProvider` has a small cache of its own,
+  and no public signature changes. An application that uses zio-cache and got it only through this module has to declare
+  it. **Behaviour change:** an `OutOfMemoryError` from a provider inside `CachingProvider` now reaches a caller that uses
+  the Java SDK directly, instead of ending the JVM; through `FeatureFlags` it stays fatal.
 
 ### Fixed
 
@@ -66,6 +89,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   close repeated the teardown, so a layer built on the API after the shutdown, as the docs advise, went `NotReady` for
   good, and a provider bound on it directly was shut down. An owner now tears its API down once, by its shutdown or its
   scope close, whichever comes first.
+- **A duration longer than `Duration.Infinity` (about 292 years) now means the same as `Duration.Infinity`** (#1224),
+  in core, the circuit breaker, OFREP and Optimizely. Such a value, written to mean "never", used to fail with
+  `ArithmeticException: long overflow` where it was used: `booleanOrDefault` could serve the default for a huge
+  `evaluationTimeout`, and a huge OFREP `requestTimeout` could leave requests waiting. A config still reads back what
+  it was given.
+- **A `CircuitBreakerProvider` announces a circuit that a state poll opens or closes** (#1233). It sends
+  `PROVIDER_STALE` when a poll opens the circuit, also for a polled `ERROR` or `FATAL`, and `PROVIDER_READY` when a poll
+  closes it; before, the status could stay `Ready` over a circuit that rejected every read, or stay `Stale` or `Error`
+  after it had closed. The poll at the end of `initialize()` announces nothing over a chain, whose own status the client
+  gets. The provider's next event with the status a poll has just announced is not passed on. A poll's
+  answer that is older than an event or an `initialize()` is dropped. One poll runs at a time, so
+  `stateCheckInterval = Duration.Zero` no longer polls on a call made while another call's poll runs, and a circuit that
+  failures opened is not polled.
+- **A provider's `getState()` that hangs no longer holds up a read through `CircuitBreakerProvider`** (#1235). With a
+  finite `evaluationTimeout` the state poll runs on another thread, and the call that polls waits for it no longer than
+  that; the other calls do not wait. An answer that comes later still counts. `initialize()` waits no longer for its own
+  poll either. `getState()` therefore no longer sees the caller's thread-locals, as an evaluation does not. With
+  `Duration.Infinity` the caller's thread still polls, without a limit.
 - **Joining another request's fiber no longer takes over its transaction or scoped context** (#1159). A fiber that
   joined a fiber forked in another request's transaction or `withContext` block was then evaluated with that request's
   targeting and overrides, recorded its reads there, or stayed in a transaction that nothing ended. With a registry
@@ -75,6 +116,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to emit in one step and handed the emission to its ordered lane in another, so under a concurrent call or delegate
   event an emission decided earlier could reach the lane later: a READY decided on a closed circuit could land after
   the STALE or ERROR that opened it. Each emitting transition now decides and enqueues under one lock.
+- **A `CircuitBreakerProvider` starts afresh on `initialize()`, and says which status it came up with** (#1229,
+  #1234). A circuit that a failed `initialize()`, an `ERROR` or `STALE` event, a state poll or failed evaluations had
+  opened stayed open after a successful `initialize()`, so a provider that was `Ready` rejected every read. It now
+  closes, unless the provider has reported a problem since the call began or reads unhealthy afterwards, and then the
+  status says so: it was `Ready` over an open circuit. An asynchronous build or a `setProvider` to such a breaker now
+  starts `Error` or `Fatal` after the provider's `ERROR` event and `Stale` after a state poll; a registry's `getClient`
+  fails after an `ERROR` event; and a synchronous build of a chain with a member whose provider sent `ERROR` while it
+  started now fails.
 - **Installing a shut-down `CachingProvider` or `CircuitBreakerProvider` again now fails with `FatalError`** (#1141).
   Such a wrapper's event lane and emitter were already closed, so it served without its delegate's events, initialized
   the delegate again and never shut it down again. `initialize()` after `shutdown()` now refuses, the instance keeps
@@ -108,6 +157,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to the SDK, was written into the new registration after its re-initialization set READY, so the provider stayed
   `Error`. A READY, STALE or ERROR reported under a registration a later binding replaced is now dropped; a
   configuration change is still delivered.
+- **A provider's status from before a failed swap no longer changes it after the rollback** (#1205). An ERROR, FATAL or
+  STALE the previous provider had reported, but its emitter had not yet delivered, was applied after the rollback had
+  initialized it again. A status now counts only if no later `initialize()` had started when it was reported, so the
+  registry's retry of a failed `initialize()` drops an earlier one too. A provider whose event channel something else
+  has taken now fails its `initialize()`.
 - **An event a provider reported in an earlier cycle, or as the fallback `fromAcquireAsync` switched away from, no
   longer lands on the current registration** (#1138, #1135). The provider's emitter runs the library's event callback
   late, and the callback read the lane, the attempt and the last error message when it ran, so an ERROR from before a
@@ -115,6 +169,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Error`. The callback is now bound to the cycle and the delegate it was attached for, checked and enqueued under the
   wrapper's lock, and a new cycle attaches a fresh one even when the last cycle's shutdown still runs. An event an
   earlier cycle's lane still holds when the next `initialize()` enters is dropped rather than emitted.
+- **A `multiProvider` chain's events reach its owner in the order the chain made them, and none after the chain is over**
+  (#1193). Each event was handed to a thread pool, so two status changes made close together could arrive swapped and
+  leave the slot on the older one, and one still on its way could reach the owner after the chain was shut down or
+  initialized again. A chain now sends its events one at a time, and `shutdown()` and `initialize()` wait up to
+  3 seconds for the one on its way. A queued configuration change is still delivered when a failed `setProvider` rolls
+  back to the chain (`docs/providers.md`).
 - **A provider event that arrives between a registration's binding and the SDK's init task no longer costs that
   registration its `initialize()`** (#1136). The SDK calls `initialize()` only if the new registration is still
   `NOT_READY` when its task runs, so a READY the provider reported from its own thread in that window made the SDK
@@ -138,6 +198,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   layer's release return, while that release still ran. The attempt's caller now does the release, before the next
   attempt, the outcome or the layer's release, and the attempt fails with `verify`'s or `acquire`'s own error
   (`docs/providers.md`).
+- **A `LinkageError` or `StackOverflowError` from a provider's `getState()` no longer reaches the application** (#1236).
+  `CircuitBreakerProvider` threw it from flag reads, once per `stateCheckInterval`; it now opens the circuit, as an
+  exception does. A synchronous build whose `getState()` overflows its stack now fails with that error instead of
+  exiting the JVM, and a switch to such a provider goes through.
+- **A `fromAcquireAsync` layer now initializes the acquired provider and the fresh fallback for its domain** (#1206).
+  The library initialized the composed stack with `initialize(context)`, so a domain-scoped provider set itself up as
+  if for the default client. It now calls `initialize(context, domain)`, with `null` without a domain, as the SDK
+  does. **Behaviour change:** a provider that overrides only the two-argument `initialize` is now initialized when
+  `compose` returns it bare; an error it throws there ends in `Failed` with the fallback serving, where the state was
+  `Live`.
 - **A transaction keeps one value per flag and kind of read** (#1156, #1157). Two fibers that read a key at the same
   time could each be served their own provider answer, and a read of a key as another type replaced the value already
   cached for it, so a later read could get a different one. The first value recorded now wins: the other read is served
@@ -155,11 +225,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   refused, and the chain's `initialize()` fails. A member that was initializing at the shutdown and came up all the same
   was out of reach of every later `shutdown()`; the next one now shuts it down. A failed `initialize()` also no longer
   shuts down the members of one that started after it (`docs/providers.md`).
+- **A second `shutdown()` of a `multiProvider` chain waits for its members** (#1191). It returned at once while an
+  earlier call, or the cleanup of a failed start, was still shutting them down. `fromAcquireAsync` could then close the
+  `Scope` holding a member's resources under a member still using them, when `initTimeout` passed or the layer was
+  released meanwhile. Every call now returns once no member is still shutting down, and an interrupt of a waiting call
+  reaches the members it waits for. A build or acquire whose chain is slow to shut down therefore reports its failure
+  later, bounded as any provider's shutdown is (`docs/providers.md`).
+- **Callers that share a `CachingProvider` call no longer remove each other's entries, and an interrupt no longer
+  spoils the cache** (#1212, #1213, #1216, #1217). A caller sharing a `DEFAULT` answer or a failure dropped the next
+  caller's running lookup, which caused extra provider calls. An interrupted caller could leave a `DEFAULT` or error
+  answer cached, got a raw `InterruptedException`, lost its interrupt flag, or, on a `scoped` wrapper, stayed blocked.
+  Now only the caller that made a call drops its entry, the provider's answer reaches its caller with the flag still
+  set, and an interrupted waiter gets an `OpenFeatureError` at once. **Behaviour changes:** a shared `DEFAULT` answer
+  has reason `DEFAULT` instead of `CACHED`, and a caller no longer shares an error-code answer but evaluates once
+  itself.
 - **A shutdown or retirement during `fromAcquireAsync` construction is no longer reported as a `setProvider`
   replacement** (#1126). When the instance was shut down, or retired by its API's owner, before the switch, the
   state became `Failed` and `onConstructionError` ran with "provider replaced by setProvider", a call nobody made.
   The cause is now `ProviderSwapFailed(ProviderNotReady(NotReady))`, which a callback can match to skip its own
   shutdown. A user `setProvider` that wins the switch is reported as before (`docs/providers.md`).
+- **A provider swapped back in inside a new chain or wrapper is no longer closed by its previous `shutdown()`**
+  (#1192). Only the object passed in was checked, so a new `multiProvider` or `CachingProvider` around a provider whose
+  earlier `shutdown()` was still running or still owed was installed and then closed under it, with the status `Ready`.
+  Swaps and builds now look inside the library's own wrappers: they wait up to 3 s (`fromAcquireAsync` up to
+  `initTimeout`), then fail with a retryable error. A wrapper you wrote stays opaque (`docs/providers.md`).
+- **A status a member reported before a `multiProvider` chain was initialized again no longer changes the chain's new
+  status** (#1195). An `ERROR`, `FATAL` or `STALE` still on its way when a failed `setProvider` rolled back to the
+  chain, or a registry retried it, was applied to the healthy chain and stayed until that member reported again; after a
+  `FATAL` every evaluation failed until the next `setProvider`. A late configuration change is still forwarded, unless
+  the chain was shut down in between (`docs/providers.md`).
+- **An answer a provider gives while `CachingProvider` shuts it down is no longer served afterwards** (#1214). The
+  cache was cleared before the provider's `shutdown()`; it is now cleared after it has returned or thrown, so entries
+  from before the shutdown are still served while it runs. An interrupted thread no longer keeps `shutdown()` from the
+  provider.
+- **A very long finite `ttl` no longer makes every `CachingProvider` evaluation fail** (#1218). A `ttl` such as
+  `Long.MaxValue.seconds` threw `long overflow` and left callers sharing the lookup unanswered. A `ttl` longer than
+  `Duration.Infinity` now counts as `Duration.Infinity`.
 - **A provider whose `shutdown()` never returns no longer keeps the other members of a `multiProvider` chain from
   shutting down** (#1125). The chain shut its members down one after another on the caller's thread, so a hung real
   provider kept `fromAcquireAsync`'s fresh fallback, the next member of the default compose, from ever being shut
@@ -183,6 +284,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a `Scope` of its own, as `acquire`'s provider does, closed after the stack holding it is shut down: right away for a
   stack that does not make it into service, at layer release for the one that does, whether or not the instance
   owns its API (`docs/providers.md`).
+- **A registry no longer initializes a `multiProvider` chain again after a member failed with `PROVIDER_FATAL`**
+  (#1199). The member's failure reached the SDK inside an `ExecutionException`, so the chain was `Error` rather than
+  `Fatal`, and every `getClient` ran the member's `initialize()` again. **Behaviour change:** a chain that fails to start
+  throws the member's own exception (the first fatal one, or else the first failure, with the others suppressed), so
+  code that calls `initialize()` itself or reads `onConstructionError` no longer sees an `ExecutionException`. A
+  registry no longer retries a chain with a fatal member, and an async build of one is `Fatal` instead of `Error`.
+- **A `multiProvider` chain shut down while it initializes no longer ends `Ready`** (#1189). Its `initialize()` carried
+  on and reported `Ready` over members that were shut down, so a build retried after its `initTimeout` could serve that
+  chain. A member it attached to after the shutdown kept its event channel taken, so a build on that member alone was
+  refused, and a new chain over it got none of its events. The overtaken `initialize()` now fails, and every channel is
+  released. The SDK logs that failure as an error, as for any provider (`docs/providers.md`).
 - **A build on a provider whose evicted registration is still attached is refused instead of starting a second
   `initialize()`** (#1123). The refusal of a build on a provider still initializing that no slot holds exempted a
   provider the SDK still held attached, as if a slot the library cannot see held it. The SDK's queued `shutDownOld`
@@ -265,6 +377,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   between was never retired: it bound, reported `Ready`, and on the global API went on to answer with the next owner's
   provider. Such a build now fails with an `IllegalStateException` before it binds anything; build again once the
   owner's shutdown has returned.
+- **A `multiProvider` chain takes into account what a started member reports while another one still initializes**
+  (#1194). Such a report was lost, and the chain came up `Ready` over a member in `ERROR`, `FATAL` or `STALE`. **A sync
+  build of a chain can therefore fail where it used to start**: it does when a member is in `ERROR` or `FATAL` once the
+  last one has started, with that member's message, as a single provider's build does. Use `fromProviderAsync` to start
+  anyway: the status is `Error` and recovers with the member. A registry's `getClient` fails in the same way, and the
+  next one initializes the chain again. So does the start of a `fromAcquireAsync` layer whose fallback is such a chain:
+  give it a fallback that cannot fail. A configuration change reported during the start is
+  delivered too, and the async build's `initTimeout` no longer stops a provider that has initialized and then reported
+  an error (`docs/providers.md`).
 - **A provider shut down before its queued `initialize()` started is no longer initialized afterwards.** A swap that
   timed out while the SDK still held its provider's `initialize()` unstarted left that call queued. When the swap after
   it failed, or succeeded, the provider was shut down first, by the library or by the SDK, and the queued call then
@@ -288,6 +409,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   provider's name. Every READY, ERROR, STALE and configuration change from the chain then went out under its real
   name and was dropped as another provider's, so the status never followed it. A wrapper now has no name while the
   provider it wraps has none, at any depth. Introduced in 2.2.1 (#984).
+- **A `CircuitBreakerProvider` no longer counts an interrupted caller as a failure of its provider** (#1221). Five
+  cancelled calls in a row opened the circuit for every caller, and the interrupted caller lost its interrupt flag. An
+  interrupted call now leaves the failure count and the circuit as they are, and a probe it cuts short frees its slot.
+  With a finite `evaluationTimeout` the caller gets a `GeneralError` (`Evaluation was interrupted`, a new message) at
+  once, also through `scoped`, and an already interrupted caller no longer reaches the provider. With
+  `Duration.Infinity` a failure on an interrupted thread is not counted, and an `OutOfMemoryError` from the provider
+  now reaches a caller that uses the SDK directly instead of ending the JVM.
 - **The metrics hooks report one evaluation once** (#1168). When a hook registered before `FeatureHook.metrics` or
   `metricsDetailed` died in `after`, one evaluation was reported as a success and then as a failure. A success was also
   reported for an evaluation interrupted in another hook's `after`, and a success callback that threw was called again
@@ -344,6 +472,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that relied on the overrides, cached values or the transaction's `context` no longer gets them, for example in a test
   that forks a service in the block and lets the block end. Keep the block open, or set the flag on the provider
   (`docs/transactions.md`).
+- **`CachingProvider` no longer keeps the context of every read whose answer it does not cache** (#1222). A `DEFAULT`
+  answer, an error code or a failure left the cache key and the evaluation context, user attributes included, reachable
+  until more than `maxEntries` entries were kept, so one missing flag read often grew the heap without limit. Removed
+  and expired entries now leave nothing behind.
 - **A circuit breaker made with `CircuitBreakerProvider.scoped` answers as soon as its delegate does.** Since 2.0.0
   every call through it took the full `evaluationTimeout`, and a hung provider was not bounded. The same held in
   uninterruptible regions, such as a finalizer or the `acquire` of a resource, for flag reads and `awaitReady`, and a

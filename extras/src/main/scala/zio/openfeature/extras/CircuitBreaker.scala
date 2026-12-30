@@ -125,6 +125,7 @@ private[extras] object GateResult {
   *   - '''Any → Open''': via `trip()` (external signal)
   *   - '''Open(External or Polled) → Closed''': via `reset()` (external recovery)
   *   - '''Open(External or Polled) → Half-Open''': via `transitionToHalfOpen()` (stale signal)
+  *   - '''Any → Closed''': via `restart()` (the delegate has just been initialized)
   *
   * Every transition starts a new epoch. Outcomes recorded with the [[CircuitBreaker.Permit]] a call was admitted under
   * only count while the circuit is still in that epoch, so a slow call admitted earlier cannot close, re-open or free
@@ -375,6 +376,17 @@ final class CircuitBreaker private[extras] (
       }
     }
     didClose
+  }
+
+  /** Close the circuit, whatever opened it, and forget its failures: the delegate has just been initialized. Always a
+    * new epoch, so the outcome of a call admitted before counts for nothing, on a closed circuit too.
+    */
+  private[extras] def restart(): Unit = {
+    var done = false
+    while (!done) {
+      val state = stateRef.get()
+      done = stateRef.compareAndSet(state, transition(state, Closed, failures = 0))
+    }
   }
 
   /** Transition to half-open state (e.g., for stale delegate). Only from a circuit the delegate's own signal opened

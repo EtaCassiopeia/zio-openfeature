@@ -119,6 +119,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to emit in one step and handed the emission to its ordered lane in another, so under a concurrent call or delegate
   event an emission decided earlier could reach the lane later: a READY decided on a closed circuit could land after
   the STALE or ERROR that opened it. Each emitting transition now decides and enqueues under one lock.
+- **A `CircuitBreakerProvider` starts afresh on `initialize()`, and says which status it came up with** (#1229,
+  #1234). A circuit that a failed `initialize()`, an `ERROR` or `STALE` event, a state poll or failed evaluations had
+  opened stayed open after a successful `initialize()`, so a provider that was `Ready` rejected every read. It now
+  closes, unless the provider has reported a problem since the call began or reads unhealthy afterwards, and then the
+  status says so: it was `Ready` over an open circuit. An asynchronous build or a `setProvider` to such a breaker now
+  starts `Error` or `Fatal` after the provider's `ERROR` event and `Stale` after a state poll; a registry's `getClient`
+  fails after an `ERROR` event; and a synchronous build of a chain with a member whose provider sent `ERROR` while it
+  started now fails.
 - **Installing a shut-down `CachingProvider` or `CircuitBreakerProvider` again now fails with `FatalError`** (#1141).
   Such a wrapper's event lane and emitter were already closed, so it served without its delegate's events, initialized
   the delegate again and never shut it down again. `initialize()` after `shutdown()` now refuses, the instance keeps
@@ -253,6 +261,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   chain, or a registry retried it, was applied to the healthy chain and stayed until that member reported again; after a
   `FATAL` every evaluation failed until the next `setProvider`. A late configuration change is still forwarded, unless
   the chain was shut down in between (`docs/providers.md`).
+- **An answer a provider gives while `CachingProvider` shuts it down is no longer served afterwards** (#1214). The
+  cache was cleared before the provider's `shutdown()`; it is now cleared after it has returned or thrown, so entries
+  from before the shutdown are still served while it runs. An interrupted thread no longer keeps `shutdown()` from the
+  provider.
 - **A very long finite `ttl` no longer makes every `CachingProvider` evaluation fail** (#1218). A `ttl` such as
   `Long.MaxValue.seconds` threw `long overflow` and left callers sharing the lookup unanswered. A `ttl` longer than
   `Duration.Infinity` now counts as `Duration.Infinity`.

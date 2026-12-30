@@ -48,8 +48,9 @@ The ghosts are `generation`, the transitions so far, `probesInFlight`, `staleOut
 | `AtMostOneProbe` | invariant | At most one probe occupies the half-open slot, counting a dead one, and the slot is occupied exactly while the circuit says `probing`. **The takeover rule:** a grant on an occupied slot is legal only once the occupant's `probeTimeout` has passed, and it replaces the occupant. The occupant may still be running, but its permit is of an earlier epoch, so at most one running probe's outcome can count |
 | `StaleOutcomeIgnored` | invariant | An outcome whose permit is from an earlier state changes nothing (`staleOutcomesApplied = 0`) |
 | `StaleFlag` | invariant | An open circuit is stale exactly when a stale trip opened it and no worse trip has landed since. A stale trip never raises the flag on a circuit that is already open |
-| `ReasonRespected` | action property | The code's rules. `Open(Failures)` never closes. `Open(External)` closes only through an event READY, never a polled one. A step to half-open from open is either a probe after `resetTimeout`, or `transitionToHalfOpen`, and the latter never from `Failures`. An open circuit's reason changes only from `Polled` to `External` |
+| `ReasonRespected` | action property | The code's rules, a `restart` apart. `Open(Failures)` never closes. `Open(External)` closes only through an event READY, never a polled one. A step to half-open from open is either a probe after `resetTimeout`, or `transitionToHalfOpen`, and the latter never from `Failures`. An open circuit's reason changes only from `Polled` to `External` |
 | `InterruptTeachesNothing` | action property | Recording a call its caller interrupted only clears `probing` under a current permit, and changes nothing under a stale one |
+| `RestartCloses` | action property | A `restart` leaves the circuit closed with no failures, whatever it found. That it starts a new epoch is `StaleOutcomeIgnored`'s: an outcome admitted before it changes nothing |
 | `SlotFreed` | under fairness | `Probing ~> ~Probing`: a dead probe cannot pin the breaker |
 
 The three configurations share the model:
@@ -78,6 +79,8 @@ statement violated. A race that became unreachable would leave its property hold
 | A reset meets a circuit that failures opened | `ResetNeverMeetsFailures` |
 | A caller takes over an occupied slot | `NoTakeover` |
 | Probes close the circuit | `ProbesNeverClose` |
+| A restart meets a circuit that failures opened | `RestartNeverMeetsFailures` |
+| A restart meets a running probe | `RestartNeverMeetsProbe` |
 | A stale event takes over a stale poll (`Signals.cfg`) | `PollNeverHandsOverStale` |
 
 `mutants.py` puts in each bug the design excludes:
@@ -98,6 +101,8 @@ statement violated. A race that became unreachable would leave its property hold
 | `transitionToHalfOpen` moves a circuit that failures opened | `ReasonRespected` | `CircuitBreaker.cfg` |
 | A worse trip does not clear stale | `StaleFlag` | `Signals.cfg` |
 | The event takeover keeps stale if either was stale | `StaleFlag` | `Signals.cfg` |
+| `restart` leaves a circuit that failures opened | `RestartCloses` | `CircuitBreaker.cfg` |
+| `restart` keeps the epoch | `StaleOutcomeIgnored` | `CircuitBreaker.cfg` |
 
 `recordReachable` not freeing the slot is deliberately not in that list. Under that bug each reachable probe leaves the
 slot wedged, the next caller takes it over and the epoch grows forever, so the state space is infinite and TLC does not
@@ -112,7 +117,8 @@ terminate.
   the config, not a gap in the model: see `evaluationTimeout` in `CircuitBreakerProviderConfig`'s ScalaDoc.
 - **The provider wrapper.** `CircuitBreakerProvider`'s event plumbing, its evaluation timeout and its error
   classification are not modelled. Signals arrive in any order, at any time. An outcome is a success, a reachable answer, a
-  failure or an interrupted call, or there is none because the caller died.
+  failure or an interrupted call, or there is none because the caller died. When the wrapper restarts the circuit, and when it
+  trips it again right after, is not modelled either: a restart is one more signal.
 - **The permit-less API.** `recordSuccess()`, `recordReachable()` and `recordFailure()` without a permit apply to whatever
   the current state is, by contract. Only direct use of the engine reaches them, so the model records with permits.
 - **The returned booleans.** `didClose` and `didOpen` drive the wrapper's emissions, and are not modelled.
@@ -138,8 +144,9 @@ sbt "-Dzof.breaker.behaviours=/tmp/breaker-behaviours,formal/circuitbreaker/mbt-
 set, when it fails.
 
 `mbt-regressions/` holds the shortest behaviours that reach each case a random walk reaches only by luck (the probes
-that close the circuit, a takeover, a reset that meets `Open(Failures)`, an interrupted call), written by `targets.py`, plus any behaviour that
-once failed the replay. They are replayed on every run.
+that close the circuit, a takeover, a reset that meets `Open(Failures)`, an interrupted call, a restart of
+`Open(Failures)`, an outcome a restart made late), written by `targets.py`, plus any behaviour that once failed the
+replay. They are replayed on every run.
 
 **What stays out of reach.**
 

@@ -45,6 +45,9 @@ final case class StackState(
 
   /** The state with the per-evaluation fields cleared. */
   def settled: StackState = copy(stalled = None, abandoned = None)
+
+  /** The state once `initialize()` has returned: every breaker starts it with a closed circuit. */
+  def initializedAgain: StackState = copy(breakerFailures = Map.empty, breakerOpen = Set.empty)
 }
 
 object StackState {

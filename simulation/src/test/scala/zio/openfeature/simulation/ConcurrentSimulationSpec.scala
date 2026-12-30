@@ -297,9 +297,14 @@ object ConcurrentSimulationSpec extends ZIOSpecDefault {
       // shut down or closed meanwhile (`closed`), which shuts it down itself.
       release = (p: Pending, closed: Boolean) =>
         for {
-          base <- settledShuts.get.map(_.collectFirst { case (b, m) if b eq p.replaced => m }.getOrElse(Map.empty))
-          early = p.replaced.leaves.toList.collect {
-            case (id, l) if l.shutdowns.get() != base.getOrElse(id, 0) => l.name
+          base <- settledShuts.get.map(_.collectFirst { case (b, m) if b eq p.replaced => m })
+          // No count was taken for a stack whose own initialize() still stalls: a part of it that has failed shuts its
+          // leaves down itself, once.
+          failed = Spec.failedParts(p.replaced.spec)
+          early  = p.replaced.leaves.toList.collect {
+            case (id, l)
+                if base.fold(l.shutdowns.get() > (if (failed(id)) 1 else 0))(l.shutdowns.get() != _.getOrElse(id, 0)) =>
+              l.name
           }
           // Read after the counts: a shutdown that started meanwhile shut the replaced stack down itself.
           sa <- shutAt.get

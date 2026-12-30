@@ -110,6 +110,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   answer that is older than an event or an `initialize()` is dropped. One poll runs at a time, so
   `stateCheckInterval = Duration.Zero` no longer polls on a call made while another call's poll runs, and a circuit that
   failures opened is not polled.
+- **A provider's `getState()` that hangs no longer holds up a read through `CircuitBreakerProvider`** (#1235). With a
+  finite `evaluationTimeout` the state poll runs on another thread, and the call that polls waits for it no longer than
+  that; the other calls do not wait. An answer that comes later still counts. `initialize()` waits no longer for its own
+  poll either. `getState()` therefore no longer sees the caller's thread-locals, as an evaluation does not. With
+  `Duration.Infinity` the caller's thread still polls, without a limit.
 - **Joining another request's fiber no longer takes over its transaction or scoped context** (#1159). A fiber that
   joined a fiber forked in another request's transaction or `withContext` block was then evaluated with that request's
   targeting and overrides, recorded its reads there, or stayed in a transaction that nothing ended. With a registry

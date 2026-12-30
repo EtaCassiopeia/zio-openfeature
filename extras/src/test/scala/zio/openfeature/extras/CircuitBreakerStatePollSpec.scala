@@ -99,6 +99,15 @@ object CircuitBreakerStatePollSpec extends ZIOSpecDefault {
 
   private val hourly = everyRead.withStateCheckInterval(1.hour)
 
+  private val bounded = everyRead.withEvaluationTimeout(500.millis)
+
+  // How long the body took, with what it returned.
+  private def timed[A](body: => A): (A, Duration) = {
+    val start  = java.lang.System.nanoTime()
+    val result = body
+    (result, Duration.fromNanos(java.lang.System.nanoTime() - start))
+  }
+
   private def evaluate(cb: CircuitBreakerProvider): Boolean =
     scala.util.Try(cb.getBooleanEvaluation("flag", false, ctx)).isSuccess
 
@@ -390,6 +399,138 @@ object CircuitBreakerStatePollSpec extends ZIOSpecDefault {
         r.delegate.stale()
         val all = r.sent()
         assertTrue(opened == List(Stale), all == List(Stale, Stale))
+      }
+    },
+    suite("a getState() that hangs")(
+      test("holds only the call that polls, for the timeout, and is not called again") {
+        ZIO.attemptBlocking {
+          val r                = recorded(bounded)
+          val before           = r.delegate.polls.get()
+          val hold             = r.delegate.holdNextPoll(ProviderState.READY)
+          val (first, waited)  = timed(evaluate(r.cb))
+          val (others, passed) = timed(List.fill(20)(evaluate(r.cb)))
+          val polled           = r.delegate.polls.get() - before
+          hold.release.countDown()
+          assertTrue(
+            first,
+            waited >= bounded.evaluationTimeout,
+            others.forall(identity),
+            passed < 5.seconds,
+            polled == 1
+          )
+        }
+      },
+      test("opens the circuit with an ERROR that comes after the timeout, announced once") {
+        ZIO.attemptBlocking {
+          val r      = recorded(bounded)
+          val hold   = r.delegate.holdNextPoll(ProviderState.ERROR)
+          val served = evaluate(r.cb)
+          val closed = r.cb.breaker.isClosed
+          r.delegate.reports(ProviderState.ERROR)
+          hold.release.countDown()
+          val opened = eventually(r.cb.breaker.isOpen)
+          val after  = List.fill(3)(evaluate(r.cb))
+          val all    = r.sent()
+          assertTrue(served, closed, opened, after == List(false, false, false), all == List(Stale))
+        }
+      },
+      test("leaves a circuit a poll opened to its probe, and the other calls are rejected at once") {
+        ZIO.attemptBlocking {
+          val r = recorded(bounded)
+          r.delegate.reports(ProviderState.ERROR)
+          val opened             = !evaluate(r.cb)
+          val hold               = r.delegate.holdNextPoll(ProviderState.ERROR)
+          val held               = evaluate(r.cb)
+          val (rejected, passed) = timed(List.fill(20)(evaluate(r.cb)))
+          r.ticker.advance(bounded.resetTimeout)
+          val probed = evaluate(r.cb)
+          val closed = r.cb.breaker.isClosed
+          val all    = r.sent()
+          hold.release.countDown()
+          assertTrue(
+            opened,
+            !held,
+            rejected.forall(!_),
+            passed < 5.seconds,
+            probed,
+            closed,
+            all == List(Stale, Ready)
+          )
+        }
+      },
+      test("holds an initialize() for the timeout, which polls afresh, and its late answer is announced") {
+        ZIO.attemptBlocking {
+          val r           = recorded(bounded)
+          val older       = r.delegate.holdNextPoll(ProviderState.READY)
+          val _           = evaluate(r.cb)
+          val before      = r.delegate.polls.get()
+          val own         = r.delegate.holdNextPoll(ProviderState.ERROR)
+          val (_, waited) = timed(r.initialize())
+          val polled      = r.delegate.polls.get() - before
+          val closed      = r.cb.breaker.isClosed
+          own.release.countDown()
+          val opened = eventually(r.cb.breaker.isOpen)
+          val all    = r.sent()
+          older.release.countDown()
+          assertTrue(waited < 5.seconds, polled == 1, closed, opened, all == List(Stale))
+        }
+      },
+      test("does not hold a shutdown()") {
+        ZIO.attemptBlocking {
+          val r           = recorded(bounded)
+          val hold        = r.delegate.holdNextPoll(ProviderState.ERROR)
+          val _           = evaluate(r.cb)
+          val (_, waited) = timed(r.cb.shutdown())
+          hold.release.countDown()
+          assertTrue(waited < 5.seconds)
+        }
+      },
+      test("lets an interrupted caller go at once, and its answer still counts") {
+        ZIO.attemptBlocking {
+          val r       = recorded(bounded.withEvaluationTimeout(1.minute))
+          val hold    = r.delegate.holdNextPoll(ProviderState.ERROR)
+          val outcome = new AtomicReference[Option[(String, Boolean)]](None)
+          val reader  = daemon("reader") {
+            val message =
+              scala.util.Try(r.cb.getBooleanEvaluation("flag", false, ctx)).fold(_.getMessage, _ => "served")
+            outcome.set(Some((message, Thread.currentThread().isInterrupted)))
+          }
+          val entered = hold.awaitEntered()
+          reader.interrupt()
+          reader.join(5000)
+          val seen = outcome.get()
+          hold.release.countDown()
+          val opened = eventually(r.cb.breaker.isOpen)
+          assertTrue(entered, seen == Some(("Evaluation was interrupted", true)), opened)
+        }
+      }
+    ),
+    test("an InterruptedException of the provider's own opens the circuit when the poll has a thread of its own") {
+      ZIO.attemptBlocking {
+        val r = recorded(bounded)
+        r.delegate.answer = () => throw new InterruptedException("the provider's own")
+        val read = evaluate(r.cb)
+        val flag = Thread.interrupted()
+        val all  = r.sent()
+        assertTrue(!read, !flag, all == List(Stale))
+      }
+    },
+    test(
+      "without a timeout the caller's thread polls, and an OutOfMemoryError reaches it and does not end the polling"
+    ) {
+      ZIO.attemptBlocking {
+        val r      = recorded()
+        val poller = new AtomicReference[Option[Thread]](None)
+        r.delegate.answer = () => {
+          poller.set(Some(Thread.currentThread()))
+          throw new OutOfMemoryError("scripted")
+        }
+        val thrown =
+          try { val _ = r.cb.getBooleanEvaluation("flag", false, ctx); "none" }
+          catch { case e: OutOfMemoryError => e.getMessage }
+        r.delegate.reports(ProviderState.ERROR)
+        val read = evaluate(r.cb)
+        assertTrue(poller.get().contains(Thread.currentThread()), thrown == "scripted", !read, r.cb.breaker.isOpen)
       }
     },
     test("a chain with a serving fallback reads Stale when a poll opens a member's circuit") {

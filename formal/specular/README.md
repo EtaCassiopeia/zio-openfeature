@@ -26,9 +26,9 @@ Temporary, until the run is ported into `formal/<model>` (`acquire`, `lane`, `ev
 `lifecycle` (#1103) and `registry` (#1113) are ported, so their `spec/` and `harness/src/` are gone and their scenarios
 are `LifecycleBranchesSpec` in testkit and `RegistryBranchesSpec` in core. Their harness scripts need both, so rerun
 them from a checkout of `eefde76b` (`lifecycle`) or `4e204652` (`registry`).
-`multiprovider` is ported too: `formal/multiprovider` was written by hand, so its `spec/` is gone. Its harness reads
-`spec/`, so rerun it from a checkout of `c19dbcab`, whose chain is the one the run read; `harness/src/` stays here
-until `formal/multiprovider` records traces of its own:
+`multiprovider` is ported too: `formal/multiprovider` was written by hand and records traces of its own, so its `spec/`
+and `harness/src/` are gone, and its scenarios are the chain specs in core, `MultiProviderBranchesSpec` among them. Its
+harness scripts need both, so rerun them from a checkout of `c19dbcab`, whose chain is the one the run read.
 
 - `<model>/spec/` is the extension Specular generated on top of `formal/<model>`. It is held only as the input for the
   port, and the port's PR deletes it. After that, a rerun uses `--byom formal/<model>`. It holds generated files only;

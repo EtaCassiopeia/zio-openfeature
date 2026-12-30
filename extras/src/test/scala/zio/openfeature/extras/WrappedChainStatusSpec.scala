@@ -3,6 +3,7 @@ package zio.openfeature.extras
 import dev.openfeature.sdk.{
   EvaluationContext => OFEvaluationContext,
   EventProvider,
+  EventProviderAccess,
   FeatureProvider => OFFeatureProvider,
   ImmutableContext,
   Metadata,
@@ -135,6 +136,31 @@ object WrappedChainStatusSpec extends ZIOSpecDefault {
     },
     test("under both wrappers the status is Error, and Ready again with the member") {
       errorAndBack(p => breaker(cache(p)))
+    },
+    test("a CircuitBreakerProvider opens on a chain that came up in Error, and announces nothing over its status") {
+      val chain   = new Starting
+      val wrapper = breaker(chain.provider)
+      val sent    = new AtomicReference(List.empty[OFProviderEvent])
+      ZIO.scoped {
+        for {
+          _ <- ZIO.addFinalizer(ZIO.succeed(chain.release()) *> ZIO.attemptBlocking(wrapper.shutdown()).ignore)
+          _ <- ZIO.attempt(EventProviderAccess.attach(wrapper, (event, _) => sent.updateAndGet(event :: _): Unit))
+          initialize <- ZIO.attemptBlocking(wrapper.initialize(new ImmutableContext())).fork
+          _          <- chain.reportWhileStarting(OFProviderEvent.PROVIDER_ERROR)
+          _          <- initialize.join
+          opened = wrapper.breaker.currentState
+          // The wrapper sends its events in order, so anything the poll announced arrives before this one.
+          _     <- ZIO.attemptBlocking(chain.up.send(OFProviderEvent.PROVIDER_CONFIGURATION_CHANGED))
+          after <- ZIO
+            .succeed(sent.get())
+            .repeatUntil(_.contains(OFProviderEvent.PROVIDER_CONFIGURATION_CHANGED))
+            .timeout(5.seconds)
+          polled = opened match {
+            case CircuitState.Open(_, OpenReason.Polled, _) => true
+            case _                                          => false
+          }
+        } yield assertTrue(polled, after == Some(List(OFProviderEvent.PROVIDER_CONFIGURATION_CHANGED)))
+      }
     },
     test("a configuration change reported while the chain is initialized again clears the cache above it") {
       val chain   = new Starting

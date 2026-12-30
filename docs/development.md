@@ -287,13 +287,14 @@ workflow's path filters.
 | `formal/registry` | One API shared by several instances: a single owner tears it down, each registered provider is shut down exactly once, one client per domain | `Registry.cfg` | `formal/registry/README.md` |
 | `formal/lane` | `OrderedEmitter`, the lane the wrappers re-emit events through: slot writes follow the order of receipt, no deadlock with the SDK's lock, no dropped emission; and `ManagedProvider`'s hold on it, so no event reaches a new registration before the SDK's init task reads it | `Lane.cfg`, `Witness.cfg` | `formal/lane/README.md` |
 | `formal/acquire` | `fromAcquireAsync`'s hand-off of a provider from `acquire` to the switch against a layer release: every provider shut down once, before its resources close | `Acquire.cfg`, `AcquireShared.cfg`, `mutants.py` | [README](https://github.com/EtaCassiopeia/zio-openfeature/blob/main/formal/acquire/README.md) |
+| `formal/evaluation` | The evaluation path: transactions, forked fibers, hook stages, the hooks and contexts an evaluation is given, and the timed provider call | `CachePR.cfg` on a pull request and `Cache.cfg` on `main`, `Kinds.cfg`, `Interrupts.cfg`, `Fibers.cfg`, `Stages.cfg`, `TimedCall.cfg`, `mutants.py` | [README](https://github.com/EtaCassiopeia/zio-openfeature/blob/main/formal/evaluation/README.md) |
 | `formal/caching` | `CachingProvider`: an invalidation holds against every order of lookup and write-back, a failed or `DEFAULT` result is not kept, a caller is not handed another lookup's failure | `Caching.cfg` | `formal/caching/README.md` |
 | `formal/circuitbreaker` | The circuit breaker's lock-free state machine: at most one half-open probe, stale outcomes ignored, a dead probe's slot freed | `CircuitBreaker.cfg`, `Signals.cfg`, `Liveness.cfg` | `formal/circuitbreaker/README.md` |
 | `formal/multiprovider` | One multi-provider chain: overlapping `initialize()` and `shutdown()`, its members' calls and status events, over repeated cycles. No member's `shutdown()` overlaps another call of it, none starts after a shutdown, and nothing of a cycle reaches the owner after it | `Calls.cfg`, `Faults.cfg`, `Cycles.cfg`, `Shutdowns.cfg`, `OwnerWaits.cfg`, `Events.cfg`, `EventOrder.cfg`, `Hangs.cfg` (liveness), `mutants.py` | [README](https://github.com/EtaCassiopeia/zio-openfeature/blob/main/formal/multiprovider/README.md) |
 
-The lifecycle, registry, lane, acquire, caching, breaker and multi-provider models also have a `mutants.py` that puts each
-fixed bug back into the model and checks that a property catches it. The registry, lane, acquire, caching, breaker and
-multi-provider mutants run on every pull request; the lifecycle mutants run on `main` and by hand.
+The lifecycle, registry, lane, acquire, evaluation, caching, breaker and multi-provider models also have a `mutants.py` that
+puts each fixed bug back into the model and checks that a property catches it. The registry, lane, acquire, evaluation,
+caching, breaker and multi-provider mutants run on every pull request; the lifecycle mutants run on `main` and by hand.
 
 A pull request checks smaller bounds for the lifecycle model than `main` does. `LifecyclePR.cfg` allows one provider
 event and `Lifecycle.cfg` two, and the full bounds outgrew a pull request's wait: the pull request check takes about 14
@@ -314,10 +315,11 @@ job replays 20000 behaviours from a rotating seed.
 
 **Model coverage.** A trace check that accepts every run proves little if the runs never take some of the model's
 actions. So the recorded runs are also checked for what they cover: every action of the lifecycle model
-(`validate.py --actions`) and of the registry model (`--reached`), and every action under `Fix` of the acquire model
-(`--coverage`), must be taken by some accepted run. The shared parts are in `formal/tracecheck.py`; what fails, what is
-only reported and the lists of exceptions are in each model's README (`formal/lifecycle/README.md`, "Action coverage";
-`formal/acquire/README.md`; `formal/registry/README.md`, "Trace validation"). Each job writes its report to the job
+(`validate.py --actions`) and of the registry model (`--reached`), every action under `Fix` of the acquire model and
+every action of the multi-provider model but two that no record tells apart (`--coverage`) must be taken by some
+accepted run. The shared parts are in `formal/tracecheck.py`; what fails, what is only reported and the lists of
+exceptions are in each model's README (`formal/lifecycle/README.md`, "Action coverage"; `formal/acquire/README.md`;
+`formal/multiprovider/README.md`; `formal/registry/README.md`, "Trace validation"). Each job writes its report to the job
 summary of the `Formal model` workflow run: on a pull request that runs the workflow (one touching `formal/` or the
 code a model maps), on `main`, and nightly at ten times the simulation budget.
 

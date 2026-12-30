@@ -1,6 +1,6 @@
 package zio.openfeature.internal
 
-import dev.openfeature.sdk.{FeatureProvider => OFFeatureProvider}
+import dev.openfeature.sdk.{FeatureProvider => OFFeatureProvider, ProviderState}
 import zio._
 import zio.openfeature.ProviderStatus
 
@@ -15,6 +15,9 @@ import zio.openfeature.ProviderStatus
   * `OrphanedProviders`, the builds for the watchdog, the scope finalizer and the hand-off, and the registry.
   * `Evaluator` and `HookPipeline` never receive it, which keeps it off the evaluation path; `FeatureFlagsLive`'s
   * evaluation methods only delegate to the `Evaluator`.
+  *
+  * A multi-provider chain takes one too, for the steps of its `initialize()`, `shutdown()` and events, prefixed
+  * `Chain`, not for its evaluations. It reaches most of them holding its lock.
   */
 private[openfeature] trait LifecycleProbe {
   def at(point: LifecycleProbe.Point): UIO[Unit]
@@ -229,6 +232,62 @@ private[openfeature] object LifecycleProbe {
 
     /** The layer's release has shut down `owned`, what the library still owned, and closed the candidate. */
     final case class AcquireReleaseOwned(owned: Option[OFFeatureProvider]) extends Point
+
+    // The steps of one multi-provider chain (formal/multiprovider). `cycle` numbers the chain's initialization the step
+    // belongs to, `member` is a member's position, and `status` is the chain's status after the step. A point with a
+    // `status` is reached holding the chain's lock: a probe only records there.
+
+    /** `initialize()` took its cycle: a new one, or the running one (`joined`). */
+    final case class ChainBegin(cycle: Int, joined: Boolean, status: ProviderState) extends Point
+
+    /** A member's channel was taken for `cycle`: recorded as the chain's (`kept`), or released again, as `cycle` is
+      * over.
+      */
+    final case class ChainAttached(cycle: Int, member: Int, kept: Boolean, status: ProviderState) extends Point
+
+    /** A member was not attached: nothing to do, or the SDK `refused` a channel something holds. */
+    final case class ChainNotAttached(cycle: Int, member: Int, refused: Boolean, status: ProviderState) extends Point
+
+    /** The check before a member's `initialize()`: it is about to run, or `refused`. */
+    final case class ChainMemberStart(cycle: Int, member: Int, refused: Boolean, status: ProviderState) extends Point
+
+    /** A member's `initialize()` returned (`ok`) or threw. */
+    final case class ChainMemberReturned(cycle: Int, member: Int, ok: Boolean) extends Point
+
+    /** The chain noted a member's return. */
+    final case class ChainMemberNoted(cycle: Int, member: Int, status: ProviderState) extends Point
+
+    /** The last block of an `initialize()` whose members all started: it returns (`ok`), or a shutdown overtook it. */
+    final case class ChainInitEnd(cycle: Int, ok: Boolean, status: ProviderState) extends Point
+
+    /** A claim of member shutdowns, by `shutdown()`, by one looking `again` for members that came up, or by a `failed`
+      * `initialize()`, `interrupted` or not. It `ends` the cycle or not, and `members` are those it has to shut down.
+      */
+    final case class ChainClaim(
+      cycle: Int,
+      ends: Boolean,
+      members: List[Int],
+      failed: Boolean,
+      again: Boolean,
+      interrupted: Boolean,
+      status: ProviderState
+    ) extends Point
+
+    /** A member's `shutdown()` is about to run, or has `returned`. */
+    final case class ChainMemberShutdown(cycle: Int, member: Int, returned: Boolean, status: ProviderState)
+        extends Point
+
+    /** The lanes of cycles that are over are closed, by a round of member shutdowns or by an `initialize()`. */
+    final case class ChainLanesClosed(cycle: Int, round: Boolean) extends Point
+
+    /** A `shutdown()` is about to return or throw: no round it waits for is running. */
+    final case class ChainShutdownReturned(cycle: Int, status: ProviderState) extends Point
+
+    /** The callback of a member's event ran. `kind` is `CONFIG`, or the status the member reported. */
+    final case class ChainEvent(cycle: Int, member: Int, kind: String, status: ProviderState) extends Point
+
+    /** A cycle's lane checked an emission: it is `due`, or dropped. */
+    final case class ChainEmit(cycle: Int, kind: String, due: Boolean, status: ProviderState) extends Point
   }
 
   val none: LifecycleProbe = new LifecycleProbe {

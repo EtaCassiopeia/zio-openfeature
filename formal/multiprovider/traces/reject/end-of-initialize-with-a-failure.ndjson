@@ -1,0 +1,8 @@
+{"seq":0,"point":"Begin","arg":"","members":"1","twice":"false","nested":"false","stated":"false"}
+{"seq":1,"point":"ChainBegin","arg":"","cycle":"1","status":"NOT_READY","joined":"false"}
+{"seq":2,"point":"ChainLanesClosed","arg":"","cycle":"1","round":"false"}
+{"seq":3,"point":"ChainAttached","arg":"","cycle":"1","status":"NOT_READY","member":"0","kept":"true"}
+{"seq":4,"point":"ChainMemberStart","arg":"","cycle":"1","status":"NOT_READY","member":"0","refused":"false"}
+{"seq":5,"point":"ChainMemberReturned","arg":"","cycle":"1","member":"0","ok":"false"}
+{"seq":6,"point":"ChainInitEnd","arg":"","cycle":"1","status":"NOT_READY","ok":"true"}
+{"seq":7,"point":"End","arg":"","status":"NOT_READY","owner":"","up":"false","shutdowns":"","unmodelled":""}

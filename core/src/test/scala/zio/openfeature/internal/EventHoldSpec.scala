@@ -36,6 +36,13 @@ object EventHoldSpec extends ZIOSpecDefault {
       ProviderEvaluations.of(d, "STATIC")
     override def getObjectEvaluation(k: String, d: Value, c: OFEvaluationContext) = ProviderEvaluations.of(d, "STATIC")
 
+    /** Emits a configuration change naming `flag`, and waits as [[report]] does. */
+    def reportChange(flag: String): Task[Unit] =
+      ZIO.attemptBlocking {
+        val details = ProviderEventDetails.builder().flagsChanged(java.util.List.of(flag)).build()
+        emit(ProviderEvent.PROVIDER_CONFIGURATION_CHANGED, details).await()
+      }.unit
+
     /** Emits `event` and waits until the wrapper has received it: it is on the wrapper's lane then. */
     def report(event: ProviderEvent): Task[Unit] =
       ZIO.attemptBlocking(emit(event, ProviderEventDetails.builder().build()).await()).unit
@@ -69,21 +76,20 @@ object EventHoldSpec extends ZIOSpecDefault {
 
   def spec = suite("EventHoldSpec")(
     test("events reported while a binding's initialize() is queued reach the slot, in order, once it enters") {
-      val (delegate, wrapper, seen) = wrapped()
-      val _                         = bindHandingOver(wrapper)
+      val delegate = new Delegate
+      val wrapper  = ManagedProvider(delegate)
+      val flags    = new CopyOnWriteArrayList[String]()
+      EventProviderAccess.attach(wrapper, (_, d) => { flags.addAll(d.getFlagsChanged); () })
+      val _ = bindHandingOver(wrapper)
       for {
-        _      <- delegate.report(ProviderEvent.PROVIDER_READY)
-        _      <- delegate.report(ProviderEvent.PROVIDER_CONFIGURATION_CHANGED)
+        _      <- delegate.reportChange("first")
+        _      <- delegate.reportChange("second")
         _      <- settle
-        before <- ZIO.succeed(seenNow(seen))
+        before <- ZIO.succeed(flags.asScala.toList)
         _      <- ZIO.attemptBlocking(wrapper.initialize(new ImmutableContext()))
-        both   <- eventually(seen.size == 2)
+        both   <- eventually(flags.size == 2)
         _      <- ZIO.attemptBlocking(wrapper.shutdown())
-      } yield assertTrue(
-        before.isEmpty,
-        both,
-        seenNow(seen) == List(ProviderEvent.PROVIDER_READY, ProviderEvent.PROVIDER_CONFIGURATION_CHANGED)
-      )
+      } yield assertTrue(before.isEmpty, both, flags.asScala.toList == List("first", "second"))
     },
     test("a shutdown that cancels the queued initialize() drops the held events and stops the lane at once") {
       val (delegate, wrapper, seen) = wrapped()
@@ -185,15 +191,14 @@ object EventHoldSpec extends ZIOSpecDefault {
         _      <- ZIO.attemptBlocking(wrapper.shutdown())
       } yield assertTrue(marker, !seen.contains(ProviderEvent.PROVIDER_ERROR))
     },
-    test(
-      "a state event reported under a registration a later binding replaced is dropped; a configuration change is not"
-    ) {
+    test("a state event reported before a later initialize() entered is dropped; a configuration change is not") {
       val (delegate, wrapper, seen) = wrapped()
       val (first, second)           = (new AnyRef, new AnyRef)
       for {
         _       <- ZIO.succeed { wrapper.registered(first); wrapper.holdEventsForBind() }
         _       <- delegate.report(ProviderEvent.PROVIDER_ERROR)
         _       <- delegate.report(ProviderEvent.PROVIDER_CONFIGURATION_CHANGED)
+        _       <- ZIO.attemptBlocking(wrapper.initialize(new ImmutableContext()))
         _       <- ZIO.succeed { wrapper.registered(second); wrapper.releaseEvents() }
         _       <- delegate.report(ProviderEvent.PROVIDER_STALE)
         arrived <- eventually(seen.contains(ProviderEvent.PROVIDER_STALE))

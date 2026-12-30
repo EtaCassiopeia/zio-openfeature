@@ -25,7 +25,9 @@ import dev.openfeature.sdk.{
 }
 import dev.openfeature.sdk.exceptions.{FatalError, GeneralError, OpenFeatureError}
 import dev.openfeature.sdk.multiprovider.{MultiProvider, MultiProviderMetadata, Strategy => SdkStrategy}
+import zio.{Runtime, Unsafe}
 import zio.openfeature.MultiProviderStrategy
+import zio.openfeature.internal.LifecycleProbe.Point
 
 import scala.annotation.tailrec
 import scala.jdk.CollectionConverters._
@@ -59,15 +61,23 @@ import scala.util.Try
   * call is: a child that has not started when the chain is shut down is not initialized any more, and one that comes up
   * after that is shut down by the chain's next `shutdown()`. Unlike the SDK's, its `initialize()` fails with a member's
   * own exception, a fatal one before any other.
+  *
+  * `probe` records the steps of `initialize()`, `shutdown()` and the event paths for a test (`formal/multiprovider`);
+  * production passes [[LifecycleProbe.none]]. Most points are reached while the chain holds its lock, so that the order
+  * of the records is the order of the steps: a probe may only record there, never hold the thread or call the chain.
   */
 final private[openfeature] class LongAwareMultiProvider(
   providers: java.util.List[OFFeatureProvider],
-  strategy: MultiProviderStrategy.Strategy
+  strategy: MultiProviderStrategy.Strategy,
+  probe: LifecycleProbe
 ) extends MultiProvider(providers, MultiProviderStrategy.toSdk(strategy))
     with StatusAfterInit
     with ProviderWrapper {
 
   import LongAwareMultiProvider._
+
+  def this(providers: java.util.List[OFFeatureProvider], strategy: MultiProviderStrategy.Strategy) =
+    this(providers, strategy, LifecycleProbe.none)
 
   // The same defensive copy the super constructor makes; its own copy is private.
   private val children: java.util.List[OFFeatureProvider] =
@@ -123,7 +133,7 @@ final private[openfeature] class LongAwareMultiProvider(
     val cycle = beginCycle()
     try {
       // Before any member can report under this cycle: nothing of an earlier one arrives after that.
-      closeRetiredLanes()
+      closeRetiredLanes(cycle, round = false)
       attachMembers()
       initializeMembers(cycle, ctx, domain)
     } catch {
@@ -131,8 +141,14 @@ final private[openfeature] class LongAwareMultiProvider(
       // never those of an initialization that has started since.
       case e: Throwable =>
         // It waits for no other call's round: a member's `shutdown()` may be waiting for this call to return.
-        try claim(c => (c eq cycle) && !c.ended).foreach(run)
-        catch { case s: Throwable => if (s ne e) e.addSuppressed(s) }
+        try {
+          val closing = lock.synchronized {
+            val made = claim(c => (c eq cycle) && !c.ended)
+            at(claimed(cycle, made, failed = true, again = false, e.isInstanceOf[InterruptedException]))
+            made
+          }
+          closing.foreach(run)
+        } catch { case s: Throwable => if (s ne e) e.addSuppressed(s) }
         throw e
     }
     // The status is what the members have reported since each came up. It is not re-emitted here: the SDK writes READY
@@ -146,6 +162,7 @@ final private[openfeature] class LongAwareMultiProvider(
         }
         cycle.initializing -= 1
       }
+      at(Point.ChainInitEnd(cycle.number, !cycle.ended, current.state))
       cycle.ended
     }
     // Whoever ended the cycle has shut the members down. Returning normally would make the SDK report READY over them.
@@ -159,12 +176,14 @@ final private[openfeature] class LongAwareMultiProvider(
   // Overlapping calls with no `shutdown()` between them (a chain listed twice in another, or bound to two APIs) share a
   // cycle, so neither fails because the other started, and one `shutdown()` ends both.
   private def beginCycle(): Cycle = lock.synchronized {
-    if (current.ended || current.initializing == 0) {
+    val joined = !current.ended && current.initializing > 0
+    if (!joined) {
       attachedTo.indices.foreach(detach)
       retired = current.lane :: retired
       current = new Cycle(current.number + 1, children.size, shutDowns, emitFrom)
     }
     current.initializing += 1
+    at(Point.ChainBegin(current.number, joined, current.state))
     current
   }
 
@@ -175,7 +194,11 @@ final private[openfeature] class LongAwareMultiProvider(
   // because this call held the channel. Nothing is attached once the chain is shut down: nothing would release it.
   @tailrec
   private def attachMember(child: OFFeatureProvider, index: Int): Unit = {
-    val target = lock.synchronized(if (current.ended || attachedTo(index)) None else Some(current))
+    val target = lock.synchronized {
+      val needed = if (current.ended || attachedTo(index)) None else Some(current)
+      if (needed.isEmpty) at(Point.ChainNotAttached(current.number, index, refused = false, current.state))
+      needed
+    }
     target match {
       case None        => ()
       case Some(cycle) =>
@@ -186,10 +209,15 @@ final private[openfeature] class LongAwareMultiProvider(
           try {
             EventProviderAccess.attach(child, (event, details) => onChildEvent(cycle, index, event, details))
             true
-          } catch { case _: IllegalStateException => false }
+          } catch {
+            case _: IllegalStateException =>
+              lock.synchronized(at(Point.ChainNotAttached(cycle.number, index, refused = true, current.state)))
+              false
+          }
         val outdated = attached && lock.synchronized {
           val late = (cycle ne current) || cycle.ended
           if (late) EventProviderAccess.detach(child) else attachedTo(index) = true
+          at(Point.ChainAttached(cycle.number, index, !late, current.state))
           late
         }
         if (outdated) attachMember(child, index)
@@ -258,8 +286,18 @@ final private[openfeature] class LongAwareMultiProvider(
     ctx: OFEvaluationContext,
     domain: String
   ): Unit = {
-    if (lock.synchronized(cycle.ended)) throw new ManagedProvider.ShutDownBeforeInitialize(member)
-    member.initialize(ctx, domain)
+    val refused = lock.synchronized {
+      at(Point.ChainMemberStart(cycle.number, index, cycle.ended, current.state))
+      cycle.ended
+    }
+    if (refused) throw new ManagedProvider.ShutDownBeforeInitialize(member)
+    try member.initialize(ctx, domain)
+    catch {
+      case e: Throwable =>
+        at(Point.ChainMemberReturned(cycle.number, index, ok = false))
+        throw e
+    }
+    at(Point.ChainMemberReturned(cycle.number, index, ok = true))
     lock.synchronized {
       // Marked on the current cycle, not this call's: a member that a newer initialization has taken over is that one's
       // to shut down.
@@ -278,6 +316,7 @@ final private[openfeature] class LongAwareMultiProvider(
             cycle.reports(index) = status
           }
       }
+      at(Point.ChainMemberNoted(cycle.number, index, current.state))
     }
   }
 
@@ -299,7 +338,12 @@ final private[openfeature] class LongAwareMultiProvider(
   // one whose shutdown() never returns keeps none of the others from shutting down; this returns once all have.
   override def shutdown(): Unit =
     if (!shuttingDown.get().exists(isWithin(_, this))) {
-      val (cycle, mine) = lock.synchronized((current, claim(_ => true)))
+      val (cycle, mine) = lock.synchronized {
+        val cycle = current
+        val made  = claim(_ => true)
+        at(claimed(cycle, made, failed = false, again = false, interrupted = false))
+        (cycle, made)
+      }
       // The call that ended the cycle does not look for members that came up since: that takes a further `shutdown()`.
       val again = !mine.exists(_.ends)
       rethrowFirst(settle(cycle, mine, again, Nil))(identity)
@@ -320,7 +364,12 @@ final private[openfeature] class LongAwareMultiProvider(
     }
     // In one step: a round another call makes in between would be missed.
     val (next, others) = lock.synchronized {
-      (if (again) claim(c => (c eq cycle) && c.ended) else None, runningFor(cycle))
+      val next = if (again) claim(c => (c eq cycle) && c.ended) else None
+      if (next.isDefined) at(claimed(cycle, next, failed = false, again = true, interrupted = false))
+      val others = runningFor(cycle)
+      // In the block that decides to return: a round made after it is not one this call waits for.
+      if (others.isEmpty) at(Point.ChainShutdownReturned(cycle.number, current.state))
+      (next, others)
     }
     if (others.isEmpty) failures ++ failed
     else {
@@ -335,7 +384,7 @@ final private[openfeature] class LongAwareMultiProvider(
     try
       // The members first: an owner stuck in its callback must not delay their shutdown.
       try shutDownMembers(closing)
-      finally closeRetiredLanes()
+      finally closeRetiredLanes(closing.cycle, round = true)
     finally {
       lock.synchronized { closings = closings.filterNot(_ eq closing) }
       closing.done.countDown()
@@ -393,6 +442,32 @@ final private[openfeature] class LongAwareMultiProvider(
     }
   }
 
+  // Called holding `lock`, right after `claim`.
+  private def claimed(
+    cycle: Cycle,
+    made: Option[Closing],
+    failed: Boolean,
+    again: Boolean,
+    interrupted: Boolean
+  ): Point =
+    Point.ChainClaim(
+      cycle.number,
+      made.exists(_.ends),
+      made.fold(List.empty[Int])(_.due),
+      failed,
+      again,
+      interrupted,
+      current.state
+    )
+
+  // An effect run on an interrupted thread fails and clears the flag, so the flag is put back once the probe has run.
+  private def at(point: => Point): Unit =
+    if (!(probe eq LifecycleProbe.none)) {
+      val interrupted = Thread.interrupted()
+      try Unsafe.unsafe(implicit u => Runtime.default.unsafe.run(probe.at(point)).getOrThrowFiberFailure())
+      finally if (interrupted) Thread.currentThread().interrupt()
+    }
+
   // Whether this chain was shut down and has a member that came up since, or one still shutting down, as after a failed
   // start of its own, which the chain around it then waits for. Not when it has been initialized again: it is then in
   // use, by this owner or another.
@@ -437,7 +512,10 @@ final private[openfeature] class LongAwareMultiProvider(
         // Also while the chain initializes: nothing repeats a lost change, as the SDK's READY makes up for a lost
         // status. Still true after a new initialization, unless the member was shut down in between and has loaded its
         // flags again. On the current cycle's lane: this event's own cycle may have been replaced, and its lane closed.
-        lock.synchronized(if (!current.ended && cycle.after == shutDowns) current.lane.enqueue(event, details))
+        lock.synchronized {
+          if (!current.ended && cycle.after == shutDowns) current.lane.enqueue(event, details)
+          at(Point.ChainEvent(cycle.number, index, "CONFIG", current.state))
+        }
       case status =>
         // Read outside `lock`: the details are the member's.
         val state = status match {
@@ -459,6 +537,7 @@ final private[openfeature] class LongAwareMultiProvider(
               eventFor(next).foreach(cycle.lane.enqueue(_, details))
             }
           }
+          at(Point.ChainEvent(cycle.number, index, state.toString, current.state))
         }
     }
 
@@ -466,20 +545,24 @@ final private[openfeature] class LongAwareMultiProvider(
   // chain was initialized again without a shutdown: the owner still has to learn of that one.
   private def emitFrom(cycle: Cycle, event: OFProviderEvent, details: ProviderEventDetails): Awaitable = {
     val due = lock.synchronized {
-      cycle.after == shutDowns && (event == OFProviderEvent.PROVIDER_CONFIGURATION_CHANGED || (cycle eq current))
+      val due =
+        cycle.after == shutDowns && (event == OFProviderEvent.PROVIDER_CONFIGURATION_CHANGED || (cycle eq current))
+      at(Point.ChainEmit(cycle.number, kindOf(event), due, current.state))
+      due
     }
     if (due) emit(event, details) else Awaitable.FINISHED
   }
 
   // Waits for the emission on its way in each lane that is over, up to the lane's own bound. A second `close()` of a
   // lane returns at once, so the monitor is what makes an overlapping call wait as well.
-  private def closeRetiredLanes(): Unit = closingLanes.synchronized {
+  private def closeRetiredLanes(cycle: Cycle, round: Boolean): Unit = closingLanes.synchronized {
     val lanes = lock.synchronized {
       val all = retired
       retired = Nil
       all
     }
     lanes.foreach(_.close())
+    at(Point.ChainLanesClosed(cycle.number, round))
   }
 
   private val captured = new ThreadLocal[Captured]()
@@ -574,13 +657,17 @@ final private[openfeature] class LongAwareMultiProvider(
     lock.synchronized {
       current.upSince(index) = false
       cycle.down(index) = false
+      at(Point.ChainMemberShutdown(cycle.number, index, returned = false, current.state))
     }
     val outer = shuttingDown.get()
     shuttingDown.set(this :: outer)
     try {
       val failure = shutdownFailure(children.get(index))
       // Returned, whether or not it threw.
-      lock.synchronized { cycle.down(index) = true }
+      lock.synchronized {
+        cycle.down(index) = true
+        at(Point.ChainMemberShutdown(cycle.number, index, returned = true, current.state))
+      }
       failure
     } finally shuttingDown.set(outer)
   }
@@ -742,6 +829,13 @@ private[openfeature] object LongAwareMultiProvider {
     Seq(ProviderState.FATAL, ProviderState.NOT_READY, ProviderState.ERROR, ProviderState.STALE)
       .find(states.contains)
       .getOrElse(ProviderState.READY)
+
+  private def kindOf(event: OFProviderEvent): String = event match {
+    case OFProviderEvent.PROVIDER_CONFIGURATION_CHANGED => "CONFIG"
+    case OFProviderEvent.PROVIDER_READY                 => "READY"
+    case OFProviderEvent.PROVIDER_STALE                 => "STALE"
+    case _                                              => "ERROR"
+  }
 
   // A FATAL is reported as an ERROR event; the triggering child's details carry the PROVIDER_FATAL code.
   private def eventFor(state: ProviderState): Option[OFProviderEvent] = state match {

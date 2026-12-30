@@ -2,8 +2,6 @@ package zio.openfeature
 
 import java.util.concurrent.{CountDownLatch, TimeUnit}
 
-import scala.jdk.CollectionConverters._
-
 import zio._
 import zio.test._
 import zio.openfeature.RollbackQueuedEventSpec.HeldErrorDetails
@@ -25,8 +23,10 @@ import dev.openfeature.sdk.{
   */
 object MultiProviderOldCycleEventSpec extends ZIOSpecDefault {
 
+  private val recording = new ChainRecording("old-cycle-event")
+
   private def chainOf(member: FeatureProvider): LongAwareMultiProvider =
-    new LongAwareMultiProvider(List(member).asJava, MultiProviderStrategy.FirstMatch)
+    recording.chain(member)
 
   private def await(latch: CountDownLatch): UIO[Boolean] =
     ZIO.attemptBlocking(latch.await(10, TimeUnit.SECONDS)).orDie
@@ -84,5 +84,5 @@ object MultiProviderOldCycleEventSpec extends ZIOSpecDefault {
         } yield assertTrue(reached, swap.isLeft, restored == ProviderStatus.Ready, wrong.isEmpty)
       }
     }
-  ) @@ TestAspect.withLiveClock @@ TestAspect.timeout(60.seconds)
+  ) @@ TestAspect.withLiveClock @@ TestAspect.timeout(60.seconds) @@ recording.written
 }

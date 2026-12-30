@@ -185,16 +185,22 @@ stateDiagram-v2
 ```
 
 The state names show the status the breaker reports. It emits `PROVIDER_STALE` when failures open it and
-`PROVIDER_READY` when a probe closes it. A `PROVIDER_READY` from the provider is passed on only once the circuit is
-closed: while failures keep it open the event is held, and the probe that closes it emits the `READY`. After
-`resetTimeout` the next call is a probe.
+`PROVIDER_READY` when a probe closes it. A state poll that opens it emits `PROVIDER_STALE` too, after a polled
+`ERROR` or `FATAL` as well: polls run on reads, so an `ERROR` status that turned readers away could keep the circuit
+open. A poll that closes it emits `PROVIDER_READY`. The provider's next event with the status a poll has just announced
+is not passed on. A `PROVIDER_READY` from the provider is passed on only once the circuit is closed: while failures keep
+it open the event is held, and the probe that closes it emits the `READY`. After `resetTimeout` the next call is a
+probe.
 
 **What counts as a failure.** A call slower than `evaluationTimeout`, or one that throws or returns `GENERAL`,
 `PROVIDER_NOT_READY` or `PROVIDER_FATAL`. Other answers (`FLAG_NOT_FOUND`, `TYPE_MISMATCH`, `PARSE_ERROR`,
 `TARGETING_KEY_MISSING`, `INVALID_CONTEXT`) prove the provider is reachable and reset the count.
 
 **Other ways it opens.** At most once per `stateCheckInterval` the breaker polls the provider's state: `ERROR` or
-`FATAL` opens, as does a `getState()` that throws, and a polled `READY` closes a circuit a poll opened. With an `EventProvider`, `PROVIDER_ERROR` opens and
+`FATAL` opens, as does a `getState()` that throws, and a polled `READY` closes a circuit a poll opened. One poll runs at
+a time, and other calls go on without waiting. A circuit that failures opened is not polled. A poll's answer is dropped
+if the provider sent `READY`, `STALE` or `ERROR`, or the breaker was initialized, after the poll started; the next call
+polls again. With an `EventProvider`, `PROVIDER_ERROR` opens and
 `PROVIDER_READY` closes a circuit an event or a poll opened. A failed `initialize` opens it too, and a `STALE` provider
 opens it under the default `stalePolicy`. With `HalfOpen`, a `STALE` report lets the next call probe a circuit the
 provider's own `ERROR`, `FATAL` or failed `initialize` opened, instead of waiting `resetTimeout`; on a closed circuit,
@@ -203,7 +209,8 @@ opened by failures closes only through `resetTimeout` and a successful probe.
 
 **What an open circuit reports.** `ERROR`, except when the provider's `STALE` opened it: then it reports `STALE`,
 the provider's own health, while it still rejects calls. A later `ERROR` or `FATAL` from the provider, or a failed
-probe, makes it report `ERROR`. At startup this decides whether a synchronous build accepts the stack: under the
+probe, makes it report `ERROR`. This is the breaker's `getState`, which differs from the events it emits: failures and a
+polled `ERROR` or `FATAL` are announced as `PROVIDER_STALE`. At startup this decides whether a synchronous build accepts the stack: under the
 default `Open` policy a provider that is `STALE` while it starts builds with status `Stale`, and its calls are rejected
 until the circuit closes as described above. Under `HalfOpen` and `Ignore` it builds as the provider reports and
 nothing is rejected.
@@ -213,14 +220,27 @@ failures, resets after 30000ms`. The reason is `consecutive failures`, `delegate
 `delegate reported STALE`, `delegate state poll reported unhealthy`, `delegate state poll reported STALE` or, during a
 half-open probe, `half-open, probe in progress`.
 
+**Interrupted callers.** An interrupt of the calling thread (`Future.cancel(true)`, `shutdownNow()`) is not the
+provider's failure: it leaves the count and the circuit as they are, a probe it cuts short frees its slot for the next
+call, and the interrupt flag stays set unless the provider clears it.
+
+- With a finite `evaluationTimeout` the caller gets a `GeneralError` (`Evaluation was interrupted`) at once and the
+  provider's thread is interrupted. A caller that is already interrupted does not reach the provider. If every caller
+  gives up before `evaluationTimeout`, a hanging provider never opens the circuit, so set it below the callers' own
+  deadlines.
+- With `Duration.Infinity` the provider runs on the caller's thread and the caller gets what it answers. A failure is
+  not counted if the thread was interrupted before or after the call, or if the provider threw `InterruptedException`.
+  A provider that swallows an interrupt and reports an ordinary failure is still counted, unless the flag was set before
+  the call, and one that throws `InterruptedException` for reasons of its own never opens the circuit.
+
 | `CircuitBreakerProviderConfig` field | Default | Setter | Meaning |
 |---|---|---|---|
 | `failureThreshold` | `5` | `withFailureThreshold(n)` | consecutive failures that open it; at least `1` |
 | `resetTimeout` | `30.seconds` | `withResetTimeout(d)` | how long the circuit stays open before a probe; greater than zero. `Duration.Infinity`: only a `READY` signal closes it, so a circuit opened by failures stays open |
-| `evaluationTimeout` | `500.millis` | `withEvaluationTimeout(d)` | longest wait for one call, above zero; `Duration.Infinity` disables it, and a hung probe then keeps the circuit half-open until it returns |
+| `evaluationTimeout` | `500.millis` | `withEvaluationTimeout(d)` | longest wait for one call, above zero; keep it below the callers' own deadlines, since an interrupted call is not counted. `Duration.Infinity` disables it, and a hung probe then keeps the circuit half-open until it returns |
 | `halfOpenMaxCalls` | `1` | `withHalfOpenMaxCalls(n)` | successful probes that close the circuit; at least `1` |
 | `stalePolicy` | `StalePolicy.Open` | `withStalePolicy(p)` | what a `STALE` provider does: `Open`, `HalfOpen` or `Ignore` |
-| `stateCheckInterval` | `1.second` | `withStateCheckInterval(d)` | state poll interval; `Duration.Zero` polls every call, `Duration.Infinity` once |
+| `stateCheckInterval` | `1.second` | `withStateCheckInterval(d)` | time between state polls; `Duration.Zero` polls every call unless another call's poll is running, `Duration.Infinity` polls once |
 
 A duration longer than `Duration.Infinity` (about 292 years) means the same as `Duration.Infinity`.
 

@@ -1,0 +1,17 @@
+{"seq": 0, "point": "Setup", "cap": "100"}
+{"seq": 1, "point": "SetBegin", "target": "hook2", "on": "false"}
+{"seq": 2, "point": "SetEnd", "target": "hook2", "on": "false"}
+{"seq": 3, "point": "TxBegin", "fiber": "P", "reuse": "false", "ov": "false"}
+{"seq": 4, "point": "Fork", "fiber": "P", "child": "C"}
+{"seq": 5, "point": "EvalStart", "fiber": "C", "call": "c1", "kind": "S", "timed": "false", "unint": "false"}
+{"seq": 6, "point": "ContextMerged", "fiber": "C", "call": "c1"}
+{"seq": 7, "point": "BeforeHooks", "fiber": "C", "call": "c1"}
+{"seq": 8, "point": "Interrupt", "target": "C"}
+{"seq": 9, "point": "FinallyAfter", "fiber": "C", "call": "c1"}
+{"seq": 10, "point": "HookFinally", "fiber": "C", "call": "c1", "hook": "h1", "dies": "false", "present": "false", "value": "v1", "code": ""}
+{"seq": 11, "point": "EvalEnd", "fiber": "C", "call": "c1", "exit": "interrupt", "value": "", "cached": "", "code": "", "why": ""}
+{"seq": 12, "point": "FiberEnd", "fiber": "C"}
+{"seq": 13, "point": "Observe", "fiber": "P", "intx": "true", "present": "false"}
+{"seq": 14, "point": "TxBodyEnd", "fiber": "P"}
+{"seq": 15, "point": "TxEnd", "fiber": "P", "present": "false", "value": "v1", "coded": "false"}
+{"seq": 16, "point": "End", "n": "0"}

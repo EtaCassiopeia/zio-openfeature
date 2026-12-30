@@ -20,20 +20,21 @@ guidance/<model>.md          the guidance file a run used
 
 Permanent: `guidance/`, `<model>/findings/`, the harness scripts, and the instructions below.
 
-Temporary, until the run is ported into `formal/<model>` (`acquire`, `lane`, `evaluation`, `caching` and
-`circuitbreaker`: a porting issue under #1078; `evaluation` has no `formal/` model yet, so its port writes
-`formal/evaluation` by hand).
+Temporary, until the run is ported into `formal/<model>` (`acquire`, `lane`, `caching` and `circuitbreaker`: a porting
+issue under #1078).
 `lifecycle` (#1103) and `registry` (#1113) are ported, so their `spec/` and `harness/src/` are gone and their scenarios
 are `LifecycleBranchesSpec` in testkit and `RegistryBranchesSpec` in core. Their harness scripts need both, so rerun
 them from a checkout of `eefde76b` (`lifecycle`) or `4e204652` (`registry`).
-`multiprovider` is ported too: `formal/multiprovider` was written by hand and records traces of its own, so its `spec/`
-and `harness/src/` are gone, and its scenarios are the chain specs in core, `MultiProviderBranchesSpec` among them. Its
-harness scripts need both, so rerun them from a checkout of `c19dbcab`, whose chain is the one the run read.
+`evaluation` (#1179) and `multiprovider` (#1200) are ported too: `formal/evaluation` and `formal/multiprovider` were
+written by hand and record traces of their own, so their runs' `spec/` and `harness/src/` are gone. The scenarios are
+`EvaluationBranchesSpec` and `EvaluationInterruptionSpec` in testkit, and the chain specs in core,
+`MultiProviderBranchesSpec` among them. The harness scripts need both, so rerun them from a checkout of `bc75ce17`
+(`evaluation`, whose run predates the fixes of #1156-#1169) or `c19dbcab` (`multiprovider`), the code each run read.
 
 - `<model>/spec/` is the extension Specular generated on top of `formal/<model>`. It is held only as the input for the
   port, and the port's PR deletes it. After that, a rerun uses `--byom formal/<model>`. It holds generated files only;
   the supplied modules it extends are read from `formal/<model>/`, except the supplied modules a run widened in its own
-  copies, which are kept. `evaluation/spec/` is the exception: a whole fresh model that reads nothing from `formal/`.
+  copies, which are kept.
 - `<model>/harness/src/` holds the scenario specs the harness records. Their long-term home is `testkit`, as recorded
   suites of `formal/<model>`; the copies here are not compiled by the build, and `apply.sh` copies them in for a run.
 

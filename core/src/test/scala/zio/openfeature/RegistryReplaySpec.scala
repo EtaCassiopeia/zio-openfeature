@@ -25,7 +25,15 @@ import zio.openfeature.testsupport.ModelBehaviours.{Behaviour, Json, ModelState}
 import zio.test._
 
 import java.nio.file.{Path, Paths}
-import java.util.concurrent.{CompletableFuture, ConcurrentLinkedQueue, CopyOnWriteArrayList, CountDownLatch, TimeUnit}
+import java.time.temporal.ChronoUnit
+import java.util.concurrent.{
+  CompletableFuture,
+  ConcurrentHashMap,
+  ConcurrentLinkedQueue,
+  CopyOnWriteArrayList,
+  CountDownLatch,
+  TimeUnit
+}
 import java.util.concurrent.atomic.{AtomicInteger, AtomicReference}
 import java.util.concurrent.locks.LockSupport
 import scala.jdk.CollectionConverters._
@@ -38,13 +46,22 @@ import scala.util.chaining._
   * the replay says, and a user binds a provider directly. Every split the model makes inside one code path is a hold at
   * an existing probe point: `RegistryInsert` keeps the semaphore held as the model's `lock` does, `FailedRegistration`
   * separates a failure's mark from its decision, and `ScopeClose` an owner's retirement of the other instances from its
-  * API shutdown. Shutdowns land on SDK threads, so a comparison is retried until it holds, and fails if it never does
-  * within [[WaitMillis]]. `formal/registry/replay-map.md` maps each action to the step that drives it.
+  * API shutdown. A registry build's init deadline is fired through the [[BuildClock]] its `getClient` runs on.
+  * Shutdowns land on SDK threads, so a comparison is retried until it holds, and fails if it never does within
+  * [[WaitMillis]]. `formal/registry/replay-map.md` maps each action to the step that drives it.
   */
 object RegistryReplaySpec extends ZIOSpecDefault {
 
   /** How long a step waits for the code to reach the point it drives to; a correct run never waits this long. */
   val WaitMillis = 15000L
+
+  /** The outcome of a timed-out registry build the replay cannot rule out: the build reads the Fatal its watchdog
+    * wrote, fails, and its release interrupts the watchdog before that shuts the provider down. The model allows it
+    * (`BuildTimeout` with `shut` false), but no generated behaviour takes it, so the behaviour is replayed afresh. A
+    * watchdog that never shuts the provider down loses every time, and is a mismatch.
+    */
+  private val ReleaseWon        = "the timed-out build's release interrupted its watchdog before the shutdown"
+  private val ReleaseWonRetries = 4
 
   /** Long enough that no deadline ever fires: every outcome is the replay's release. */
   val InitTimeout: Duration = 30.seconds
@@ -134,6 +151,40 @@ object RegistryReplaySpec extends ZIOSpecDefault {
       }
   }
 
+  /** The clock one registry build runs on: the live one, but for a sleep of exactly [[InitTimeout]], which waits until
+    * the replay fires it. The build's init watchdog sleeps that long, and so does the bound on a retry's
+    * re-initialization, which ends with its call: what waits here is kept while it waits, rather than latched once.
+    */
+  final class BuildClock extends Clock {
+    private val live     = Clock.ClockLive
+    private val sleepers = ConcurrentHashMap.newKeySet[Promise[Nothing, Unit]]()
+
+    /** A sleep of [[InitTimeout]] is waiting. */
+    def armed: Boolean = !sleepers.isEmpty
+
+    /** Ends every such sleep now waiting; one that starts later waits again. */
+    def fire: UIO[Unit] = ZIO.suspendSucceed(ZIO.foreachDiscard(sleepers.asScala.toList)(_.succeed(())))
+
+    def sleep(duration: => Duration)(implicit trace: Trace): UIO[Unit] =
+      ZIO.suspendSucceed {
+        val d = duration
+        if (d != InitTimeout) live.sleep(d)
+        else
+          Promise.make[Nothing, Unit].flatMap { p =>
+            ZIO.succeed(sleepers.add(p)) *> p.await.ensuring(ZIO.succeed(sleepers.remove(p)))
+          }
+      }
+
+    def currentTime(unit: => TimeUnit)(implicit trace: Trace): UIO[Long]                     = live.currentTime(unit)
+    def currentTime(unit: => ChronoUnit)(implicit trace: Trace, d: DummyImplicit): UIO[Long] = live.currentTime(unit)
+    def currentDateTime(implicit trace: Trace): UIO[java.time.OffsetDateTime]                = live.currentDateTime
+    def instant(implicit trace: Trace): UIO[java.time.Instant]                               = live.instant
+    def javaClock(implicit trace: Trace): UIO[java.time.Clock]                               = live.javaClock
+    def localDateTime(implicit trace: Trace): UIO[java.time.LocalDateTime]                   = live.localDateTime
+    def nanoTime(implicit trace: Trace): UIO[Long]                                           = live.nanoTime
+    def scheduler(implicit trace: Trace): UIO[Scheduler]                                     = live.scheduler
+  }
+
   private def domainOf(d: String): Option[String] = if (d == "default") None else Some(d)
 
   /** The model's name for what a slot holds: the scripted provider behind the library's wrapper, or `None`. */
@@ -181,8 +232,13 @@ object RegistryReplaySpec extends ZIOSpecDefault {
     handle: Option[FeatureFlagsLive] = None,
     swap: Option[Running[Either[String, Unit]]] = None,
     hold: Option[Hold] = None,
-    // The owner's scope close, once started: held between its retirement of the others and its API shutdown.
+    // The owner's teardown, once started: held between its retirement of the others and its API shutdown.
     closing: Option[Running[Unit]] = None,
+    // Whether that teardown is the scope close, which leaves a `shutdown` as the close still to come.
+    scopeClosed: Boolean = false,
+    // The clock a registry build runs on, and the probe's mark when the build was let bind.
+    clock: BuildClock = new BuildClock,
+    bindMark: Int = 0,
     // The provider a build or swap of this instance bound, its initialize() count then, and how many calls the model
     // says that binding starts: checked when the outcome is taken.
     started: Option[(Scripted, Int, Int)] = None
@@ -281,7 +337,9 @@ object RegistryReplaySpec extends ZIOSpecDefault {
       // The API's shutdown ends the calls still running, which the model's ghost keeps.
       (if (open) diff("inFlight", strs(model.field("inFlight")) ++ strs(model.field("pending")), code.inFlight)
        else Nil) ++
-      diff("orphans", strs(model.field("orphans")), code.orphans) ++
+      // A close settles every orphan before it returns, which `total` counts; the model keeps the names until the API is
+      // built on again.
+      diff("orphans", if (open) strs(model.field("orphans")) else Set.empty[String], code.orphans) ++
       // The wrappers the close would release now (`ShutApi`'s `rel`): left behind, still registered, held by no slot
       // and waiting on no pending initialize(). The model keeps every entry it made, the code only those still in their
       // cycle; a wrapper a slot holds, or one waiting on a call, the close leaves to the SDK.
@@ -293,8 +351,9 @@ object RegistryReplaySpec extends ZIOSpecDefault {
          diff("leftBehind", release, code.leftBehind -- code.bound.values -- waiting)
        } else Nil) ++
       // The owner is known once its build has handed the instance out.
+      // An instance of an API since torn down still says it owns one.
       (if (!registry && open && (model.str("owner") == "None" || code.closed.contains(model.str("owner"))))
-         diff("owner", Set(model.str("owner")).filter(_ != "None"), code.owner)
+         diff("owner", Set(model.str("owner")).filter(_ != "None"), code.owner.filterNot(phase.get(_).contains("gone")))
        else Nil) ++
       diff("failedOn", failedOn, code.failedOn.filter { case (i, _) => failedOn.contains(i) }) ++
       diff("phase", closedNow.map { case (i, _) => i -> (phase(i) == "closed") }, closedNow) ++
@@ -478,7 +537,8 @@ object RegistryReplaySpec extends ZIOSpecDefault {
           val probe = env.domainProbes(d)
           val hold  = arm(env, probe)(_ == LifecycleProbe.Point.RegistryInsert(d))
           // Create, or CreateRefused, held next, names the provider the build binds: the registry's map gives it.
-          val p = lookahead.filter(s => s.act.name == "Create" || s.act.name == "CreateRefused").map(_.act.str("p"))
+          val p     = lookahead.filter(s => s.act.name == "Create" || s.act.name == "CreateRefused").map(_.act.str("p"))
+          val clock = new BuildClock
           for {
             // A domain the map holds nothing for builds from the default provider: leave the map alone then, so that
             // fallback is driven too.
@@ -489,9 +549,9 @@ object RegistryReplaySpec extends ZIOSpecDefault {
                   ZIO.succeed(env.registryMap.updateAndGet(_.updated(dn, pn)))
               )
             }
-            f <- track(env)(getClient(d))
+            f <- track(env)(getClient(d).withClock[Clock](clock))
             _ <- check(hold.reached.getCount == 0, s"getClient($d) reaching RegistryInsert (saw ${probe.points})")
-          } yield insts.updated(i, Inst(d, probe, build = Some(f), hold = Some(hold)))
+          } yield insts.updated(i, Inst(d, probe, build = Some(f), hold = Some(hold), clock = clock))
         } else ZIO.succeed(insts.updated(i, Inst(d, new ReplayProbe)))
 
       case "Create" =>
@@ -507,7 +567,8 @@ object RegistryReplaySpec extends ZIOSpecDefault {
           ZIO
             .succeed(started(p))
             .flatMap(begun =>
-              ZIO.succeed(in.hold.foreach(_.go())) *> bound(in.build).as(put(i, _.copy(hold = None, started = begun)))
+              ZIO.succeed(in.hold.foreach(_.go())) *>
+                bound(in.build).as(put(i, _.copy(hold = None, started = begun, bindMark = mark)))
             )
         else
           for {
@@ -585,6 +646,34 @@ object RegistryReplaySpec extends ZIOSpecDefault {
           case Right(h) => ZIO.fail(s"Evict($i): the build succeeded")
         }
 
+      // The build's init watchdog, fired once the build is bound and its call runs: the build fails and shuts the
+      // provider down, and releases what it replaced, while the call keeps running for InitSettle.
+      case "BuildTimeout" =>
+        val i     = act.str("i"); val p = provider(boundOf(i)); val in = inst(i)
+        val n     = next.asNum(next.fun("total")(p.name))
+        val build = in.build.getOrElse(sys.error(s"BuildTimeout($i): no build"))
+        for {
+          _ <- check(
+            in.probe.seen(in.bindMark)(_.isInstanceOf[LifecycleProbe.Point.BuildBind]) && p.initializing &&
+              in.clock.armed,
+            s"BuildTimeout($i): the init watchdog waiting on ${p.name}"
+          )
+          fired = in.probe.mark
+          _ <- in.clock.fire
+          _ <- check(build.done, s"BuildTimeout($i) failing")
+          // The build has waited for its watchdog to end, so a decision about p not made by now never comes.
+          decided = in.probe.seen(fired) {
+            case LifecycleProbe.Point.FailDecided(failed, _) => nameOf(failed) == p.name
+            case _                                           => false
+          }
+          shut <- ZIO.attemptBlocking(decided && within(p.shutdowns.get() >= n)).orDie
+          _    <- ZIO.unless(shut)(ZIO.fail(ReleaseWon))
+          _    <- calls(i)
+        } yield put(i, _.copy(started = None))
+
+      // After a timeout the build released it as it ended.
+      case "ReleaseReplaced" if prev.act.name == "BuildTimeout" => ZIO.succeed(insts)
+
       case "ReleaseReplaced" =>
         val i          = act.str("i")
         val phase      = prev.fun("phase").map { case (j, v) => j -> prev.asStr(v) }
@@ -627,6 +716,11 @@ object RegistryReplaySpec extends ZIOSpecDefault {
             in.probe.seen(mark)(_ == LifecycleProbe.Point.SdkBind) || p.initializing || f.done,
             s"SwapStart($i) binding ${p.name}"
           )
+          // No swap the model starts has failed already: a refusal returns at once, before anything is bound.
+          _ <- ZIO.when(f.done)(f.fiber.join.flatMap {
+            case Left(e)  => ZIO.fail(s"SwapStart($i): the swap to ${p.name} already failed: $e")
+            case Right(_) => ZIO.unit
+          })
         } yield put(i, _.copy(swap = Some(f), started = begun))
 
       case "SwapRefused" =>
@@ -785,16 +879,23 @@ object RegistryReplaySpec extends ZIOSpecDefault {
           in.scope.fold(in.handle.fold(ZIO.unit)(_.shutdown))(_.close(Exit.unit))
         ).as(insts)
 
-      // The owner's scope close, held at the point it reaches once the other instances are retired and before it shuts
-      // the API down; OwnerClose, held next, lets it go on.
+      // The owner's teardown, held at a point it reaches once the other instances are retired and before it shuts the
+      // API down; OwnerClose, held next, lets it go on. With an instance still to build, the API is to be built on again:
+      // the owner is shut down, and its scope close comes after that (StaleClose).
       case "OwnerRetire" =>
-        val o = prev.str("owner"); val in = inst(o)
+        val o                            = prev.str("owner"); val in = inst(o)
+        val reusable                     = prev.fun("phase").values.exists(prev.asStr(_) == "absent")
+        val heldAt: LifecycleProbe.Point =
+          if (reusable) LifecycleProbe.Point.ShutdownStart else LifecycleProbe.Point.ScopeClose
+        def teardown: UIO[Unit] =
+          if (reusable) in.handle.getOrElse(sys.error(s"OwnerRetire($o): no instance")).shutdown
+          else in.scope.fold(ZIO.unit: UIO[Unit])(_.close(Exit.unit))
         for {
           _ <- drainSdk(env, "OwnerRetire")
-          hold = arm(env, in.probe)(_ == LifecycleProbe.Point.ScopeClose)
-          f <- track(env)(in.scope.fold(ZIO.unit)(_.close(Exit.unit)))
-          _ <- check(hold.reached.getCount == 0, s"OwnerRetire($o) reaching ScopeClose")
-        } yield put(o, _.copy(hold = Some(hold), closing = Some(f)))
+          hold = arm(env, in.probe)(_ == heldAt)
+          f <- track(env)(teardown)
+          _ <- check(hold.reached.getCount == 0, s"OwnerRetire($o) reaching $heldAt")
+        } yield put(o, _.copy(hold = Some(hold), closing = Some(f), scopeClosed = !reusable))
 
       case "OwnerClose" =>
         val o = prev.str("owner"); val in = inst(o)
@@ -803,6 +904,23 @@ object RegistryReplaySpec extends ZIOSpecDefault {
           _       <- ZIO.succeed(in.hold.foreach(_.go()))
           _       <- joined("OwnerClose", closing)
         } yield put(o, _.copy(hold = None, closing = None))
+
+      // The SDK's API is usable again after its shutdown: the next build just binds on it.
+      case "ApiReuse" => ZIO.succeed(insts)
+
+      // The close a torn-down instance still has to come: the owner's `shutdown` after its scope close, or else the
+      // scope close.
+      case "StaleClose" =>
+        val i                = act.str("i"); val in = inst(i)
+        def close: UIO[Unit] =
+          if (in.scopeClosed) in.handle.fold(ZIO.unit: UIO[Unit])(_.shutdown)
+          else in.scope.fold(ZIO.unit: UIO[Unit])(_.close(Exit.unit))
+        for {
+          _ <- drainSdk(env, s"StaleClose($i)")
+          // A build the owner retired may still be returning.
+          _ <- in.build.fold(ZIO.unit: IO[String, Unit])(joined(s"StaleClose($i)", _).unit)
+          _ <- bounded(s"StaleClose($i)")(close)
+        } yield insts
 
       case "RegistryClose" =>
         drainSdk(env, "RegistryClose") *>
@@ -813,7 +931,17 @@ object RegistryReplaySpec extends ZIOSpecDefault {
   }
 
   /** Replays one behaviour, returning its mismatches (a step that cannot be driven is one, named `step`). */
-  def replay(b: Behaviour, topology: String, plant: Plant = identity): UIO[List[Mismatch]] =
+  def replay(b: Behaviour, topology: String, plant: Plant = identity): UIO[List[Mismatch]] = {
+    def attempt(left: Int): UIO[List[Mismatch]] =
+      replayOnce(b, topology, plant).flatMap { found =>
+        if (left > 0 && found.exists(_.what == ReleaseWon))
+          ZIO.logWarning(s"registry replay: ${b.name} again: $ReleaseWon") *> attempt(left - 1)
+        else ZIO.succeed(found)
+      }
+    attempt(ReleaseWonRetries)
+  }
+
+  private def replayOnce(b: Behaviour, topology: String, plant: Plant): UIO[List[Mismatch]] =
     ZIO.scoped {
       for {
         env   <- ZIO.acquireRelease(makeEnv(topology).orDie)(_ => ZIO.unit)
@@ -932,6 +1060,18 @@ object RegistryReplaySpec extends ZIOSpecDefault {
           r <- replay(fixture("registry")._1, "registry")
           s <- replay(fixture("shared")._1, "shared")
         } yield assertTrue(r.isEmpty, s.isEmpty) ?? (r ++ s).mkString("\n")
+      },
+      test("a swap refused where the behaviour starts it is a mismatch") {
+        // A behaviour that ends in a refused swap, with that step relabelled as one that starts.
+        val b     = load(resource("shared/refused-swap.ndjson")).fold(e => sys.error(e), identity)
+        val last  = b.states.last
+        val bogus = b.copy(states = b.states.init :+ last.copy(act = last.act.copy(name = "SwapStart")))
+        replay(bogus, "shared").map { ms =>
+          assertTrue(
+            ms.map(m => (m.action, m.field)) == List(("SwapStart", "step")),
+            ms.forall(_.what.contains("ShutdownQueued"))
+          )
+        }
       },
       test("an action the replay has no step for fails the behaviour") {
         val (b, t) = fixture("shared")

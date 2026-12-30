@@ -670,15 +670,21 @@ final private[openfeature] class FeatureFlagsLive(
     * `everReady` gate) does it publish a terminal Error event with code PROVIDER_FATAL, release the onReady latch, and
     * shut the provider down if that is the library's to do, in that order: a provider stuck in `initialize()` often
     * cannot shut down either, and the event and the latch must not wait on it. A provider that was ever Ready is left
-    * running, and so is one that has initialized: a chain that came up in `ERROR` recovers with its member.
+    * running, and so is one that has initialized: a chain that came up in `ERROR` recovers with its member. Not one
+    * that this instance's slot still waits for: a provider that had initialized before, for another instance, and hangs
+    * now.
     */
-  private[openfeature] def escalateInitTimeout(provider: OFFeatureProvider, initTimeout: Duration): UIO[Unit] =
+  private[openfeature] def escalateInitTimeout(provider: OFFeatureProvider, initTimeout: Duration): UIO[Unit] = {
+    // Both: another API's slot may run the call, and this slot reads NOT_READY a moment longer than its own runs.
+    def slotWaits(wrapper: ManagedProvider): Boolean =
+      wrapper.initUnfinished && scala.util.Try(client.getProviderState).toOption.contains(JavaProviderState.NOT_READY)
     ZIO
-      .unless(ManagedProvider.existing(provider).exists(_.initializedInCycle))(
+      .unless(ManagedProvider.existing(provider).exists(w => w.initializedInCycle && !slotWaits(w)))(
         probe.at(Point.ApplySignal(Signal.InitTimeout)) *>
           lifecycle.run(LifecycleInput.WatchdogFired(provider, initTimeout)).flatMap(o => runEffects(o.effects))
       )
       .unit
+  }
 
   /** Run what a lifecycle step asked for, after the step, outside its lock. */
   private def runEffects(effects: Chunk[LifecycleEffect]): UIO[Unit] =

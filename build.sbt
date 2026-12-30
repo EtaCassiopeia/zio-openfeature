@@ -366,9 +366,11 @@ lazy val extras = (project in file("extras"))
     // The cache's internals are private[extras], public only in the TASTy of this module.
     tastyMiMaConfig ~= (_.withMoreProblemFilters(
       java.util.Arrays.asList(
-        ProblemMatcher.make("zio.openfeature.extras.CacheKey.*"),                       // non-public: private[extras]
-        ProblemMatcher.make("zio.openfeature.extras.CachingProvider.probe"),            // non-public: private[extras]
-        ProblemMatcher.make("zio.openfeature.extras.CachingProvider.currentGeneration") // non-public: private[extras]
+        ProblemMatcher.make("zio.openfeature.extras.CacheKey.*"),                        // non-public: private[extras]
+        ProblemMatcher.make("zio.openfeature.extras.CachingProvider.probe"),             // non-public: private[extras]
+        ProblemMatcher.make("zio.openfeature.extras.CachingProvider.currentGeneration"), // non-public: private[extras]
+        ProblemMatcher.make("zio.openfeature.extras.DelegateEventChannel.<init>"),       // non-public: private[extras]
+        ProblemMatcher.make("zio.openfeature.extras.DelegateEventChannel.attach")        // non-public: private[extras]
       )
     ))
   )

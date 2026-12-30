@@ -45,4 +45,32 @@ NoSwapIsRefusedAsQueued ==
 \* (ProviderRegistration.claimReplaced: ShutdownQueued).
 NoRetryIsRefusedAsQueued ==
     [][act'.name # "CreateRefused"]_GVars
+
+\* Shared topology, the API built on again: the default slot's swap completes while a build on a domain that an instance
+\* of the earlier API used, with another provider, still initializes.  The API's shutdown must have forgotten what the
+\* earlier slots held (ApiInstances.forgetBindings): or that build claims the default slot's provider, and the swap off
+\* it is refused as queued.  It ends at SwapDone: ending at SwapStart would leave the swap in flight for the replay's
+\* cleanup to wait out.
+ReusedApiNeverSwapsTheDefaultBesideABuild ==
+    [][~(/\ act'.name = "SwapDone" /\ act.name = "SwapStart"
+         /\ domainOf[act'.i] = Default
+         /\ \E g, j \in Instances :
+              /\ phase[g] = "gone" /\ domainOf[g] # Default
+              /\ phase[j] = "building" /\ domainOf[j] = domainOf[g]
+              /\ bound[domainOf[j]] \in inFlight
+              /\ bound[domainOf[j]] \notin {prior[act'.i], bound[Default]})]_GVars
+
+\* Shared topology: the owner of an API since torn down closes its scope while the API built on again serves.  That close
+\* must leave the API alone (FeatureFlagsFactories' scopeFinalizer, apiTornDown).
+StaleCloseNeverMeetsAReusedApi ==
+    [][~(act'.name = "StaleClose" /\ \E j \in Instances : phase[j] = "open")]_GVars
+
+\* Registry topology: a retry with another provider times out, and the failed provider it replaced, which only a failed
+\* build had left running, is released as that build ends (FeatureFlagRegistry.releaseReplacedFailure).  It ends at
+\* the retry's eviction, where the shutdown counts are compared.
+RegistryNeverReleasesWhatATimedOutRetryReplaced ==
+    [][~(/\ act'.name = "Evict" /\ act.name = "ReleaseReplaced"
+         /\ builtOn[act'.i] \in pending
+         /\ builtOn[act.i] \notin pending
+         /\ shuts[builtOn[act.i]] = 1)]_GVars
 =============================================================================

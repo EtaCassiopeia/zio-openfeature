@@ -32,7 +32,8 @@ import scala.jdk.CollectionConverters._
   *     left out: a multi-provider shuts its members down itself when it fails, before the rollback binds the previous
   *     stack;
   *   - `SharedShutDownOnce`: no leaf is shut down twice, at every probe point; once the API is gone every leaf of every
-  *     stack a slot ever held is shut down exactly once;
+  *     stack a slot ever held is shut down exactly once. A stack whose `initialize()` fails, and that a later rollback
+  *     starts again, is shut down again after it ([[Runner.shutDownTooOften]]);
   *   - no fiber or thread outlives the run (LeakCheck).
   *
   * With `ZOF_TRACE=1` each plan's run is recorded for the registry model's trace check (`formal/registry/validate.py`),
@@ -200,7 +201,7 @@ object SharedApiSimulationSpec extends ZIOSpecDefault {
         }
       sharedShutDownOnce = (where: String) =>
         ZIO
-          .succeed(stacks.asScala.flatMap(_.leaves.values).filter(_.shutdowns.get() > 1).toList)
+          .succeed(stacks.asScala.flatMap(b => b.leaves.values.filter(Runner.shutDownTooOften(b, _))).toList)
           .flatMap(twice =>
             ZIO.foreachDiscard(twice)(l =>
               report(s"SharedShutDownOnce ($where): ${l.name} shut down ${l.shutdowns.get()} times")

@@ -18,7 +18,7 @@ import zio._
 import zio.openfeature.FeatureFlagError
 import zio.openfeature.internal.{OrderedEmitter, ProviderCalls, ProviderWrapper, StatusAfterInit, Timeouts}
 import java.util.concurrent.{CompletableFuture, TimeUnit, TimeoutException}
-import java.util.concurrent.atomic.{AtomicBoolean, AtomicReference}
+import java.util.concurrent.atomic.AtomicReference
 
 /** Policy for how the circuit breaker reacts to `STALE` provider state. */
 sealed trait StalePolicy extends Product with Serializable
@@ -220,7 +220,7 @@ final class CircuitBreakerProvider private (
   }
 
   override private[openfeature] def statusAfterInit: Option[StatusAfterInit.Status] =
-    if (started && !shutdownRan.get()) Some(currentStatus) else None
+    if (started && !lifecycle.shutdownStarted) Some(currentStatus) else None
 
   // Always, so that the library holds back what is sent during initialize() until that call has returned.
   override private[openfeature] def statesStatus: Boolean = true
@@ -253,22 +253,23 @@ final class CircuitBreakerProvider private (
     StatusAfterInit.Status(state, details, Option(details.getMessage))
   }
 
-  // Every emission of this wrapper, forwarded or its own, goes through one lane, so the SDK applies them in the order
-  // they were decided here.
-  private val lane = new OrderedEmitter(this)
-
-  private[extras] def laneRunning: Boolean = lane.isRunning
-
   import CircuitBreakerProvider.{Heard, Poll}
 
-  private val channel = new DelegateEventChannel(underlying, onDelegateEvent)
+  private val channel = new DelegateEventChannel(underlying, this, onDelegateEvent)
+
+  // Every emission of this wrapper, forwarded or its own, goes through one lane, so the SDK applies them in the order
+  // they were decided here.
+  private val lane: OrderedEmitter = channel.lane
+
+  private[extras] def laneRunning: Boolean = lane.isRunning
 
   // Forward delegate emissions upward (the delegate is never registered with an API, so without this its
   // events go nowhere) and feed them into the breaker so an unhealthy delegate is detected as soon as it
   // says so, not only via polling or evaluation failures.
   // Every transition that emits decides and enqueues under this lock, so the lane's enqueue order is the order the
   // decisions were made in; a state poll also applies its answer under it, so that no event falls in between. Taken
-  // before the lane's own monitor, never after it, and never held across a wait or a call to the delegate.
+  // after the channel's lock and before the lane's own monitor, never the other way round, and never held across a wait
+  // or a call to the delegate.
   // The end of an initialize() asks a wrapped chain for its status while holding it, which takes the chain's lock. No
   // chain holds its lock while it calls into a wrapper, except to ask for a status, which does not take this lock: so
   // locks are taken from the outer provider in.
@@ -323,26 +324,22 @@ final class CircuitBreakerProvider private (
     }
 
   private def doInitialize(runDelegateInit: => Unit): Unit = {
-    // Single-use: the lane and the SDK emitter `super.shutdown()` stops are not replaced, so a wrapper shut down once
-    // refuses a new initialize(). Before the `try`: a refusal does not trip the breaker. Checked and attached under one
-    // lock, so a shutdown cannot fall between them and leave the delegate's channel held for a closed lane.
-    lifecycleLock.synchronized {
-      if (shutdownRan.get()) throw new FatalError("CircuitBreakerProvider was shut down; create a new instance")
-      started = false
-      emissionLock.synchronized {
-        restartPolling()
-        heard = None
-        sent = None
-        initializing = true
-      }
+    // Single-use. Before the `try`: a refusal does not trip the breaker.
+    lifecycle.attach(
+      // Reset in the step that supersedes the earlier statuses, so that none of them counts as reported in this call.
+      locked = supersedeEarlier => {
+        started = false
+        emissionLock.synchronized {
+          supersedeEarlier()
+          restartPolling()
+          heard = None
+          sent = None
+          initializing = true
+        }
+      },
       // Refused, the delegate's channel leaves this initialize() where it is: polls announce again.
-      try channel.attach()
-      catch {
-        case e: Throwable =>
-          emissionLock.synchronized { initializing = false }
-          throw e
-      }
-    }
+      refused = emissionLock.synchronized { initializing = false }
+    )
     try {
       runDelegateInit
       settleCircuit()
@@ -413,14 +410,13 @@ final class CircuitBreakerProvider private (
 
   override def isDomainScoped(): Boolean = underlying.isDomainScoped()
 
-  private val shutdownRan   = new AtomicBoolean(false)
-  private val lifecycleLock = new Object
+  private val lifecycle = new WrapperLifecycle("CircuitBreakerProvider", channel)
 
   // `super.shutdown()` (EventProvider's) last: it is what stops this wrapper's own event emitter. It waits up to
-  // a few seconds for in-flight emissions to drain. Idempotent: a wrapper that is both scoped and registered
-  // with `FeatureFlags` is shut down by the SDK and by the scope finalizer, and the delegate must see only the first.
+  // a few seconds for in-flight emissions to drain. A wrapper that is both scoped and registered with `FeatureFlags` is
+  // shut down by the SDK and by the scope finalizer: the delegate sees only the first, and the other waits for it.
   override def shutdown(): Unit =
-    if (lifecycleLock.synchronized(shutdownRan.compareAndSet(false, true) && { channel.detach(); true })) {
+    lifecycle.shutdown {
       lane.close()
       try underlying.shutdown()
       finally super.shutdown()
@@ -772,7 +768,7 @@ final class CircuitBreakerProvider private (
     if (event == JavaProviderEvent.PROVIDER_STALE && breaker.isClosed) sent = None
     else if (event != JavaProviderEvent.PROVIDER_CONFIGURATION_CHANGED) sent = Some(event)
     if (event != JavaProviderEvent.PROVIDER_CONFIGURATION_CHANGED) announcedByPoll = if (byPoll) event else null
-    lane.enqueue(event, details)
+    channel.enqueue(event, details)
   }
 
   private def sendPolled(event: JavaProviderEvent, message: String): Unit =
@@ -842,7 +838,8 @@ object CircuitBreakerProvider {
 
   /** `make` with scope-managed shutdown: when the surrounding `Scope` closes, the wrapper is shut down (bounded by a
     * timeout; a failure is logged and ignored), which shuts down `underlying` too. Safe to combine with registering the
-    * wrapper with `FeatureFlags`: `shutdown()` is idempotent, so the delegate is shut down once. Use
+    * wrapper with `FeatureFlags`: the delegate is shut down once, and a second `shutdown()` returns only once that has
+    * ended. So the delegate's `shutdown()` must not wait for another thread that shuts the wrapper down. Use
     * `ZLayer.scoped(CircuitBreakerProvider.scoped(provider, config))` for a layer.
     */
   def scoped(

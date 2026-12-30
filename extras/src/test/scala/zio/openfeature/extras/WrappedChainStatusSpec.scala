@@ -124,6 +124,25 @@ object WrappedChainStatusSpec extends ZIOSpecDefault {
       } yield assertTrue(failed == Some(ProviderStatus.Error), again == Some(ProviderStatus.Ready))
     }
 
+  // Every status read from the build until long after the chain has come up in ERROR.
+  private def statusesOfAChainThatComesUpInError: Task[Set[ProviderStatus]] =
+    ZIO.scoped {
+      val chain = new Starting
+      for {
+        env <- FeatureFlags.fromProvider(breaker(chain.provider), config).build
+        _   <- ZIO.addFinalizer(ZIO.succeed(chain.release()))
+        ff = env.get[FeatureFlags]
+        seen <- Ref.make(Set.empty[ProviderStatus])
+        watch = ff.providerStatus.flatMap(status => seen.update(_ + status))
+        watcher <- watch.forever.fork
+        _       <- chain.reportWhileStarting(OFProviderEvent.PROVIDER_ERROR)
+        _       <- awaitStatus(ff, ProviderStatus.Error)
+        _       <- watch.repeatN(500)
+        _       <- watcher.interrupt
+        all     <- seen.get
+      } yield all
+    }
+
   private def read(provider: OFFeatureProvider): Unit =
     provider.getBooleanEvaluation("f", java.lang.Boolean.FALSE, new ImmutableContext()): Unit
 
@@ -134,10 +153,20 @@ object WrappedChainStatusSpec extends ZIOSpecDefault {
     test("under a CircuitBreakerProvider the status is Error, and Ready again with the member") {
       errorAndBack(breaker)
     },
+    test("a breaker around a chain that comes up in ERROR is never read as Stale, 200 rounds") {
+      ZIO
+        .foreach((1 to 200).toList)(_ => statusesOfAChainThatComesUpInError)
+        .map(rounds =>
+          assertTrue(
+            rounds.count(_.contains(ProviderStatus.Stale)) == 0,
+            rounds.count(_.contains(ProviderStatus.Error)) == 200
+          )
+        )
+    },
     test("under both wrappers the status is Error, and Ready again with the member") {
       errorAndBack(p => breaker(cache(p)))
     },
-    test("a CircuitBreakerProvider opens on a chain that came up in Error, and announces nothing over its status") {
+    test("a CircuitBreakerProvider opens on a chain that came up in Error, and announces that status once") {
       val chain   = new Starting
       val wrapper = breaker(chain.provider)
       val sent    = new AtomicReference(List.empty[OFProviderEvent])
@@ -159,7 +188,11 @@ object WrappedChainStatusSpec extends ZIOSpecDefault {
             case CircuitState.Open(_, OpenReason.Polled, _) => true
             case _                                          => false
           }
-        } yield assertTrue(polled, after == Some(List(OFProviderEvent.PROVIDER_CONFIGURATION_CHANGED)))
+        } yield assertTrue(
+          polled,
+          // Newest first: the chain's status, and not the poll's STALE.
+          after == Some(List(OFProviderEvent.PROVIDER_CONFIGURATION_CHANGED, OFProviderEvent.PROVIDER_ERROR))
+        )
       }
     },
     test("a configuration change reported while the chain is initialized again clears the cache above it") {
@@ -189,7 +222,7 @@ object WrappedChainStatusSpec extends ZIOSpecDefault {
         } yield assertTrue(before == 1, entered, after == Some(2))
       }
     },
-    test("a wrapper around a provider that is not a chain makes no statement about its status") {
+    test("around a provider that is not a chain a cache makes no statement about its status, a breaker states READY") {
       ZIO.attemptBlocking {
         val cached  = cache(new Member("plain"))
         val guarded = breaker(new Member("plain"))
@@ -199,9 +232,13 @@ object WrappedChainStatusSpec extends ZIOSpecDefault {
           all.foreach(_.initialize(new ImmutableContext()))
           // Read here: the providers are shut down before an assertion's arguments are evaluated.
           val ofCached  = StatusAfterInit.of(cached)
-          val ofGuarded = StatusAfterInit.of(guarded)
+          val ofGuarded = StatusAfterInit.of(guarded).map(_.state)
           val ofChained = StatusAfterInit.of(chained).map(_.state)
-          assertTrue(ofCached.isEmpty, ofGuarded.isEmpty, ofChained == Some(ProviderState.READY))
+          assertTrue(
+            ofCached.isEmpty,
+            ofGuarded == Some(ProviderState.READY),
+            ofChained == Some(ProviderState.READY)
+          )
         } finally all.foreach(_.shutdown())
       }
     }

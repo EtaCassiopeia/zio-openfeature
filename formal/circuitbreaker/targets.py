@@ -23,6 +23,8 @@ TARGETS = [
     ("replaced-probe-late", "PROPERTIES", "LateProbeNeverRecords"),
     ("interrupted-probe", "PROPERTIES", "InterruptedProbeNeverReleases"),
     ("interrupted-keeps-failures", "PROPERTIES", "InterruptedNeverKeepsFailures"),
+    ("restart-meets-failures", "PROPERTIES", "RestartNeverMetFailures"),
+    ("restart-closed-late-outcome", "PROPERTIES", "RestartNeverMadeOutcomeLate"),
 ]
 
 CONFIG = """CONSTANTS

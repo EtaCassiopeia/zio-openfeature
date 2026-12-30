@@ -487,6 +487,7 @@ request as well as on `main`, nightly and on demand.
 | `ApplySignal(SwapFailed)` in a swap that ends with no timeout, rollback or recorded orphan (an instance that does not own its API records none) | `SwapFailNoRollback`, before the `SwapReconcile` |
 | `Begin` with `arg` `pending` (the initial provider's `initialize()` had not settled when the run began) | not an action: the run starts from `InitAsync` instead of the sync build's `InitWith` |
 | `DeliverEvent` outside a swap, before any shutdown | `Deliver` |
+| `DeliverEvent` outside a swap from another provider than the slot's, with no event signal applied before the next delivery | not a step: the slot moved on after the SDK picked the handler, and the bridge ignored the event |
 | `OrphanDropped(previous, watch)` outside a shutdown, inside a swap too (a failed swap settles an earlier swap's entry before it ends) | `OrphanResolved`, naming the entry's provider and the one it watches |
 | `InitOutcome(provider, ok)` | `InitOutcome`, which `SdkInitOk` (`ok`) or `SdkInitFail` uses up |
 | `ProviderShutDown` outside a teardown, whose `caller` is the SDK's executor (`openfeature-provider-thread-*`) | `ShutDownOld`, which `SdkShutDownOld` uses up |

@@ -208,7 +208,7 @@ object RegistrySimulationSpec extends ZIOSpecDefault {
         }
       sharedShutDownOnce = (where: String) =>
         ZIO
-          .succeed(stacks.asScala.flatMap(_.leaves.values).filter(_.shutdowns.get() > 1).toList)
+          .succeed(stacks.asScala.flatMap(b => b.leaves.values.filter(Runner.shutDownTooOften(b, _))).toList)
           .flatMap(
             ZIO.foreachDiscard(_)(l =>
               report(s"SharedShutDownOnce ($where): ${l.name} shut down ${l.shutdowns.get()} times")

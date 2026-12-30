@@ -38,6 +38,10 @@ The mapping (formal/lifecycle/README.md, "Trace validation"):
     before any shutdown              -> Deliver, carrying `status`: the StatusWritten that follows it, when exactly one
                                         delivery is waiting for its write and the status is not Fatal (the model's SDK
                                         state FATAL is final for a provider, the SDK's is not)
+  DeliverEvent, outside a swap, from
+    another provider than the slot's
+    (by name), with no signal applied -> not a step: the slot moved on after the SDK picked the handler, and the bridge
+                                        ignored the event
   DeliverEvent in a swap after
     GateDown, no InitOutcome since,
     before SwapReconcile, from the
@@ -601,7 +605,7 @@ def labels(records):
                 if reconcile is not None and not late_delivery:
                     reconcile["status"] = swap_status
             continue
-        if point == "DeliverEvent" and not shut_down:
+        if point == "DeliverEvent" and not shut_down and not ignored(records, k, provider_names.get(bound)):
             open_delivers.append(act("Deliver", event=arg.replace("PROVIDER_", "")))
         elif point == "StatusWritten":
             # Not Fatal: the model's SDK state FATAL is final for a provider, which the SDK's is not, so a run that
@@ -616,6 +620,21 @@ def labels(records):
     if in_shutdown:
         del out[-1]
     return out
+
+
+def ignored(records, k, bound_name):
+    """Whether the bridge ignored the delivery `records[k]`: it names another provider than the slot's, and no event
+    signal follows before the next delivery. The SDK had picked the handler while that provider still held the slot, so
+    the model has discarded the event. One the bridge did apply stays a `Deliver`, which the model then refuses."""
+    name = records[k].get("provider")
+    if not name or bound_name in (None, "", "unknown") or name == bound_name:
+        return False
+    for r in records[k + 1:]:
+        if r["point"] == "DeliverEvent":
+            return True
+        if r["point"] == "ApplySignal" and r.get("arg", "").startswith("Event"):
+            return False
+    return True
 
 
 def read(path):

@@ -5,7 +5,7 @@ import zio.test._
 import zio.openfeature.SharedApiFixtures._
 import zio.openfeature.LateSdkShutdownSpec.{Recording, StallsAfterInit}
 import zio.openfeature.internal.ManagedProvider
-import dev.openfeature.sdk.{FeatureProvider, OpenFeatureAPI}
+import dev.openfeature.sdk.{FeatureProvider, OpenFeatureAPI, SdkExecutorAccess}
 
 /** A build that binds a slot already serving a provider replaces it: the SDK shuts the replaced provider down on its
   * own thread once the new one's `initialize()` has returned and its READY is written. The build's claim on the
@@ -43,12 +43,47 @@ object BuildReplacedLateShutdownSpec extends ZIOSpecDefault {
     }
   }
 
+  // Slot a serves `serving` and slot d1 `replaced`; a build of `serving` on d1 reuses its registration, so no
+  // initialize() runs, and the SDK's shutdown of `replaced` is held before it starts. `install` then puts `replaced` in
+  // slot c, and the shutdown goes on once that has ended, or has waited half a second.
+  private def installBehindReuse(install: (OpenFeatureAPI, Recording) => ZIO[Scope, Throwable, Any]) = {
+    val api      = OpenFeatureAPI.createIsolated()
+    val hold     = new SdkExecutorAccess.ShutdownHold(api)
+    val replaced = new Recording("replaced")
+    val serving  = new Counting(open = true)
+    ZIO.scoped {
+      for {
+        _         <- ZIO.addFinalizer(ZIO.succeed(hold.resume()))
+        _         <- syncBuild(api, serving, Some("a"), 10.seconds)
+        _         <- syncBuild(api, replaced, Some("d1"), 10.seconds)
+        _         <- ZIO.succeed(hold.arm())
+        _         <- syncBuild(api, serving, Some("d1"), 10.seconds)
+        held      <- eventually(hold.reached, 5.seconds)
+        installed <- install(api, replaced).exit.forkScoped
+        _         <- Live.live(installed.join.timeout(500.millis))
+        _         <- ZIO.succeed(hold.resume())
+        outcome   <- installed.join
+        landed    <- eventually(replaced.shutdowns.get() > 0, 5.seconds)
+        served    <- ZIO.succeed(holds(api, "c", replaced))
+        closed = replaced.shutDownSinceInit
+      } yield assertTrue(held, outcome.isSuccess, landed, served, !closed, serving.inits.get() == 1)
+    }
+  }
+
   def spec = suite("BuildReplacedLateShutdownSpec")(
     test("a build on the provider another build replaced is not shut down by the SDK's late shutdown of it") {
       installWhileShutdownQueued((api, replaced) => syncBuild(api, replaced, Some("c"), 10.seconds))
     },
     test("a swap to the provider a build replaced is not shut down by the SDK's late shutdown of it") {
       installWhileShutdownQueued { (api, replaced) =>
+        syncBuild(api, new Counting(open = true), Some("c"), 10.seconds).flatMap(_.setProvider(replaced))
+      }
+    },
+    test("a build on a provider that a build of an already running one replaced waits for the SDK's shutdown of it") {
+      installBehindReuse((api, replaced) => syncBuild(api, replaced, Some("c"), 10.seconds))
+    },
+    test("a swap to a provider that a build of an already running one replaced waits for the SDK's shutdown of it") {
+      installBehindReuse { (api, replaced) =>
         syncBuild(api, new Counting(open = true), Some("c"), 10.seconds).flatMap(_.setProvider(replaced))
       }
     }

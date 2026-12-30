@@ -300,10 +300,8 @@ for name, (prop, edits) in list(liveness.items()) + list(shutdown_liveness.items
     base = shut_live_cfg if name in shutdown_liveness else live_cfg
     config = re.sub(r'PROPERTIES\n(    \w+\n)+', f'PROPERTIES\n    {prop}\n', base)
     out = tlc(mutate(name, edits), config, deadlock=True)
-    # TLC 1.7.4 prints "Temporal properties were violated."; later versions name the property.  The configuration checks
-    # only `prop`, so either wording is its violation.
-    m = re.search(r'Temporal (?:properties were|property (\w+) was) violated', out)
-    if m and m.group(1) in (None, prop):
+    m = re.search(r'Temporal property (\w+) was violated', out)
+    if m and m.group(1) == prop:
         print(f'{name}: caught by {prop}')
     else:
         print(f'{name}: NOT CAUGHT by {prop}\n{out[-600:]}')

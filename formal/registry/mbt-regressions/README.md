@@ -1,6 +1,6 @@
 # Behaviours the registry replay must keep catching
 
-`<topology>/target-*.ndjson` are the shortest behaviours of `../Generate.tla` that reach a leak shape random walks reach only by luck. `../targets.py` writes them (TLC 1.8) from the statements in `../Targets.tla`. The replay reads a behaviour's topology from its directory, `registry` or `shared`. `RegistryReplaySpec` replays them with the generated set. `../codemutants.py` re-plants each fix and requires it to be caught by these behaviours on their own, as well as by the generated set.
+`<topology>/target-*.ndjson` are the shortest behaviours of `../Generate.tla` that reach a leak shape random walks reach only by luck. `../targets.py` writes them from the statements in `../Targets.tla`. The replay reads a behaviour's topology from its directory, `registry` or `shared`. `RegistryReplaySpec` replays them with the generated set. `../codemutants.py` re-plants each fix and requires it to be caught by these behaviours on their own, as well as by the generated set.
 
 | target | topology | the fix it keeps |
 |---|---|---|

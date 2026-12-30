@@ -1,0 +1,20 @@
+{"seq": 0, "point": "Setup", "cap": "100"}
+{"seq": 1, "point": "EvalStart", "fiber": "P", "call": "c1", "kind": "S", "timed": "false", "unint": "false"}
+{"seq": 2, "point": "ContextMerged", "fiber": "P", "call": "c1"}
+{"seq": 3, "point": "BeforeHooks", "fiber": "P", "call": "c1"}
+{"seq": 4, "point": "HookBefore", "fiber": "P", "call": "c1", "hook": "h1", "dies": "false", "g": "g0", "c": "c0", "s": "e"}
+{"seq": 5, "point": "HookBefore", "fiber": "P", "call": "c1", "hook": "h2", "dies": "false", "g": "g0", "c": "c0", "s": "e"}
+{"seq": 6, "point": "TransactionLookup", "fiber": "P", "call": "c1"}
+{"seq": 7, "point": "StatusGate", "fiber": "P", "call": "c1"}
+{"seq": 8, "point": "CallForked", "fiber": "P", "call": "c1"}
+{"seq": 9, "point": "ProviderEnter", "call": "c1"}
+{"seq": 10, "point": "ProviderReturn", "call": "c1"}
+{"seq": 11, "point": "CallReturned", "fiber": "P", "call": "c1"}
+{"seq": 12, "point": "GateRechecked", "fiber": "P", "call": "c1"}
+{"seq": 13, "point": "ErrorHooks", "fiber": "P", "call": "c1"}
+{"seq": 14, "point": "HookError", "fiber": "P", "call": "c1", "hook": "h1", "dies": "false", "code": "FLAG_NOT_FOUND"}
+{"seq": 15, "point": "FinallyAfter", "fiber": "P", "call": "c1"}
+{"seq": 16, "point": "HookFinally", "fiber": "P", "call": "c1", "hook": "h2", "dies": "false", "present": "true", "value": "dflt", "code": "FLAG_NOT_FOUND"}
+{"seq": 17, "point": "HookFinally", "fiber": "P", "call": "c1", "hook": "h1", "dies": "false", "present": "true", "value": "dflt", "code": "FLAG_NOT_FOUND"}
+{"seq": 18, "point": "EvalEnd", "fiber": "P", "call": "c1", "exit": "failure", "value": "", "cached": "", "code": "FLAG_NOT_FOUND", "why": ""}
+{"seq": 19, "point": "End", "n": "0"}

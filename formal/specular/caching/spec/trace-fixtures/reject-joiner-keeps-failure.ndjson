@@ -1,0 +1,27 @@
+{"tag":"config","expires":false,"evicts":false,"note":"accept-joined-failure, but e2 returns the failure it joined"}
+{"tag":"trace","event":"CStart","tid":"e1","start":1,"end":2,"gen":0,"upto":0}
+{"tag":"trace","event":"CGet","tid":"e1","start":3,"end":4,"saw":"absent"}
+{"tag":"trace","event":"CStart","tid":"e2","start":5,"end":7,"gen":0,"upto":0}
+{"tag":"trace","event":"CStart","tid":"e3","start":6,"end":8,"gen":0,"upto":0}
+{"tag":"trace","event":"CGet","tid":"e3","start":10,"end":11,"saw":"pending"}
+{"tag":"trace","event":"CGet","tid":"e2","start":9,"end":12,"saw":"pending"}
+{"tag":"trace","event":"CEval","tid":"e1","start":13,"end":14,"res":"fail","pv":0}
+{"tag":"trace","event":"CWrite","tid":"e1","start":15,"end":16}
+{"tag":"trace","event":"CAwait","tid":"e2","start":12,"end":17}
+{"tag":"trace","event":"CAwait","tid":"e3","start":11,"end":18}
+{"tag":"trace","event":"CTail","tid":"e1","start":20,"end":21,"res":"fail","pv":0}
+{"tag":"trace","event":"CTail","tid":"e2","start":19,"end":22,"res":"fail","pv":0}
+{"tag":"trace","event":"CTail","tid":"e3","start":23,"end":24,"res":"fail","pv":0}
+{"tag":"trace","event":"CRetry","tid":"e3","start":26,"end":28}
+{"tag":"trace","event":"CRetryEval","tid":"e3","start":30,"end":31,"res":"fail","pv":0}
+{"tag":"trace","event":"EvalEnd","tid":"e2","start":33,"end":33,"res":"fail","pv":0,"ran":false}
+{"tag":"trace","event":"EvalEnd","tid":"e1","start":34,"end":34,"res":"fail","pv":0,"ran":true}
+{"tag":"trace","event":"EvalEnd","tid":"e3","start":35,"end":35,"res":"fail","pv":0,"ran":true}
+{"tag":"trace","event":"Probe","tid":"probe","start":36,"end":37,"gen":0,"held":false}
+{"tag":"trace","event":"CStart","tid":"e4","start":38,"end":39,"gen":0,"upto":0}
+{"tag":"trace","event":"CGet","tid":"e4","start":40,"end":41,"saw":"absent"}
+{"tag":"trace","event":"CEval","tid":"e4","start":42,"end":43,"res":"ok","pv":0}
+{"tag":"trace","event":"CWrite","tid":"e4","start":44,"end":45}
+{"tag":"trace","event":"CTail","tid":"e4","start":46,"end":47,"res":"ok","pv":0}
+{"tag":"trace","event":"EvalEnd","tid":"e4","start":48,"end":48,"res":"ok","pv":0,"ran":true}
+{"tag":"trace","event":"Probe","tid":"probe","start":49,"end":50,"gen":0,"held":true}

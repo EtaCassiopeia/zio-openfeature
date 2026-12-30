@@ -6,14 +6,13 @@ ownership rule: the library shuts down every provider `acquire` returns exactly 
 after that.
 
 ```sh
-curl -sSLo tla2tools.jar https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+../fetch-tools.sh   # the jars CI pins
 java -cp tla2tools.jar tlc2.TLC -config Acquire.cfg Acquire.tla
 java -cp tla2tools.jar tlc2.TLC -config AcquireShared.cfg Acquire.tla
 python3 mutants.py tla2tools.jar
 ```
 
-Trace validation needs TLC 1.8 and the community modules (the workflow's `TRACE_TLA_TOOLS_RELEASE`), from this
-directory:
+Trace validation also needs the community modules, from this directory:
 
 ```sh
 python3 validate.py tla2tools.jar CommunityModules-deps.jar --selftest traces
@@ -38,7 +37,7 @@ python3 validate.py tla2tools.jar CommunityModules-deps.jar /tmp/traces/acquire 
 | `AttemptOk` | `attempt` succeeds: its mask sets `owned` to the provider and `candidate` to its scope |
 | `VerifyFails` | `attempt` fails after `acquire` returned: `abandon` shuts the provider down, then the scope closes |
 | `Compose` | The uninterruptible step that runs `compose` and moves `owned` to the stack |
-| `InitOk`, `InitFails` | `boundedInitialize`. A failing chain has already shut itself down, and `LongAwareMultiProvider.shutdown` absorbs the second call, unless a member has come up since |
+| `InitOk`, `InitFails` | `boundedInitialize`. A failing chain has already shut itself down, and `LongAwareMultiProvider.shutdown` makes the second call wait for the first and reaches no member again, unless one has come up since |
 | `SwitchOk`, `SwitchRefused` | `switchProvider`, uninterruptible with the clearing of `owned`. A refusal goes to `discard` |
 | `Timeout` | The attempt's `Timeouts.failAfter` fires while it waits for its constructor: `abandonable` gives up on it and its `onError` marks it `Abandoned`. The next attempt starts, or construction fails |
 | `AcquireFails` | The constructor fails or is interrupted: its `onError` closes the attempt's scope, with no provider |

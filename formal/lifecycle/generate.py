@@ -3,7 +3,7 @@
 Usage: python3 generate.py <tla2tools.jar> <CommunityModules-deps.jar> <out dir> [--num N] [--depth D] [--seed S]
        [--shutdown-from L]
 
-TLC (1.8, for `-generate` and the community modules' Json) walks Generate.tla at random: `num` behaviours of `depth`
+TLC (with the community modules' Json) walks Generate.tla at random: `num` behaviours of `depth`
 states each, from `seed`. Each behaviour is written to `<out dir>/<n>.ndjson`, one state per line with every variable
 of the model and `act`, the action that produced the state. `LifecycleReplaySpec` (core's tests) replays them against
 `LifecycleStep.step`. Exits non-zero when a behaviour is missing or shorter than `depth`, or when an action of

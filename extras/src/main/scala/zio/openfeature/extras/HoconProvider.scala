@@ -12,7 +12,7 @@ import dev.openfeature.sdk.{
   Value
 }
 import dev.openfeature.sdk.exceptions.{ParseError, TypeMismatchError}
-import zio.openfeature.internal.ProviderEvaluations
+import zio.openfeature.internal.{NothingToShutDown, ProviderEvaluations}
 import zio._
 import java.util.concurrent.atomic.AtomicReference
 import scala.jdk.CollectionConverters._
@@ -30,7 +30,8 @@ final class HoconProvider private (
   // Re-reads the config from the ORIGINAL construction source, so `reload()` refreshes what the provider was built
   // from — the classpath path for `apply`, or the injected `Config` (which has no external source) for `fromConfig`.
   private val reloadSource: () => Config
-) extends FeatureProvider {
+) extends FeatureProvider
+    with NothingToShutDown {
 
   private val state = new AtomicReference[ProviderState](ProviderState.READY)
 

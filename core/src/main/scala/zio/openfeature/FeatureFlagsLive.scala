@@ -10,6 +10,7 @@ import zio.openfeature.internal.{
   Evaluator,
   EvaluationProbe,
   FallbackLogLimiter,
+  FeatureFlagsFactories,
   FeatureFlagsState,
   HookPipeline,
   HookTiers,
@@ -669,11 +670,15 @@ final private[openfeature] class FeatureFlagsLive(
     * `everReady` gate) does it publish a terminal Error event with code PROVIDER_FATAL, release the onReady latch, and
     * shut the provider down if that is the library's to do, in that order: a provider stuck in `initialize()` often
     * cannot shut down either, and the event and the latch must not wait on it. A provider that was ever Ready is left
-    * running.
+    * running, and so is one that has initialized: a chain that came up in `ERROR` recovers with its member.
     */
   private[openfeature] def escalateInitTimeout(provider: OFFeatureProvider, initTimeout: Duration): UIO[Unit] =
-    probe.at(Point.ApplySignal(Signal.InitTimeout)) *>
-      lifecycle.run(LifecycleInput.WatchdogFired(provider, initTimeout)).flatMap(o => runEffects(o.effects))
+    ZIO
+      .unless(ManagedProvider.existing(provider).exists(_.initializedInCycle))(
+        probe.at(Point.ApplySignal(Signal.InitTimeout)) *>
+          lifecycle.run(LifecycleInput.WatchdogFired(provider, initTimeout)).flatMap(o => runEffects(o.effects))
+      )
+      .unit
 
   /** Run what a lifecycle step asked for, after the step, outside its lock. */
   private def runEffects(effects: Chunk[LifecycleEffect]): UIO[Unit] =
@@ -1058,6 +1063,10 @@ final private[openfeature] class FeatureFlagsLive(
               }
         case _ => ZIO.unit
       }
+      // The same for every provider inside the incoming one, whose shutdown its earlier wrapper still has to run.
+      _ <- FeatureFlagsFactories
+        .awaitInnerShutDownToBind(api, newProvider, this)
+        .mapError(e => FeatureFlagError.ProviderInitializationFailed(e))
     } yield ()
   }
 

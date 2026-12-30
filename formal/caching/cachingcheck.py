@@ -7,14 +7,7 @@ import tempfile
 here = os.path.dirname(os.path.abspath(__file__))
 spec = open(os.path.join(here, 'Caching.tla')).read()
 caching_cfg = open(os.path.join(here, 'Caching.cfg')).read()
-
-# The handler's two steps in the code's order: bump the epoch, then clear the map.
-BUMP_THEN_CLEAR = '''  IBump:
-    covers := pv;
-    epoch := epoch + 1;
-  IClear:
-    map := [k \\in Epochs |-> Absent];
-    invalidatedAt := Max(invalidatedAt, covers);'''
+sharing_cfg = open(os.path.join(here, 'Sharing.cfg')).read()
 
 
 def edit(text, edits, what):

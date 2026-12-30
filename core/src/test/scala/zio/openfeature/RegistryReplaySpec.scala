@@ -55,6 +55,14 @@ object RegistryReplaySpec extends ZIOSpecDefault {
   /** How long a step waits for the code to reach the point it drives to; a correct run never waits this long. */
   val WaitMillis = 15000L
 
+  /** The outcome of a timed-out registry build the replay cannot rule out: the build reads the Fatal its watchdog
+    * wrote, fails, and its release interrupts the watchdog before that shuts the provider down. The model allows it
+    * (`BuildTimeout` with `shut` false), but no generated behaviour takes it, so the behaviour is replayed afresh. A
+    * watchdog that never shuts the provider down loses every time, and is a mismatch.
+    */
+  private val ReleaseWon        = "the timed-out build's release interrupted its watchdog before the shutdown"
+  private val ReleaseWonRetries = 4
+
   /** Long enough that no deadline ever fires: every outcome is the replay's release. */
   val InitTimeout: Duration = 30.seconds
   // The polls, 5 ms apart, on which the SDK's executor must read drained before a close.
@@ -650,9 +658,17 @@ object RegistryReplaySpec extends ZIOSpecDefault {
               in.clock.armed,
             s"BuildTimeout($i): the init watchdog waiting on ${p.name}"
           )
+          fired = in.probe.mark
           _ <- in.clock.fire
-          _ <- check(build.done && p.shutdowns.get() >= n, s"BuildTimeout($i) failing and shutting ${p.name} down")
-          _ <- calls(i)
+          _ <- check(build.done, s"BuildTimeout($i) failing")
+          // The build has waited for its watchdog to end, so a decision about p not made by now never comes.
+          decided = in.probe.seen(fired) {
+            case LifecycleProbe.Point.FailDecided(failed, _) => nameOf(failed) == p.name
+            case _                                           => false
+          }
+          shut <- ZIO.attemptBlocking(decided && within(p.shutdowns.get() >= n)).orDie
+          _    <- ZIO.unless(shut)(ZIO.fail(ReleaseWon))
+          _    <- calls(i)
         } yield put(i, _.copy(started = None))
 
       // After a timeout the build released it as it ended.
@@ -915,7 +931,17 @@ object RegistryReplaySpec extends ZIOSpecDefault {
   }
 
   /** Replays one behaviour, returning its mismatches (a step that cannot be driven is one, named `step`). */
-  def replay(b: Behaviour, topology: String, plant: Plant = identity): UIO[List[Mismatch]] =
+  def replay(b: Behaviour, topology: String, plant: Plant = identity): UIO[List[Mismatch]] = {
+    def attempt(left: Int): UIO[List[Mismatch]] =
+      replayOnce(b, topology, plant).flatMap { found =>
+        if (left > 0 && found.exists(_.what == ReleaseWon))
+          ZIO.logWarning(s"registry replay: ${b.name} again: $ReleaseWon") *> attempt(left - 1)
+        else ZIO.succeed(found)
+      }
+    attempt(ReleaseWonRetries)
+  }
+
+  private def replayOnce(b: Behaviour, topology: String, plant: Plant): UIO[List[Mismatch]] =
     ZIO.scoped {
       for {
         env   <- ZIO.acquireRelease(makeEnv(topology).orDie)(_ => ZIO.unit)

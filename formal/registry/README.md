@@ -427,7 +427,9 @@ one replay can drive, so every behaviour it writes is still a behaviour of the m
   back to it.
 - **A registry build times out by its watchdog only** (`BuildTimeout` with `shut`): the replay fires the async build's
   init watchdog through the clock the build runs on. The other wait, for readiness, polls the live clock, so a timeout
-  that shuts nothing down is left to `Builds.cfg` and the registry simulation. The provider it leaves initializing, with
+  that shuts nothing down is left to `Builds.cfg` and the registry simulation. The failed build's release can also
+  interrupt the watchdog before its shutdown, which the replay cannot prevent: it then replays the behaviour afresh, a
+  few times at most. The provider it leaves initializing, with
   no slot holding it once a retry replaces it, is then refused to another build (`CreateRefused`).
 - **An API built on again** (`ApiReuse`), only with no `initialize()` left to settle and an instance still to build.
   Closes come last otherwise, which would leave nothing to build, so an owner may also retire the others before

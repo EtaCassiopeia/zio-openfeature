@@ -31,7 +31,10 @@ without awaiting the first can arrive swapped before any wrapper sees them.
 
 - `make` fails with `FeatureFlagError.InvalidConfiguration` naming every field out of bounds.
 - `scoped` is `make` plus a finalizer: closing the scope shuts down the wrapper and the wrapped provider (within 10
-  seconds). Registering it with `FeatureFlags` too is safe.
+  seconds). Registering it with `FeatureFlags` too is safe: the wrapped provider is shut down once, and every
+  `shutdown()` of the wrapper returns only once it is down. A closing scope therefore waits up to 10 seconds for a
+  shutdown the SDK started. The wrapped provider's `shutdown()` must not wait for another thread that shuts the wrapper
+  down.
 - `apply` throws `IllegalArgumentException`.
 
 Their configs, `CachingConfig` and `CircuitBreakerProviderConfig`, start from `default` and change one field per

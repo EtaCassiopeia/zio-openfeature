@@ -49,14 +49,12 @@ final private[extras] class DelegateEventChannel(
   /** Whether the delegate can send events at all. */
   def hearsDelegate: Boolean = eventDelegate.isDefined
 
-  /** Take the delegate's event channel, anew if this channel holds it already. Throws if another owner holds it. */
-  def attach(): Unit = attachWith(supersede => supersede())
-
-  /** [[attach]] for a wrapper that remembers something about its statuses: `locked` gets the step that supersedes every
-    * status reported or sent before, must run it, and resets what it remembers together with it, under whatever lock
-    * guards that.
+  /** Take the delegate's event channel, anew if this channel holds it already. Throws if another owner holds it.
+    *
+    * `locked` gets the step that supersedes every status reported or sent before, and must run it. A wrapper that
+    * remembers something about its statuses resets that together with it, under whatever lock guards it.
     */
-  def attachWith(locked: (() => Unit) => Unit): Unit = lock.synchronized {
+  def attach(locked: (() => Unit) => Unit): Unit = lock.synchronized {
     val entered = new AnyRef
     locked(() => epoch = entered)
     detach()

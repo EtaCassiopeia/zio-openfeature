@@ -1,0 +1,13 @@
+{"tag":"config","expires":false,"evicts":false,"note":"recorded from the real CachingProvider: D-4: the delegate is initialized after its only shutdown has returned"}
+{"tag":"trace","event":"InitStart","tid":"i1","start":1,"end":1}
+{"tag":"trace","event":"InitAttach","tid":"i1","start":2,"end":3}
+{"tag":"trace","event":"StopStart","tid":"s1","start":4,"end":4}
+{"tag":"trace","event":"StopEnter","tid":"s1","start":5,"end":6}
+{"tag":"trace","event":"StopBump","tid":"s1","start":7,"end":8}
+{"tag":"trace","event":"StopClear","tid":"s1","start":9,"end":10}
+{"tag":"trace","event":"StopDelegateEnter","tid":"s1","start":11,"end":11}
+{"tag":"trace","event":"StopDelegateReturn","tid":"s1","start":12,"end":12}
+{"tag":"trace","event":"StopEnd","tid":"s1","start":13,"end":13}
+{"tag":"trace","event":"InitDelegateEnter","tid":"i1","start":14,"end":14}
+{"tag":"trace","event":"InitDelegateReturn","tid":"i1","start":15,"end":15}
+{"tag":"trace","event":"InitEnd","tid":"i1","start":16,"end":16,"refused":false}

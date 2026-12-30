@@ -1,7 +1,7 @@
 package zio.openfeature.extras
 
 import org.jetbrains.lincheck.{Lincheck, LincheckAssertionError, LincheckSettings}
-import org.jetbrains.lincheck.datastructures.Operation
+import org.jetbrains.lincheck.datastructures.{IntGen, Operation, Param}
 import zio._
 import zio.openfeature.testsupport.PropertyBudget
 import zio.test._
@@ -23,12 +23,15 @@ class CircuitBreakerLincheckTest {
   @Operation def recordSuccess(): Boolean = breaker.recordSuccess()
   @Operation def recordFailure(): Boolean = breaker.recordFailure()
   @Operation def recordReachable(): Unit  = breaker.recordReachable()
-  @Operation def trip(): Unit             = breaker.trip()
-  @Operation def tripStale(): Unit        = breaker.trip(OpenReason.External, stale = true)
-  @Operation def tripPolledStale(): Unit  = breaker.trip(OpenReason.Polled, stale = true)
-  @Operation def reset(): Unit            = breaker.reset()
-  @Operation def toHalfOpen(): Unit       = breaker.transitionToHalfOpen()
-  @Operation def state(): String          = breaker.currentState.toString
+  // Epochs small enough that some are current and some stale.
+  @Operation def release(@Param(gen = classOf[IntGen], conf = "0:3") epoch: Int): Unit =
+    breaker.release(CircuitBreaker.Permit(epoch.toLong))
+  @Operation def trip(): Unit            = breaker.trip()
+  @Operation def tripStale(): Unit       = breaker.trip(OpenReason.External, stale = true)
+  @Operation def tripPolledStale(): Unit = breaker.trip(OpenReason.Polled, stale = true)
+  @Operation def reset(): Unit           = breaker.reset()
+  @Operation def toHalfOpen(): Unit      = breaker.transitionToHalfOpen()
+  @Operation def state(): String         = breaker.currentState.toString
 }
 
 /** A counter whose increment reads and then writes: not atomic, so not linearizable. The model checker must reject it,

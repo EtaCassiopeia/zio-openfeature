@@ -8,7 +8,7 @@ often, one client per domain under the registry's semaphore, and that a provider
 registration the library never shuts down.
 
 ```sh
-curl -sSLo tla2tools.jar https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+../fetch-tools.sh   # the jars CI pins
 java -cp tla2tools.jar tlc2.TLC -workers auto -deadlock -config Registry.cfg Registry.tla
 python3 mutants.py tla2tools.jar
 ```
@@ -206,14 +206,17 @@ shutdown still to come (`defer`, `queued`, `SdkShutOld`). Whatever left the shut
 provider it failed on, or a retry with another provider, the library marks its wrapper as owed one
 (`ManagedProvider.oweSdkShutDown`) until it has run, and refuses to bind it meanwhile when no slot holds it: a swap and
 a build in `SwapStart` and `Create`, and a rollback in `RollbackRefused`, which leaves the slot on the failed provider.
-That rollback takes two swaps that cross: `a` moves off `x`, a sibling's swap to `x` fails and rolls back, and `a`'s own
-swap fails before the SDK has shut `x` down. `QueuedNotServed` states the outcome.
+That rollback takes two swaps that cross: `b`'s swap to `x` fails and has yet to roll back, `a` swaps to `x` and joins
+that registration, `a` starts a swap to a provider that will fail, `b` rolls back, which queues `x`'s shutdown as no slot
+holds it, and `a`'s swap fails before that shutdown has started. `RollbackRefusedSpec` forces this order, and
+`QueuedNotServed` states the outcome.
 
 The mark is on the library's wrapper. For a provider the user registered there is none (`ApiInstances.shutdownQueued`),
 so nothing refuses it in that window: a swap or a build that binds it, or that same rollback, is closed by the SDK's
 late shutdown while it serves. The model leaves each out and says nothing about those runs: `RollbackRefused` by
 `old \notin userOwned`, `SwapStart` and `Create` because no slot holds the provider any more. The trace check does not
-see them either: it takes a user's provider as shut down at the outcome.
+see them either: it takes a user's provider as shut down at the outcome. While the other swap is still in flight, its
+claim does refuse a rollback to a provider the user registered (`RollbackRefusedSpec`).
 
 ## What is outside the model
 
@@ -306,7 +309,7 @@ python3 validate.py tla2tools.jar CommunityModules-deps.jar --selftest traces
 python3 preconditions.py tla2tools.jar CommunityModules-deps.jar
 ```
 
-It needs TLC 1.8 and the community modules' `Json`, as `formal/lifecycle`'s check does. `--reached` fails when an action
+It needs the community modules' `Json`, as `formal/lifecycle`'s check does. `--reached` fails when an action
 is taken by no accepted run, but for `Lookup` (unprobed: the memoized `getClient`) and the refusals (`CreateRefused`,
 `SwapRefused`, `RollbackRefused`), which the labeler does not read. The selftest requires each fixture
 under `traces/accept` accepted and each under `traces/reject` rejected, and `preconditions.py` that deleting each guard

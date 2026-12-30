@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Put each lifecycle bug the simulation's live invariant checks must catch into the code, and require the concurrent
-simulation to turn red with that invariant named.
+simulation, or the recorded test that forces the bug's branch, to turn red with that invariant named.
 
 Usage: python3 codemutants.py. Run from anywhere; it runs sbt at the repository root.
 
@@ -9,6 +9,9 @@ live record"). Each mutant is an exact edit of one source file, a bug the model'
 simulation must fail, and its output must name the invariant (`model invariant: <name>`): another oracle catching the
 bug as well is fine, this one must too. The source is restored after every mutant, whatever happens. Each mutant
 recompiles core, so this runs on main and on demand, not on pull requests.
+
+A mutant in `FORCED` runs against `LifecycleBranchesSpec` in testkit instead of the simulation, which does not reach its
+branch: no provider it generates makes the SDK refuse a rollback before it binds.
 
 A mutant in `CHOREOGRAPHED` must also turn the choreography replay red with the same invariant named
 (`ChoreographyReplaySpec` in testkit): among its committed choreographies is the schedule TLC found for the same bug
@@ -50,7 +53,11 @@ MUTANTS = [
 # The mutants whose bug a committed choreography reaches: the model mutant `no swap gate` is this code mutant's twin.
 CHOREOGRAPHED = {"bridge events move the status during a swap"}
 
+# The mutants on a branch only a recorded test forces.
+FORCED = {"a rollback refused before it binds keeps the previous provider installed"}
+
 SIMULATION = "simulation/testOnly zio.openfeature.simulation.ConcurrentSimulationSpec"
+BRANCHES = "testkit/testOnly zio.openfeature.testkit.LifecycleBranchesSpec"
 REPLAY = "testkit/testOnly zio.openfeature.testkit.ChoreographyReplaySpec"
 
 
@@ -70,9 +77,9 @@ def run_spec(task, scale):
 def main():
     if len(sys.argv) != 1:
         sys.exit(__doc__)
-    unknown = CHOREOGRAPHED - {name for name, _, _, _, _, _ in MUTANTS}
+    unknown = (CHOREOGRAPHED | FORCED) - {name for name, _, _, _, _, _ in MUTANTS}
     if unknown:
-        sys.exit(f"CHOREOGRAPHED names no mutant: {sorted(unknown)}")
+        sys.exit(f"CHOREOGRAPHED or FORCED names no mutant: {sorted(unknown)}")
     sources = sorted({file for _, _, file, _, _, _ in MUTANTS})
     # A run killed before its `finally` leaves a mutant in a file: refuse to start from anything but the committed one.
     for file in sources:
@@ -88,7 +95,10 @@ def main():
         try:
             with open(path, "w") as f:
                 f.write(original.replace(old, new))
-            runs = [("the simulation", run_spec(SIMULATION, scale))]
+            if name in FORCED:
+                runs = [("the lifecycle branches spec", run_spec(BRANCHES, scale))]
+            else:
+                runs = [("the simulation", run_spec(SIMULATION, scale))]
             if name in CHOREOGRAPHED:
                 runs.append(("the choreography replay", run_spec(REPLAY, scale)))
         finally:

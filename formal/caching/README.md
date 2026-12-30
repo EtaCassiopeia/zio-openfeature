@@ -6,7 +6,7 @@ bump and joiner, that a failed or `DEFAULT` result is not kept, and that a calle
 It is also a small model to learn from: about 80 lines of PlusCal, with the rest of the file its translation.
 
 ```sh
-curl -sSLo tla2tools.jar https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+../fetch-tools.sh   # the jars CI pins
 java -cp tla2tools.jar pcal.trans -nocfg Caching.tla   # after editing the algorithm
 java -cp tla2tools.jar tlc2.TLC -workers auto -config Caching.cfg Caching.tla
 python3 witness.py tla2tools.jar
@@ -14,8 +14,8 @@ python3 mutants.py tla2tools.jar
 ```
 
 The PlusCal algorithm is in the comment at the top of `Caching.tla`, and its translation, between `BEGIN TRANSLATION` and
-`END TRANSLATION`, is checked in. After editing the algorithm, run `pcal.trans` and commit both. TLC's deadlock check stays
-**on**: every process ends, so a state with no step that is not the end is an error.
+`END TRANSLATION`, is checked in. After editing the algorithm, run `pcal.trans` from the pinned jar and commit both. TLC's
+deadlock check stays **on**: every process ends, so a state with no step that is not the end is an error.
 
 ## Actions and the code
 
@@ -130,7 +130,7 @@ sbt -Dzof.caching.behaviours=formal/caching/behaviours,formal/caching/mbt-regres
 python3 codemutants.py formal/caching/behaviours,formal/caching/mbt-regressions
 ```
 
-TLC 1.8 and the community modules are needed for `generate.py` and `targets.py`. The replay cannot split some steps, so
+The community modules are needed for `generate.py` and `targets.py`. The replay cannot split some steps, so
 `GNext` lets only the processes in the middle of one step until it ends; every generated behaviour is still one of
 `Caching`. What stays out of reach of the replay:
 

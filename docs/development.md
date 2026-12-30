@@ -227,21 +227,17 @@ and writes the behaviour to `formal/lifecycle/choreographies/` and the script to
 `formal/lifecycle/README.md`, "Choreographies". To turn one into a regression, from the repository root:
 
 ```sh
-pin() { sed -n "s/^  $1: '\{0,1\}\([^' ]*\)'\{0,1\}$/\1/p" .github/workflows/formal.yml; }
-scripts/fetch-asset.sh "https://github.com/EtaCassiopeia/zio-openfeature/releases/download/$(pin TRACE_TLA_TOOLS_RELEASE)/tla2tools.jar" \
-  "$(pin TRACE_TLA_TOOLS_SHA256)" formal/lifecycle/tla2tools.jar
-scripts/fetch-asset.sh "https://github.com/tlaplus/CommunityModules/releases/download/$(pin COMMUNITY_MODULES_VERSION)/CommunityModules-deps.jar" \
-  "$(pin COMMUNITY_MODULES_SHA256)" formal/lifecycle/CommunityModules-deps.jar
 cd formal/lifecycle
+../fetch-tools.sh
 python3 choreography.py reach tla2tools.jar CommunityModules-deps.jar 'swap = None /\ status = "Stale"' my-race
 python3 -m unittest test_choreography
 cd ../..
 sbt "testkit/testOnly zio.openfeature.testkit.ChoreographyReplaySpec"
 ```
 
-The jars are the TLC 1.8 build and community modules CI pins, checked against their SHA-256 (`formal/.gitignore`
-keeps them out of git). The replay spec then fails once, on purpose: "the code keeps to every committed choreography"
-lists the committed scripts by name, so a new one is added to that list, which makes it a deliberate regression rather
+`fetch-tools.sh` downloads the TLA+ tools and community modules CI pins, checked against their SHA-256
+(`formal/.gitignore` keeps them out of git). The replay spec then fails once, on purpose: "the code keeps to every
+committed choreography" lists the committed scripts by name, so a new one is added to that list, which makes it a deliberate regression rather
 than a stray file.
 
 A reported race the model does not reach, or one quicker to state than to find in TLC, is written by hand in a testkit
@@ -291,25 +287,27 @@ workflow's path filters.
 | `formal/registry` | One API shared by several instances: a single owner tears it down, each registered provider is shut down exactly once, one client per domain | `Registry.cfg` | `formal/registry/README.md` |
 | `formal/lane` | `OrderedEmitter`, the lane the wrappers re-emit events through: slot writes follow the order of receipt, no deadlock with the SDK's lock, no dropped emission; and `ManagedProvider`'s hold on it, so no event reaches a new registration before the SDK's init task reads it | `Lane.cfg`, `Witness.cfg` | `formal/lane/README.md` |
 | `formal/acquire` | `fromAcquireAsync`'s hand-off of a provider from `acquire` to the switch against a layer release: every provider shut down once, before its resources close | `Acquire.cfg`, `AcquireShared.cfg`, `mutants.py` | [README](https://github.com/EtaCassiopeia/zio-openfeature/blob/main/formal/acquire/README.md) |
+| `formal/evaluation` | The evaluation path: transactions, forked fibers, hook stages, the hooks and contexts an evaluation is given, and the timed provider call | `CachePR.cfg` on a pull request and `Cache.cfg` on `main`, `Kinds.cfg`, `Interrupts.cfg`, `Fibers.cfg`, `Stages.cfg`, `TimedCall.cfg`, `mutants.py`, trace validation of the runs the evaluation specs record | [README](https://github.com/EtaCassiopeia/zio-openfeature/blob/main/formal/evaluation/README.md) |
 | `formal/caching` | `CachingProvider`: an invalidation holds against every order of lookup and write-back, a failed or `DEFAULT` result is not kept, a caller is not handed another lookup's failure | `Caching.cfg` | `formal/caching/README.md` |
 | `formal/circuitbreaker` | The circuit breaker's lock-free state machine: at most one half-open probe, stale outcomes ignored, a dead probe's slot freed | `CircuitBreaker.cfg`, `Signals.cfg`, `Liveness.cfg` | `formal/circuitbreaker/README.md` |
+| `formal/multiprovider` | One multi-provider chain: overlapping `initialize()` and `shutdown()`, its members' calls and status events, over repeated cycles. No member's `shutdown()` overlaps another call of it, none starts after a shutdown, and nothing of a cycle reaches the owner after it | `Calls.cfg`, `Faults.cfg`, `Cycles.cfg`, `Shutdowns.cfg`, `OwnerWaits.cfg`, `Events.cfg`, `EventOrder.cfg`, `Hangs.cfg` (liveness), `mutants.py` | [README](https://github.com/EtaCassiopeia/zio-openfeature/blob/main/formal/multiprovider/README.md) |
 
-The lifecycle, registry, lane, acquire, caching and breaker models also have a `mutants.py` that puts each fixed bug back into the
-model and checks that a property catches it. The registry, lane, acquire, caching and breaker mutants run on every pull request;
-the lifecycle mutants run on `main` and by hand.
+The lifecycle, registry, lane, acquire, evaluation, caching, breaker and multi-provider models also have a `mutants.py` that
+puts each fixed bug back into the model and checks that a property catches it. The registry, lane, acquire, evaluation,
+caching, breaker and multi-provider mutants run on every pull request; the lifecycle mutants run on `main` and by hand.
 
 A pull request checks smaller bounds for the lifecycle model than `main` does. `LifecyclePR.cfg` allows one provider
 event and `Lifecycle.cfg` two, and the full bounds outgrew a pull request's wait: the pull request check takes about 14
-minutes in CI (limit 30 minutes), the full one roughly 65 to 80 minutes on `main` (limit 150 minutes). A break only the
+minutes in CI (limit 30 minutes), the full one two hours or more on `main` (limit 240 minutes). A break only the
 full bounds can find shows up in `main`'s run, so read it after a merge that touches the model. The other lifecycle
-configs and the registry, lane, caching and breaker models are small enough to run in full on every pull request; the
-workflow puts its group of small lifecycle and lane checks at about 25 minutes in all, and the registry model takes under
-a second.
+configs and the registry, lane, caching, breaker and multi-provider models are small enough to run in full on every pull
+request. The small lifecycle checks take about 25 minutes in all, `Lane.cfg` about 50, and the registry model under a
+second.
 
-Trace validation and the replay need TLC 1.8, which reads the traces with the community modules' `Json`. CI takes it
-from a `tooling/tla2tools-*` prerelease of this repository, and TLAPS from a `tooling/tlapm-*` one; the workflow's
-`TRACE_TLA_TOOLS_RELEASE` and `TLAPM_RELEASE` name them. The other checks use TLC 1.7.4, so running `validate.py` or
-`generate.py` with that jar will not work. A `tooling/*` tag goes on a parentless anchor commit, never on a commit of
+Every check uses TLC 1.8, and trace validation and the replay also need the community modules, whose `Json` reads the
+traces. CI takes the TLA+ tools from a `tooling/tla2tools-*` prerelease of this repository, and TLAPS from a
+`tooling/tlapm-*` one; the workflow's `TLA_TOOLS_RELEASE` and `TLAPM_RELEASE` name them, and `formal/fetch-tools.sh`
+downloads the same tools. A `tooling/*` tag goes on a parentless anchor commit, never on a commit of
 `main`; see [RELEASING.md](https://github.com/EtaCassiopeia/zio-openfeature/blob/main/RELEASING.md#tags). On a pull
 request the traces job checks the checker's fixtures and replays 2000 generated behaviours from a fixed seed, and the
 recorded-traces job validates the runs the lifecycle suites record, as on `main`, nightly and by hand; nightly the traces
@@ -317,19 +315,21 @@ job replays 20000 behaviours from a rotating seed.
 
 **Model coverage.** A trace check that accepts every run proves little if the runs never take some of the model's
 actions. So the recorded runs are also checked for what they cover: every action of the lifecycle model
-(`validate.py --actions`) and of the registry model (`--reached`), and every action under `Fix` of the acquire model
-(`--coverage`), must be taken by some accepted run. The shared parts are in `formal/tracecheck.py`; what fails, what is
+(`validate.py --actions`) and of the registry model (`--reached`), every action under `Fix` of the acquire model, every
+action of both evaluation models and every action of the multi-provider model but two that no record tells apart
+(`--coverage`) must be taken by some accepted run. The shared parts are in `formal/tracecheck.py`; what fails, what is
 only reported and the lists of exceptions are in each model's README (`formal/lifecycle/README.md`, "Action coverage";
-`formal/acquire/README.md`; `formal/registry/README.md`, "Trace validation"). Each job writes its report to the job
+`formal/acquire/README.md`; `formal/evaluation/README.md`; `formal/multiprovider/README.md`;
+`formal/registry/README.md`, "Trace validation"). Each job writes its report to the job
 summary of the `Formal model` workflow run: on a pull request that runs the workflow (one touching `formal/` or the
 code a model maps), on `main`, and nightly at ten times the simulation budget.
 
 To check a model change locally, run a pull request's bounds first. These are the commands for the lifecycle and
-registry models with TLC 1.7.4; the traces and the replay have their own in `formal/lifecycle/README.md`:
+registry models; the traces and the replay have their own in `formal/lifecycle/README.md`:
 
 ```sh
 cd formal/lifecycle
-curl -sSLo tla2tools.jar https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+../fetch-tools.sh
 java -cp tla2tools.jar tlc2.TLC -workers auto -deadlock -config LifecyclePR.cfg Lifecycle.tla   # a pull request's bounds
 java -cp tla2tools.jar tlc2.TLC -workers auto -deadlock -config Lifecycle.cfg Lifecycle.tla      # main's bounds, about an hour
 python3 mutants.py tla2tools.jar

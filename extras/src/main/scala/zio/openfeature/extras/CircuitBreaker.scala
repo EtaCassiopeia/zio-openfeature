@@ -170,14 +170,16 @@ final class CircuitBreaker private[extras] (
   private def probeFrom(circuit: CircuitState): Option[Int] = circuit match {
     case Closed     => None
     case open: Open =>
-      if (ticker.nanos() - open.sinceNanos >= config.resetTimeout.toNanos) Some(0) else None
+      if (ticker.nanos() - open.sinceNanos >= config.resetTimeout.min(Duration.Infinity).toNanos) Some(0) else None
     case ho: HalfOpen =>
       if (!ho.probing) Some(ho.successes)
       // Steal a wedged probe slot: a probe that won the CAS but died without recording an outcome would otherwise
       // pin the circuit half-open forever. After probeTimeout, let a fresh caller take the slot; the new epoch makes
       // the abandoned probe's late outcome stale.
-      else if (ticker.nanos() - ho.probeStartNanos >= config.probeTimeout.toNanos) Some(ho.successes)
-      else None
+      else {
+        val probeTimeout = config.probeTimeout.min(Duration.Infinity).toNanos
+        if (ticker.nanos() - ho.probeStartNanos >= probeTimeout) Some(ho.successes) else None
+      }
   }
 
   private def transition(
@@ -262,6 +264,23 @@ final class CircuitBreaker private[extras] (
       }
   }
 
+  /** Gives back the permit of a call that says nothing about the delegate: a probe's slot becomes free with the success
+    * count it had, and a closed circuit keeps its failure count. A no-op if the circuit has moved on since.
+    */
+  private[extras] def release(permit: CircuitBreaker.Permit): Unit = {
+    var done = false
+    while (!done)
+      current(Some(permit)) match {
+        case None        => done = true
+        case Some(state) =>
+          state.circuit match {
+            case ho: HalfOpen if ho.probing =>
+              done = stateRef.compareAndSet(state, transition(state, HalfOpen(ho.successes, probing = false, 0L)))
+            case _ => done = true
+          }
+      }
+  }
+
   /** Record a failed call. Increments consecutive failures and opens the circuit when `failureThreshold` is reached.
     *
     * @return
@@ -305,39 +324,57 @@ final class CircuitBreaker private[extras] (
     * is not for STALE marks an open circuit as no longer merely stale.
     */
   private[extras] def trip(reason: OpenReason, stale: Boolean = false): Unit = {
-    var done = false
+    val _ = open(reason, stale)
+  }
+
+  /** [[trip]]; true if the circuit was not open before. */
+  private[extras] def open(reason: OpenReason, stale: Boolean): Boolean = {
+    var done    = false
+    var didOpen = false
     while (!done) {
       val state = stateRef.get()
       state.circuit match {
         case Open(since, OpenReason.Polled, wasStale) if reason == OpenReason.External =>
           done = stateRef.compareAndSet(state, transition(state, Open(since, OpenReason.External, wasStale && stale)))
-        case open @ Open(_, _, true) if !stale =>
-          done = stateRef.compareAndSet(state, transition(state, open.copy(stale = false)))
+        case opened @ Open(_, _, true) if !stale =>
+          done = stateRef.compareAndSet(state, transition(state, opened.copy(stale = false)))
         case _: Open => done = true
         case _       =>
           done = stateRef.compareAndSet(state, transition(state, Open(ticker.nanos(), reason, stale)))
+          didOpen = done
       }
     }
+    didOpen
   }
 
   /** Reset the circuit if it was opened by the delegate's own signal (event or poll). Failure-count opens recover
     * through the half-open probe mechanism instead.
     */
-  def reset(): Unit = resetIf(r => r == OpenReason.External || r == OpenReason.Polled)
+  def reset(): Unit = {
+    val _ = resetIf(r => r == OpenReason.External || r == OpenReason.Polled)
+  }
 
   /** Reset only a circuit that `reason` opened (a polled READY must not undo an event-driven trip). */
-  private[extras] def resetIfOpenedBy(reason: OpenReason): Unit = resetIf(_ == reason)
+  private[extras] def resetIfOpenedBy(reason: OpenReason): Unit = {
+    val _ = close(reason)
+  }
 
-  private def resetIf(opener: OpenReason => Boolean): Unit = {
-    var done = false
+  /** [[resetIfOpenedBy]]; true if it closed the circuit. */
+  private[extras] def close(reason: OpenReason): Boolean = resetIf(_ == reason)
+
+  private def resetIf(opener: OpenReason => Boolean): Boolean = {
+    var done     = false
+    var didClose = false
     while (!done) {
       val state = stateRef.get()
       state.circuit match {
         case Open(_, reason, _) if opener(reason) =>
           done = stateRef.compareAndSet(state, transition(state, Closed, failures = 0))
+          didClose = done
         case _ => done = true
       }
     }
+    didClose
   }
 
   /** Transition to half-open state (e.g., for stale delegate). Only from a circuit the delegate's own signal opened
@@ -345,7 +382,13 @@ final class CircuitBreaker private[extras] (
     * call, and one that failures opened recovers only through `resetTimeout` and a successful probe.
     */
   def transitionToHalfOpen(): Unit = {
-    var done = false
+    val _ = halfOpen()
+  }
+
+  /** [[transitionToHalfOpen]]; true if it moved an open circuit to half-open. */
+  private[extras] def halfOpen(): Boolean = {
+    var done  = false
+    var moved = false
     while (!done) {
       val state = stateRef.get()
       state.circuit match {
@@ -354,9 +397,11 @@ final class CircuitBreaker private[extras] (
             state,
             transition(state, HalfOpen(successes = 0, probing = false, probeStartNanos = 0L))
           )
+          moved = done
         case _ => done = true
       }
     }
+    moved
   }
 
   /** Current circuit state. */

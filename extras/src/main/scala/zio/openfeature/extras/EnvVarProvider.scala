@@ -10,7 +10,7 @@ import dev.openfeature.sdk.{
   Value
 }
 import dev.openfeature.sdk.exceptions.ParseError
-import zio.openfeature.internal.ProviderEvaluations
+import zio.openfeature.internal.{NothingToShutDown, ProviderEvaluations}
 
 /** A feature flag provider that reads values from environment variables.
   *
@@ -28,7 +28,8 @@ final class EnvVarProvider private (
   prefix: String,
   keyTransform: String => String,
   envLookup: String => Option[String]
-) extends FeatureProvider {
+) extends FeatureProvider
+    with NothingToShutDown {
 
   private def envKey(flagKey: String): String = prefix + keyTransform(flagKey)
 

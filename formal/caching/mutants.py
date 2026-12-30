@@ -7,49 +7,67 @@ anything but its expected verdict.
 import os
 import sys
 
-from cachingcheck import BUMP_THEN_CLEAR, caching_cfg, edit, spec, tlc
+from cachingcheck import caching_cfg, edit, sharing_cfg, spec, tlc
 
 jar = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else 'tla2tools.jar')
-INVALIDATE = '''    if got.res # "ok" then
-      map[ck] := Absent;'''
+FINISH = '''      if entry.owner = self then
+        entry := IF got.res = "ok" THEN Complete(self, got) ELSE Absent;
+      end if;'''
+RETRY_GUARD = '''    if got.res # "fail" then
+      goto Done;'''
 mutants = {
-    # One key for every epoch: a lookup in flight across an invalidation repopulates the map a later caller reads.
-    'the epoch is dropped from the key': ('NoStaleAfterInvalidate', [('Key(e) == e ', 'Key(e) == 0 ')]),
-    # Only DEFAULT and error-code results are removed: a thrown failure stays for the TTL.
-    'a failure is not invalidated': ('NoCachedFailure', [
-        (INVALIDATE, INVALIDATE.replace('got.res # "ok"', 'got.res = "soft"'))]),
-    # Only thrown failures are removed: one caller's DEFAULT stays, for others to be served.
-    'a DEFAULT result is not invalidated': ('NoCachedFailure', [
-        (INVALIDATE, INVALIDATE.replace('got.res # "ok"', 'got.res = "fail"'))]),
-    # No retry at all: a joiner returns the failure of the lookup it joined.
-    'a joiner is not retried': ('JoinersGetARun', [('if got.res # "fail" \\/ ran then', 'if TRUE then')]),
-    # The retry runs cache.invalidate(ck) *> lookup: between the two another caller's lookup may answer it.
-    'the retry goes back through the shared cache': ('JoinersGetARun', [
-        ('    got = NoExit;    \\* the outcome it holds', '    retried = FALSE,\n    got = NoExit;'),
-        ('if got.res # "fail" \\/ ran then', 'if got.res # "fail" \\/ ran \\/ retried then'),
-        ('''  CRetry:
-    map[ck] := Absent;
-  CRetryEval:
+    # A thrown failure or an error code stays for the TTL.
+    'a failure is not dropped': ('OnlyGoodAnswersKept', caching_cfg, [
+        (FINISH, FINISH.replace('got.res = "ok"', 'got.res # "soft"'))]),
+    # One caller's DEFAULT stays, for others to be served.
+    'a DEFAULT answer is not dropped': ('OnlyGoodAnswersKept', caching_cfg, [
+        (FINISH, FINISH.replace('got.res = "ok"', 'got.res # "fail"'))]),
+    # A call whose entry was cleared puts its answer back.
+    'a cleared lookup is written back': ('OnlyGoodAnswersKept', caching_cfg, [(FINISH, '''      skip;
+    end if;
+    if got.res = "ok" then
+      entry := Complete(self, got);
+    elsif entry.st # "absent" then
+      if entry.owner = self then
+        entry := Absent;
+      end if;''')]),
+    # A bad answer drops whatever the key holds, a later caller's entry included.
+    "a bad answer drops another caller's entry": ('OneLookupPerKey', caching_cfg, [(FINISH, '''      skip;
+    end if;
+    if got.res # "ok" then
+      entry := Absent;
+    elsif entry.st # "absent" then
+      if entry.owner = self then
+        entry := Complete(self, got);
+      end if;''')]),
+    'a joiner drops the key': ('OneLookupPerKey', sharing_cfg, [(RETRY_GUARD, '''    if got.res # "ok" then
+      entry := Absent;
+    end if;
+  CSharedDone:
+    if got.res # "fail" then
+      goto Done;''')]),
+    'an interrupted waiter drops the key': ('OneLookupPerKey', caching_cfg, [
+        ('      got := Cut;\n', '      got := Cut;\n      entry := Absent;\n')]),
+    # No retry at all: a joiner returns the failure of the call it shared.
+    'a joiner is not retried': ('JoinersGetARun', caching_cfg, [(RETRY_GUARD, RETRY_GUARD.replace(
+        'got.res # "fail"', 'TRUE'))]),
+    # The retry goes back through the cache: another caller's call may answer it.
+    'the retry goes back through the shared cache': ('JoinersGetARun', caching_cfg, [
+        ('    got = NoExit;    \\* the answer it holds', '    retried = FALSE,\n    got = NoExit;'),
+        (RETRY_GUARD, RETRY_GUARD.replace('got.res # "fail"', 'got.res # "fail" \\/ retried')),
+        ('''  CRetryEval:
     ran := TRUE;
     with r \\in {"ok", "soft", "fail"} do
       got := [res |-> r, pv |-> pv];
     end with;
-''', '''  CRetry:
-    map[ck] := Absent;
+''', '''  CRetryEval:
     retried := TRUE;
     goto CGet;
 ''')]),
-    # Clear, then bump: a caller that starts once the map is cleared still reads the old epoch, and a lookup in flight
-    # can write under it first.  The invalidation counts from its clear here; witness.py has the order's control.
-    'clear-then-bump, for a caller that starts after the clear': ('NoStaleAfterInvalidate', [(BUMP_THEN_CLEAR, '''  IClear:
-    map := [k \\in Epochs |-> Absent];
-    invalidatedAt := Max(invalidatedAt, pv);
-  IBump:
-    epoch := epoch + 1;''')]),
 }
 missed = []
-for name, (expected, edits) in mutants.items():
-    verdict, out = tlc(jar, edit(spec, edits, name), caching_cfg)
+for name, (expected, cfg, edits) in mutants.items():
+    verdict, out = tlc(jar, edit(spec, edits, name), cfg)
     if verdict == expected:
         print(f'{name}: caught ({verdict})')
     else:

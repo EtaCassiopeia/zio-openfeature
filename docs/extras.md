@@ -95,7 +95,7 @@ holds a string, so an object read of one is a `TypeMismatch`.
 
 ## Caching provider
 
-Keeps a provider's answers for a while, using [zio-cache](https://github.com/zio/zio-cache). A `CachingProvider` is
+Keeps a provider's answers for a while. A `CachingProvider` is
 single-use: once shut down, with the instance or the scope that owns it, installing it again fails with `FatalError`.
 That includes a `FeatureFlagRegistry` retry after the registry's init watchdog shut a wrapper down that did not
 initialize in time: the retry fails with `FatalError` rather than serve a wrapper that can no longer deliver its
@@ -110,12 +110,19 @@ retryable error ([Replace the provider at runtime](providers.md#replace-the-prov
 - Repeats within `ttl` are served from the cache with reason `Cached`. Entries are keyed by flag key, flag type and
   evaluation context; concurrent callers for the same entry share one provider call, even with different defaults.
 - Errors and `DEFAULT`-reason answers are never cached, so a transient failure is retried. A caller that shared
-  another caller's provider call is not handed that call's failure: it evaluates once more itself, on its own thread.
+  another caller's provider call is not handed that call's failure, whether it threw or answered with an error code: it
+  evaluates once more itself, on its own thread. A shared `DEFAULT` answer is handed on as it is, with reason
+  `Default`.
+- The provider is called on the calling thread, which keeps its interrupt flag, and a cached value is served to an
+  interrupted thread too. A caller that waits for another caller's call is released by an interrupt at once: it gets an
+  error and keeps the flag, and the call goes on.
+- A call that hangs stays shared until it ends. `invalidateAll`, a configuration change or eviction frees its entry for
+  new callers. To bound the call itself, put a `CircuitBreakerProvider` inside the cache.
 
 | `CachingConfig` field | Default | Setter | Meaning |
 |---|---|---|---|
 | `maxEntries` | `1000` | `withMaxEntries(n)` | entries kept before the least recently used is evicted; at least `1` |
-| `ttl` | `5.minutes` | `withTtl(d)` | how long an entry is served; greater than zero, `Duration.Infinity` never expires |
+| `ttl` | `5.minutes` | `withTtl(d)` | how long an entry is served; greater than zero, `Duration.Infinity` or anything longer never expires |
 | `contextKeys` | `None` | `withContextKeys(keys)` | context attributes that make up the cache key, with the targeting key; `None` uses the whole context |
 | `keyByTargetingKey` | `true` | `withoutTargetingKey` | whether the targeting key is part of the cache key; `withoutTargetingKey` also rejects a `contextKeys` that lists `"targetingKey"` |
 

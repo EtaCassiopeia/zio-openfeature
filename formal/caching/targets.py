@@ -4,7 +4,7 @@ Usage: python3 targets.py <tla2tools.jar> <CommunityModules-deps.jar> <out dir>
 
 For each target, TLC checks a statement that the case never happens, on `GSpec`, and its counterexample is
 written to `<out dir>/target-<name>.ndjson` in the format `generate.py` writes, for `CachingReplaySpec`. The first
-three are witness.py's counterexamples (InFlightNeverStale, NoStrandedWrite, NoJoinerRetries), restricted as GNext is.
+is witness.py's counterexample (InFlightNeverStale), restricted as GNext is.
 The checked-in `mbt-regressions/` is this script's output; rerun it after a change to the model or to `Generate.tla`.
 """
 import json
@@ -16,14 +16,15 @@ import tempfile
 
 TARGETS = [
     ("in-flight-stale", "SettledInFlightNeverStale"),
-    ("stranded-write", "SettledNoStrandedWrite"),
+    ("cleared-finish", "ClearedLookupNeverFinishes"),
+    ("cleared-beside-next", "ClearedNeverBesideNext"),
     ("joiner-held-for-retry", "JoinerNeverHeldForRetry"),
     ("joiner-retry-returns", "JoinerRetryNeverReturns"),
     ("hit-kept-ok", "KeptOkNeverHit"),
     ("soft-removed", "SoftNeverRemoved"),
     ("own-failure-removed", "OwnFailureNeverRemoved"),
-    ("stranded-then-miss", "StrandedNeverMissed"),
     ("miss-beside-retry", "RetryNeverMissedBeside"),
+    ("given-up-then-shared", "GivenUpNeverShared"),
 ]
 
 CONFIG = """CONSTANTS

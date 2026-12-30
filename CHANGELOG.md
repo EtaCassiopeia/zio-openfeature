@@ -129,6 +129,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to the SDK, was written into the new registration after its re-initialization set READY, so the provider stayed
   `Error`. A READY, STALE or ERROR reported under a registration a later binding replaced is now dropped; a
   configuration change is still delivered.
+- **A provider that a build replaced with one already running is not shut down once it serves again** (#1178). Such a
+  build starts no `initialize()`, so the library counted the OpenFeature SDK's shutdown of the replaced provider as done
+  while the SDK had only queued it. A build or a swap that installed the replaced provider in that gap had it shut down
+  while it served. It now waits for that shutdown, as it does after any other replacement.
 - **An event a provider reported in an earlier cycle, or as the fallback `fromAcquireAsync` switched away from, no
   longer lands on the current registration** (#1138, #1135). The provider's emitter runs the library's event callback
   late, and the callback read the lane, the attempt and the last error message when it ran, so an ERROR from before a

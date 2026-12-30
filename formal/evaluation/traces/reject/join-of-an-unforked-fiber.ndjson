@@ -1,0 +1,27 @@
+{"seq": 0, "point": "Setup", "cap": "100"}
+{"seq": 1, "point": "SetBegin", "target": "hook1", "on": "false"}
+{"seq": 2, "point": "SetEnd", "target": "hook1", "on": "false"}
+{"seq": 3, "point": "SetBegin", "target": "hook2", "on": "false"}
+{"seq": 4, "point": "SetEnd", "target": "hook2", "on": "false"}
+{"seq": 5, "point": "EvalStart", "fiber": "Q", "call": "c0", "kind": "S", "timed": "false", "unint": "false"}
+{"seq": 6, "point": "ContextMerged", "fiber": "Q", "call": "c0"}
+{"seq": 7, "point": "TransactionLookup", "fiber": "Q", "call": "c0"}
+{"seq": 8, "point": "StatusGate", "fiber": "Q", "call": "c0"}
+{"seq": 9, "point": "CallForked", "fiber": "Q", "call": "c0"}
+{"seq": 10, "point": "ProviderEnter", "call": "c0"}
+{"seq": 11, "point": "ProviderReturn", "call": "c0"}
+{"seq": 12, "point": "CallReturned", "fiber": "Q", "call": "c0"}
+{"seq": 13, "point": "GateRechecked", "fiber": "Q", "call": "c0"}
+{"seq": 14, "point": "EvalEnd", "fiber": "Q", "call": "c0", "exit": "success", "value": "v1", "cached": "false", "code": "", "why": ""}
+{"seq": 15, "point": "EvalStart", "fiber": "P", "call": "c1", "kind": "S", "timed": "false", "unint": "false"}
+{"seq": 16, "point": "ContextMerged", "fiber": "P", "call": "c1"}
+{"seq": 17, "point": "TransactionLookup", "fiber": "P", "call": "c1"}
+{"seq": 18, "point": "StatusGate", "fiber": "P", "call": "c1"}
+{"seq": 19, "point": "CallForked", "fiber": "P", "call": "c1"}
+{"seq": 20, "point": "ProviderEnter", "call": "c1"}
+{"seq": 21, "point": "ProviderReturn", "call": "c1"}
+{"seq": 22, "point": "CallReturned", "fiber": "P", "call": "c1"}
+{"seq": 23, "point": "GateRechecked", "fiber": "P", "call": "c1"}
+{"seq": 24, "point": "EvalEnd", "fiber": "P", "call": "c1", "exit": "success", "value": "v1", "cached": "false", "code": "", "why": ""}
+{"seq": 25, "point": "Join", "fiber": "P", "child": "C"}
+{"seq": 26, "point": "End", "n": "0"}

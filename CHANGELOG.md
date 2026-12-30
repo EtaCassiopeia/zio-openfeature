@@ -45,7 +45,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The evaluation path has its own TLA+ models** (#1179, test-only). `formal/evaluation` checks one instance's
   evaluations with transactions, forked fibers, `NestedPolicy`, hook stages and the hooks and contexts they are given,
   and the timed provider call with its abandoned-call count. `mutants.py` puts each fixed evaluation bug back and
-  requires a property to fail. The `Formal model` workflow runs them on every pull request.
+  requires a property to fail. The `Formal model` workflow runs them on every pull request. `EvaluationTrace.tla` and
+  `TimedCallTrace.tla` check the runs `EvaluationBranchesSpec` and `EvaluationInterruptionSpec` record, which must take
+  every action of both models but two no run can force; the scenarios of the archived evaluation run are now those
+  specs.
 - **The lifecycle model takes the branches the fixes from its last bug hunt live in** (#1103, test-only).
   `formal/lifecycle/Lifecycle.tla` gains, behind a new constant `Branches`, the orphan watcher's bounded wait elapsing
   with the SDK's shutdown still queued, a rollback whose own wait times out, a hung `shutdown()` that keeps running

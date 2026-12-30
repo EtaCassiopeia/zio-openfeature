@@ -1,0 +1,8 @@
+{"seq": 0, "point": "Setup", "cap": "100"}
+{"seq": 1, "point": "SetBegin", "target": "hook1", "on": "false"}
+{"seq": 2, "point": "SetEnd", "target": "hook1", "on": "false"}
+{"seq": 3, "point": "SetBegin", "target": "hook2", "on": "false"}
+{"seq": 4, "point": "SetEnd", "target": "hook2", "on": "false"}
+{"seq": 5, "point": "TxBegin", "fiber": "P", "reuse": "false", "ov": "false"}
+{"seq": 6, "point": "TxBegin", "fiber": "P", "reuse": "false", "ov": "false"}
+{"seq": 7, "point": "End", "n": "0"}

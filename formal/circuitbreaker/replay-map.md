@@ -7,7 +7,7 @@ wins. A step that loses its `compareAndSet` sends nothing, because the code retr
 is this table's twin.
 
 The spec reaches the operations through a small test trait (`acquire`, `recordSuccess`, `recordReachable`,
-`recordFailure`, `release`, `trip`, `reset`, `resetIfOpenedBy`, `transitionToHalfOpen`, `state`) backed by the real breaker, so a
+`recordFailure`, `release`, `trip`, `reset`, `resetIfOpenedBy`, `transitionToHalfOpen`, `restart`, `state`) backed by the real breaker, so a
 planted bug can wrap it. The step's pc label is the `act` that `Generate.tla` records; the step's variant is read from
 the pc the step leads to, and the outcome or signal it carried is in `act`, since the next state no longer holds it.
 
@@ -39,6 +39,7 @@ A signal's call, from the `Op` in `act`:
 | `Reset`, openers `{External, Polled}` | `reset()` |
 | `Reset`, openers `{Polled}` | `resetIfOpenedBy(OpenReason.Polled)` |
 | `ToHalfOpen` | `transitionToHalfOpen()` |
+| `Restart` | `restart()`. It always compares and sets, so it has no no-op `SRead` |
 
 The model's pieces and where they live in the code:
 
@@ -48,7 +49,7 @@ The model's pieces and where they live in the code:
 | `Transition` | `transition`: every circuit transition bumps the epoch |
 | `ProbeFrom` | `probeFrom` |
 | `RecordNext` | the decision of `recordSuccess`, `recordReachable`, `recordFailure` and `release`, after `current(permit)` |
-| `TripNext`, `ResetNext`, `ToHalfOpenNext` | `trip(reason, stale)`, `resetIf(opener)`, `transitionToHalfOpen` |
+| `TripNext`, `ResetNext`, `ToHalfOpenNext`, `RestartNext` | `trip(reason, stale)`, `resetIf(opener)`, `transitionToHalfOpen`, `restart` |
 | `resetElapsed` | `ticker.nanos() - sinceNanos >= resetTimeout` in `probeFrom` |
 | `probeElapsed` | `ticker.nanos() - probeStartNanos >= probeTimeout` in `probeFrom` |
 
@@ -76,9 +77,10 @@ returned `didClose` and `didOpen`.
 It fails when a label above, a call of the table, or a named case is never reached: a lost `compareAndSet` in acquire,
 record and signal; a stale-permit outcome; a takeover of a timed-out probe (`CAcquireCas` while `Probing` and
 `probeElapsed`); a reset that meets `Open(Failures)`; an event trip taking over a polled one; a trip that clears
-`stale`; probes that close the circuit.
+`stale`; probes that close the circuit; a restart of a closed circuit, of a running probe, and of `Open(Failures)`.
 
-It also plants five bugs on every run, each of which must turn the replay red: a transition that keeps the epoch,
+It also plants six bugs on every run, each of which must turn the replay red: a transition that keeps the epoch,
 `reset()` that resets any reason, a `probeFrom` that never takes over a timed-out probe, `current(permit)` that
-treats a stale permit as current, and a `release` that behaves like `recordReachable`. The `target-*` behaviours (`mbt-regressions/`, from `targets.py`) must catch each of
+treats a stale permit as current, a `release` that behaves like `recordReachable`, and a `restart` that leaves a circuit
+failures opened. The `target-*` behaviours (`mbt-regressions/`, from `targets.py`) must catch each of
 them on their own.

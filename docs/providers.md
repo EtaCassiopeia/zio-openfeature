@@ -203,6 +203,9 @@ The strategy decides when the chain moves on:
   `setProvider` to such a chain succeeds, and the status is `Error` or `Fatal`. Your ready handlers may run as well,
   since the Java SDK reports `READY` for every `initialize()` that returns: go by `providerStatus`. A chain you register
   with the Java SDK yourself reads `READY` there until its status next changes, although its `getState` is right.
+  A [circuit breaker](extras.md#circuit-breaker-provider) as a member states its own status: `Stale` when a state poll
+  opened its circuit, so the chain builds and `firstSuccessful` answers from the next member, and `Error` or `Fatal`
+  when its provider sent `ERROR` while it started, which fails a sync build.
 - A chain passes its events on one at a time, in the order its status changed, whichever members caused the changes, so
   `providerStatus` ends on the chain's last status. None is passed on once the `shutdown()`, or the next `initialize()`,
   that ended them has returned, unless one is held up for more than 3 seconds or that call was interrupted. For the

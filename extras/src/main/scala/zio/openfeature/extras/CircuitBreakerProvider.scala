@@ -1,6 +1,7 @@
 package zio.openfeature.extras
 
 import dev.openfeature.sdk.{
+  ErrorCode,
   EvaluationContext => OFEvaluationContext,
   ProviderEvent => JavaProviderEvent,
   EventProvider,
@@ -157,6 +158,12 @@ object CircuitBreakerProviderConfig {
   * In open state, after `resetTimeout` elapses, the circuit transitions to half-open and allows a single probe
   * evaluation through. On success the circuit closes; on failure it re-opens.
   *
+  * '''Initialization''': an `initialize()` that returns is a fresh start of the circuit. It closes a circuit that
+  * anything opened earlier, and the outcome of a call admitted before counts for nothing. The circuit is open after it
+  * only if the delegate has sent `ERROR` (or `STALE` under [[StalePolicy.Open]]) since the call began and no `READY`
+  * after that, or if its `getState()` then reads unhealthy or throws. The library is then told `ERROR` or `FATAL` for
+  * the delegate's own `ERROR`, and `STALE` otherwise. The Java SDK used on its own asks for no status.
+  *
   * '''Error classification''': Only infrastructure errors (timeouts, connection failures, `GeneralError`,
   * `ProviderNotReadyError`, `FatalError`) count toward the failure threshold. Application-level errors
   * (`FlagNotFoundError`, `TypeMismatchError`, `ParseError`, `TargetingKeyMissingError`, `InvalidContextError`) indicate
@@ -206,9 +213,39 @@ final class CircuitBreakerProvider private (
     case _: CircuitState.HalfOpen      => ProviderState.STALE
   }
 
-  override private[openfeature] def statusAfterInit: Option[StatusAfterInit.Status] = StatusAfterInit.of(underlying)
+  override private[openfeature] def statusAfterInit: Option[StatusAfterInit.Status] =
+    if (started && !shutdownRan.get()) Some(currentStatus) else None
 
-  override private[openfeature] def statesStatus: Boolean = StatusAfterInit.isStatedBy(underlying)
+  // Always, so that the library holds back what is sent during initialize() until that call has returned.
+  override private[openfeature] def statesStatus: Boolean = true
+
+  // Asked while the caller holds a lock: reads the circuit, volatile fields and a wrapped chain's own record only.
+  private def currentStatus: StatusAfterInit.Status = {
+    val ofDelegate = StatusAfterInit.of(underlying)
+    breaker.currentState match {
+      case CircuitState.Closed => ofDelegate.getOrElse(StatusAfterInit.Status(ProviderState.READY, null, None))
+      case circuit             => ofDelegate.filter(_.state != ProviderState.READY).getOrElse(statusOf(circuit))
+    }
+  }
+
+  private def statusOf(circuit: CircuitState): StatusAfterInit.Status = {
+    // What the delegate sent speaks only for a circuit it opened, not for one a poll or failures opened later.
+    val reported = circuit match {
+      case CircuitState.Open(_, OpenReason.External, _) => heard.flatMap(report => Option(report.details))
+      case _                                            => None
+    }
+    val (state, cause) = circuit match {
+      case CircuitState.Open(_, reason, stale) =>
+        val state =
+          if (reason != OpenReason.External || stale) ProviderState.STALE
+          else if (reported.exists(_.getErrorCode == ErrorCode.PROVIDER_FATAL)) ProviderState.FATAL
+          else ProviderState.ERROR
+        (state, s"Circuit breaker open due to ${openCause(reason, stale)}")
+      case _ => (ProviderState.STALE, "Circuit breaker half-open")
+    }
+    val details = reported.getOrElse(ProviderEventDetails.builder().message(cause).build())
+    StatusAfterInit.Status(state, details, Option(details.getMessage))
+  }
 
   // Every emission of this wrapper, forwarded or its own, goes through one lane, so the SDK applies them in the order
   // they were decided here.
@@ -216,7 +253,7 @@ final class CircuitBreakerProvider private (
 
   private[extras] def laneRunning: Boolean = lane.isRunning
 
-  import CircuitBreakerProvider.Poll
+  import CircuitBreakerProvider.{Heard, Poll}
 
   private val channel = new DelegateEventChannel(underlying, onDelegateEvent)
 
@@ -226,10 +263,23 @@ final class CircuitBreakerProvider private (
   // Every transition that emits decides and enqueues under this lock, so the lane's enqueue order is the order the
   // decisions were made in; a state poll also applies its answer under it, so that no event falls in between. Taken
   // before the lane's own monitor, never after it, and never held across a wait or a call to the delegate.
+  // The end of an initialize() asks a wrapped chain for its status while holding it, which takes the chain's lock. No
+  // chain holds its lock while it calls into a wrapper, except to ask for a status, which does not take this lock: so
+  // locks are taken from the outer provider in.
   private val emissionLock = new Object
 
   // The status a state poll announced, until another status is sent; null for none. Guarded by emissionLock.
   private var announcedByPoll: JavaProviderEvent = null
+
+  // Both since the last initialize() began, and written under emissionLock. The ERROR or STALE event of the delegate
+  // that still stands: none once it reports READY.
+  @volatile private var heard: Option[Heard] = None
+  // The last status sent, except a STALE of the delegate's that left the circuit closed.
+  private var sent: Option[JavaProviderEvent] = None
+  // Guarded by emissionLock. While an initialize() runs polls announce nothing: its end sends the status it leads to.
+  private var initializing = false
+  // An initialize() has returned, and no other one has begun since.
+  @volatile private var started = false
 
   private val poll = new AtomicReference[Poll](Poll.Idle(None))
 
@@ -237,13 +287,22 @@ final class CircuitBreakerProvider private (
     emissionLock.synchronized {
       if (event != JavaProviderEvent.PROVIDER_CONFIGURATION_CHANGED) supersede(poll.get())
       val forward = event match {
-        case JavaProviderEvent.PROVIDER_ERROR => breaker.trip(); true
+        case JavaProviderEvent.PROVIDER_ERROR =>
+          heard = Some(Heard(stale = false, details))
+          breaker.trip()
+          true
         // A READY the breaker cannot honour (failures keep the circuit open) is held: the probe that closes the circuit
         // emits the READY subscribers get.
-        case JavaProviderEvent.PROVIDER_READY => breaker.reset(); breaker.isClosed
+        case JavaProviderEvent.PROVIDER_READY =>
+          heard = None
+          breaker.reset()
+          breaker.isClosed
         case JavaProviderEvent.PROVIDER_STALE =>
           config.stalePolicy match {
-            case StalePolicy.Open     => breaker.trip(OpenReason.External, stale = true)
+            case StalePolicy.Open =>
+              // An ERROR that still stands says more than this STALE.
+              if (heard.forall(_.stale)) heard = Some(Heard(stale = true, details))
+              breaker.trip(OpenReason.External, stale = true)
             case StalePolicy.HalfOpen => breaker.transitionToHalfOpen()
             case StalePolicy.Ignore   => ()
           }
@@ -263,25 +322,81 @@ final class CircuitBreakerProvider private (
     // lock, so a shutdown cannot fall between them and leave the delegate's channel held for a closed lane.
     lifecycleLock.synchronized {
       if (shutdownRan.get()) throw new FatalError("CircuitBreakerProvider was shut down; create a new instance")
-      restartPolling()
-      channel.attach()
+      started = false
+      emissionLock.synchronized {
+        restartPolling()
+        heard = None
+        sent = None
+        initializing = true
+      }
+      // Refused, the delegate's channel leaves this initialize() where it is: polls announce again.
+      try channel.attach()
+      catch {
+        case e: Throwable =>
+          emissionLock.synchronized { initializing = false }
+          throw e
+      }
     }
     try {
       runDelegateInit
-      pollNow()
+      settleCircuit()
     } catch {
       // An External trip: a failed initialize is not undone by the next getState() poll, which for most providers is
       // the SDK's READY default. It recovers through the reset-timeout probe or an event READY.
       case e: Exception =>
-        // A poll another call started meanwhile is older than the failure.
         emissionLock.synchronized {
+          // A poll another call started meanwhile is older than the failure.
           supersede(poll.get())
           breaker.trip()
+          // Sent before the failure and possibly delivered after it, that READY would hide the open circuit.
+          if (sent.contains(JavaProviderEvent.PROVIDER_READY)) send(JavaProviderEvent.PROVIDER_ERROR, failureDetails(e))
         }
         throw e
     } finally
       // The SDK writes the status itself once initialize() ends, so the next event is sent whatever a poll announced.
-      emissionLock.synchronized { announcedByPoll = null }
+      emissionLock.synchronized {
+        announcedByPoll = null
+        initializing = false
+      }
+  }
+
+  private def failureDetails(e: Exception): ProviderEventDetails = e match {
+    case fatal: FatalError =>
+      ProviderEventDetails.builder().message(fatal.getMessage).errorCode(ErrorCode.PROVIDER_FATAL).build()
+    case other => ProviderEventDetails.builder().message(other.getMessage).build()
+  }
+
+  // An initialize() that returned is a fresh start of the circuit: closed, unless the delegate has reported a problem
+  // since the call began, or its state is unhealthy now.
+  private def settleCircuit(): Unit = {
+    emissionLock.synchronized {
+      restartPolling() // a poll that started before this must not move the new circuit
+      (heard, breaker.currentState) match {
+        case (None, _) => breaker.restart()
+        case (Some(report), CircuitState.Open(_, reason, stale))
+            if reason != OpenReason.External || stale != report.stale =>
+          // Failures, or something from before the call, opened it, and the delegate has reported a problem too: open for
+          // the delegate's reason, which its next READY can undo.
+          breaker.restart()
+          breaker.trip(OpenReason.External, report.stale)
+        case _ => ()
+      }
+    }
+    pollNow()
+    // The status is asked and sent in one step, so that no event falls in between.
+    emissionLock.synchronized {
+      val status = currentStatus
+      val event  = status.state match {
+        case ProviderState.READY => JavaProviderEvent.PROVIDER_READY
+        case ProviderState.STALE => JavaProviderEvent.PROVIDER_STALE
+        case _                   => JavaProviderEvent.PROVIDER_ERROR
+      }
+      // Also when READY and something else was sent during the call, which may be delivered after the SDK's READY.
+      if (sent.getOrElse(JavaProviderEvent.PROVIDER_READY) != event)
+        send(event, Option(status.details).getOrElse(ProviderEventDetails.builder().build()))
+      initializing = false
+      started = true
+    }
   }
 
   override def initialize(context: OFEvaluationContext): Unit =
@@ -372,20 +487,21 @@ final class CircuitBreakerProvider private (
       case None         =>
         val detail = breaker.currentState match {
           case CircuitState.Open(sinceNanos, reason, stale) =>
-            val ago   = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(breaker.ticker.nanos() - sinceNanos)
-            val cause = reason match {
-              case OpenReason.Failures          => "consecutive failures"
-              case OpenReason.External if stale => "delegate reported STALE"
-              case OpenReason.External          => "delegate reported unhealthy state"
-              case OpenReason.Polled if stale   => "delegate state poll reported STALE"
-              case OpenReason.Polled            => "delegate state poll reported unhealthy"
-            }
-            s"open for ${ago}ms due to $cause, resets after ${config.resetTimeout.min(Duration.Infinity).toMillis}ms"
+            val ago = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(breaker.ticker.nanos() - sinceNanos)
+            s"open for ${ago}ms due to ${openCause(reason, stale)}, resets after ${config.resetTimeout.min(Duration.Infinity).toMillis}ms"
           case CircuitState.HalfOpen(_, _, _) => "half-open, probe in progress"
           case CircuitState.Closed            => "closed"
         }
         throw new GeneralError(s"Circuit breaker rejected: $detail")
     }
+  }
+
+  private def openCause(reason: OpenReason, stale: Boolean): String = reason match {
+    case OpenReason.Failures          => "consecutive failures"
+    case OpenReason.External if stale => "delegate reported STALE"
+    case OpenReason.External          => "delegate reported unhealthy state"
+    case OpenReason.Polled if stale   => "delegate state poll reported STALE"
+    case OpenReason.Polled            => "delegate state poll reported unhealthy"
   }
 
   // With no timeout to enforce the delegate stays on the calling thread: the SDK's MultiProvider hands hook context to
@@ -628,12 +744,14 @@ final class CircuitBreakerProvider private (
 
   // Every event leaves through here. Called under emissionLock.
   private def send(event: JavaProviderEvent, details: ProviderEventDetails, byPoll: Boolean = false): Unit = {
+    if (event == JavaProviderEvent.PROVIDER_STALE && breaker.isClosed) sent = None
+    else if (event != JavaProviderEvent.PROVIDER_CONFIGURATION_CHANGED) sent = Some(event)
     if (event != JavaProviderEvent.PROVIDER_CONFIGURATION_CHANGED) announcedByPoll = if (byPoll) event else null
     lane.enqueue(event, details)
   }
 
   private def sendPolled(event: JavaProviderEvent, message: String): Unit =
-    if (announcedByPoll != event)
+    if (!initializing && announcedByPoll != event)
       send(event, ProviderEventDetails.builder().message(message).build(), byPoll = true)
 
   // STALE also for a polled ERROR: polls run on reads, and ERROR would turn readers away from a circuit that only a
@@ -661,6 +779,9 @@ object CircuitBreakerProvider {
     * must not hang scope teardown.
     */
   private[extras] val ShutdownTimeout: Duration = 10.seconds
+
+  // The delegate's ERROR, or its STALE when `stale`.
+  final private case class Heard(stale: Boolean, details: ProviderEventDetails)
 
   // The state poll: none running, or one. Outside the class, as 2.13 cannot match on a type nested in it.
   sealed private trait Poll

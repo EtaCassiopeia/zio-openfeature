@@ -415,6 +415,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   first.** When a swap and another client's build shared one `initialize()` that threw, the build left the shutdown to
   the swap, and the swap decided by the instances it could still see. Once the build's instance had been collected, the
   swap saw no other slot holding the provider and shut nothing down. It now decides by the slots.
+- **A status from before a `CachingProvider` or `CircuitBreakerProvider` was initialized again no longer changes its
+  status** (#1223). An `ERROR` the wrapped provider reported before a failed swap, delivered after the rollback, left
+  the wrapper `Error` or `Fatal` although it was serving, and opened the circuit. Such a `READY`, `STALE` or `ERROR` is
+  now dropped. A configuration change is still passed on, and initializing a `CachingProvider` again clears its cache
+  if the wrapped provider can send events.
 - **Two extras wrappers over a multi-provider chain no longer drop every event the chain emits.** In a stack such as
   `CircuitBreakerProvider(CachingProvider(FeatureFlags.multiProvider(...)))`, the outer wrapper read the inner one's
   missing name as `"CachingProvider(null)"` before the chain had initialized, and the library settled that as the

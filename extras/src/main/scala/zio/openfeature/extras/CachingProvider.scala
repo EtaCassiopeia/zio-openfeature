@@ -200,9 +200,11 @@ final class CachingProvider private (
   override def shutdown(): Unit =
     if (lifecycleLock.synchronized(shutdownRan.compareAndSet(false, true) && { channel.detach(); true })) {
       lane.close()
-      answers.clear()
       try underlying.shutdown()
-      finally super.shutdown()
+      finally
+        // After the delegate's shutdown, so that nothing it answered before it was down is served from here on.
+        try answers.clear()
+        finally super.shutdown()
     }
 
   // Length-prefix each field so user-supplied strings cannot synthesize separator collisions

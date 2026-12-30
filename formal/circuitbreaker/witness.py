@@ -18,6 +18,8 @@ cases = [
     ('a probe dies holding the slot', main_cfg, INVARIANT, 'SlotNeverWedges'),
     ('a probe is interrupted', main_cfg, INVARIANT, 'NoProbeIsInterrupted'),
     ('a reset meets a circuit that failures opened', main_cfg, INVARIANT, 'ResetNeverMeetsFailures'),
+    ('a restart meets a circuit that failures opened', main_cfg, INVARIANT, 'RestartNeverMeetsFailures'),
+    ('a restart meets a running probe', main_cfg, INVARIANT, 'RestartNeverMeetsProbe'),
     ('a caller takes over an occupied slot', main_cfg, PROPERTY, 'NoTakeover'),
     ('probes close the circuit', main_cfg, PROPERTY, 'ProbesNeverClose'),
     ('a stale event takes over a stale poll', signals_cfg, PROPERTY, 'PollNeverHandsOverStale'),

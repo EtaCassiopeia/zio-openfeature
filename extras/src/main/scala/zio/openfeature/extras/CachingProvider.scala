@@ -15,7 +15,7 @@ import dev.openfeature.sdk.{
 import dev.openfeature.sdk.exceptions.{FatalError, GeneralError}
 import zio._
 import zio.openfeature.FeatureFlagError
-import zio.openfeature.internal.{OrderedEmitter, ProviderWrapper, StatusAfterInit}
+import zio.openfeature.internal.{ProviderWrapper, StatusAfterInit}
 import java.util.concurrent.atomic.AtomicBoolean
 import scala.jdk.CollectionConverters._
 
@@ -156,19 +156,19 @@ final class CachingProvider private (
   override def track(eventName: String, context: OFEvaluationContext, details: TrackingEventDetails): Unit =
     underlying.track(eventName, context, details)
 
+  private val channel = new DelegateEventChannel(underlying, this, onDelegateEvent)
+
   // Forwards go through one lane, so the SDK applies them in the order the delegate handed them over.
-  private val lane = new OrderedEmitter(this)
+  private val lane = channel.lane
 
   private[extras] def laneRunning: Boolean = lane.isRunning
-
-  private val channel = new DelegateEventChannel(underlying, onDelegateEvent)
 
   // Forward delegate emissions upward (the delegate is never registered with an API, so without this its
   // events go nowhere) and invalidate the cache on configuration changes so stale values aren't served
   // for the remainder of the TTL.
   private def onDelegateEvent(event: JavaProviderEvent, details: ProviderEventDetails): Unit = {
     if (event == JavaProviderEvent.PROVIDER_CONFIGURATION_CHANGED) answers.clear()
-    lane.enqueue(event, details)
+    channel.enqueue(event, details)
   }
 
   // Single-use: the lane and the SDK emitter `super.shutdown()` stops are not replaced, so a wrapper shut down once
@@ -179,15 +179,18 @@ final class CachingProvider private (
     channel.attach()
   }
 
-  override def initialize(context: OFEvaluationContext): Unit = {
+  private def initializeDelegate(call: => Unit): Unit = {
     attachDelegate()
-    underlying.initialize(context)
+    // A configuration change reported while the channel was being taken again, here or further in, reached nobody.
+    try call
+    finally if (channel.hearsDelegate) answers.clear()
   }
 
-  override def initialize(context: OFEvaluationContext, domain: String): Unit = {
-    attachDelegate()
-    underlying.initialize(context, domain)
-  }
+  override def initialize(context: OFEvaluationContext): Unit =
+    initializeDelegate(underlying.initialize(context))
+
+  override def initialize(context: OFEvaluationContext, domain: String): Unit =
+    initializeDelegate(underlying.initialize(context, domain))
 
   override def isDomainScoped(): Boolean = underlying.isDomainScoped()
 

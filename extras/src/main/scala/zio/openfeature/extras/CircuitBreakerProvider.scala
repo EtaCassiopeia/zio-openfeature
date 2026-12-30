@@ -253,22 +253,23 @@ final class CircuitBreakerProvider private (
     StatusAfterInit.Status(state, details, Option(details.getMessage))
   }
 
-  // Every emission of this wrapper, forwarded or its own, goes through one lane, so the SDK applies them in the order
-  // they were decided here.
-  private val lane = new OrderedEmitter(this)
-
-  private[extras] def laneRunning: Boolean = lane.isRunning
-
   import CircuitBreakerProvider.{Heard, Poll}
 
-  private val channel = new DelegateEventChannel(underlying, onDelegateEvent)
+  private val channel = new DelegateEventChannel(underlying, this, onDelegateEvent)
+
+  // Every emission of this wrapper, forwarded or its own, goes through one lane, so the SDK applies them in the order
+  // they were decided here.
+  private val lane: OrderedEmitter = channel.lane
+
+  private[extras] def laneRunning: Boolean = lane.isRunning
 
   // Forward delegate emissions upward (the delegate is never registered with an API, so without this its
   // events go nowhere) and feed them into the breaker so an unhealthy delegate is detected as soon as it
   // says so, not only via polling or evaluation failures.
   // Every transition that emits decides and enqueues under this lock, so the lane's enqueue order is the order the
   // decisions were made in; a state poll also applies its answer under it, so that no event falls in between. Taken
-  // before the lane's own monitor, never after it, and never held across a wait or a call to the delegate.
+  // after the channel's lock and before the lane's own monitor, never the other way round, and never held across a wait
+  // or a call to the delegate.
   // The end of an initialize() asks a wrapped chain for its status while holding it, which takes the chain's lock. No
   // chain holds its lock while it calls into a wrapper, except to ask for a status, which does not take this lock: so
   // locks are taken from the outer provider in.
@@ -329,14 +330,18 @@ final class CircuitBreakerProvider private (
     lifecycleLock.synchronized {
       if (shutdownRan.get()) throw new FatalError("CircuitBreakerProvider was shut down; create a new instance")
       started = false
-      emissionLock.synchronized {
-        restartPolling()
-        heard = None
-        sent = None
-        initializing = true
-      }
+      // Reset in the step that supersedes the earlier statuses, so that none of them counts as reported in this call.
       // Refused, the delegate's channel leaves this initialize() where it is: polls announce again.
-      try channel.attach()
+      try
+        channel.attachWith { supersedeEarlier =>
+          emissionLock.synchronized {
+            supersedeEarlier()
+            restartPolling()
+            heard = None
+            sent = None
+            initializing = true
+          }
+        }
       catch {
         case e: Throwable =>
           emissionLock.synchronized { initializing = false }
@@ -772,7 +777,7 @@ final class CircuitBreakerProvider private (
     if (event == JavaProviderEvent.PROVIDER_STALE && breaker.isClosed) sent = None
     else if (event != JavaProviderEvent.PROVIDER_CONFIGURATION_CHANGED) sent = Some(event)
     if (event != JavaProviderEvent.PROVIDER_CONFIGURATION_CHANGED) announcedByPoll = if (byPoll) event else null
-    lane.enqueue(event, details)
+    channel.enqueue(event, details)
   }
 
   private def sendPolled(event: JavaProviderEvent, message: String): Unit =

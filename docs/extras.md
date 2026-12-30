@@ -22,9 +22,10 @@ All are plain `FeatureProvider`s: pass them to any factory on [Wiring a provider
 that instance with OpenFeature. Each sends its events, the ones it passes on and the breaker's own, through one ordered
 lane: they reach the provider status in the order the wrapper sent them. The circuit breaker decides each of its
 events and sends it in one step, so under concurrent calls and delegate events the status still follows the circuit.
-The lane cannot reorder what the wrapped
-provider itself sends out of order: two events it emits back to back without awaiting the first can arrive swapped
-before any wrapper sees them.
+A `READY`, `STALE` or `ERROR` the wrapped provider reported before the wrapper was initialized again no longer counts,
+however late it arrives: it is not passed on, and the circuit breaker does not act on it. A configuration change does
+count. The lane cannot reorder what the wrapped provider itself sends out of order: two events it emits back to back
+without awaiting the first can arrive swapped before any wrapper sees them.
 
 `CachingProvider` and `CircuitBreakerProvider` both validate their config and offer three constructors:
 
@@ -159,6 +160,9 @@ When the wrapped provider (an OpenFeature `EventProvider`) emits `PROVIDER_CONFI
 cleared and the event passed on. Any other provider (including one inside `DeferredProvider` or
 `IntegerWideningLongProvider`) can serve a changed flag for up to `ttl`: put `CachingProvider` closest to the
 event-capable provider, pick `ttl` for the staleness you can afford, or clear the cache yourself.
+
+Initializing the wrapper again, as a swap's rollback does, also clears the cache if the wrapped provider can send
+events: a configuration change it reports while the wrapper takes its events again reaches nobody.
 
 ```scala
 --8<-- "Extras.scala:caching-invalidate"

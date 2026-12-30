@@ -254,6 +254,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   chain, or a registry retried it, was applied to the healthy chain and stayed until that member reported again; after a
   `FATAL` every evaluation failed until the next `setProvider`. A late configuration change is still forwarded, unless
   the chain was shut down in between (`docs/providers.md`).
+- **An answer a provider gives while `CachingProvider` shuts it down is no longer served afterwards** (#1214). The
+  cache was cleared before the provider's `shutdown()`; it is now cleared after it has returned or thrown, so entries
+  from before the shutdown are still served while it runs. An interrupted thread no longer keeps `shutdown()` from the
+  provider.
 - **A very long finite `ttl` no longer makes every `CachingProvider` evaluation fail** (#1218). A `ttl` such as
   `Long.MaxValue.seconds` threw `long overflow` and left callers sharing the lookup unanswered. A `ttl` longer than
   `Duration.Infinity` now counts as `Duration.Infinity`.

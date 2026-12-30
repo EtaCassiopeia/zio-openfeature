@@ -441,9 +441,9 @@ private[openfeature] object ProviderRegistration {
           ApiInstances.releaseSwapOff(api, attempt, claimed)
           claimed = null
         }
-        // The claimed provider marked as owed the SDK's shutdown, from the claim until the binding turns out to lead to
-        // no initialize() of this attempt. Marked before the binding, as a swap's is: the SDK's thread may run the call,
-        // and the shutdown after it, before the binding's own last step.
+        // The claimed provider marked as owed the SDK's shutdown, from the claim until that shutdown arrives, unless the
+        // binding fails. Marked before the binding, as a swap's is: the SDK's thread may run the call, and the shutdown
+        // after it, before the binding's own last step.
         var owed: ManagedProvider = null
         def withdraw(): Unit      = if (owed != null) {
           owed.withdrawSdkShutDown(attempt.outcome)
@@ -490,9 +490,9 @@ private[openfeature] object ProviderRegistration {
                 owed = null
                 endHold()
               } else {
-                // Not NOT_READY: a reuse, unless this binding's own initialize() already ran on the SDK's thread. That
-                // call still leads to the SDK's shutdown of the provider it replaced, so the mark stays.
-                if (attempt.entered) owed = null else withdraw()
+                // Not NOT_READY: a reuse, or this binding's own initialize() already ran on the SDK's thread. Either way
+                // the SDK shuts the provider it replaced down on a thread of its own, after this, so the mark stays.
+                owed = null
                 release()
                 endHold()
               }

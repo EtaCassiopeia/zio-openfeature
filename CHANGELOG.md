@@ -26,6 +26,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   script from a TLC behaviour and refuses, by name, an action it cannot script. The counterexample of the model with
   its swap gate removed is committed as a regression: it fails on the code with the same bug planted, naming
   `NotReadyDuringSwap`, and `codemutants.py` requires that.
+- **The registry model's replay drives a reused API and a registry retry that times out** (#1178).
+  The generated behaviours now turn on the `reuse` and `retryTimeout` branches of `formal/registry`, and
+  `RegistryReplaySpec` drives them through the real code. Three targeted behaviours and three code mutants keep the
+  guards behind them: the API's shutdown forgetting what its slots held, a late scope close leaving a torn-down API
+  alone, and a retry that timed out releasing the failed provider it replaced. The SDK's late shutdown of a replaced
+  provider stays outside the replay (`formal/registry/README.md` says why). It found a defect of #1194, never released:
+  an async or registry build of a provider that had initialized before, and hangs when it is initialized again, was
+  never failed at `initTimeout`.
 - **Development docs for choreographies, model coverage and where code runs off a fiber** (#1050, docs and tests
   only). `docs/development.md` explains how to turn a TLC behaviour into a choreography, how to write one by hand
   (`ChoreographyByHandSpec`, included from a compiled test), and why the repository does not use a deterministic
@@ -157,6 +165,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to the SDK, was written into the new registration after its re-initialization set READY, so the provider stayed
   `Error`. A READY, STALE or ERROR reported under a registration a later binding replaced is now dropped; a
   configuration change is still delivered.
+- **A provider that a build replaced with one already running is not shut down once it serves again** (#1178). Such a
+  build starts no `initialize()`, so the library counted the OpenFeature SDK's shutdown of the replaced provider as done
+  while the SDK had only queued it. A build or a swap that installed the replaced provider in that gap had it shut down
+  while it served. It now waits for that shutdown, as it does after any other replacement.
 - **A provider's status from before a failed swap no longer changes it after the rollback** (#1205). An ERROR, FATAL or
   STALE the previous provider had reported, but its emitter had not yet delivered, was applied after the rollback had
   initialized it again. A status now counts only if no later `initialize()` had started when it was reported, so the

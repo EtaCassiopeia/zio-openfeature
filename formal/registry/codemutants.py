@@ -46,6 +46,19 @@ MUTANTS = [
      "ProviderRegistration.scala"), {"step"},
      "if (!ApiInstances.claimSwapOff(api, claimant, domain, previous)) throw ShutdownQueued.replacing(previous)",
      "val _ = ApiInstances.claimSwapOff(api, claimant, domain, previous)"),
+    ("the API's shutdown keeps what its slots held: a build on the API built again claims the default slot's provider, "
+     "whose next swap is refused", os.path.join(MAIN, "internal", "ProviderRegistration.scala"), {"step"},
+     "ZIO\n          .attemptBlocking { ApiInstances.forgetBindings(api); api.shutdown() }",
+     "ZIO\n          .attemptBlocking { api.shutdown() }"),
+    ("an owner's late scope close tears down an API already torn down: it shuts down the one built on again",
+     os.path.join(MAIN, "internal", "FeatureFlagsFactories.scala"), {"bound", "total", "step"},
+     "def tearsDown   = ownsApi && !refused.get() && Option(self.get()).exists(!_.apiTornDown)",
+     "def tearsDown   = ownsApi && !refused.get() && Option(self.get()).isDefined"),
+    ("a registry retry that timed out does not release the failed provider it replaced",
+     os.path.join(MAIN, "FeatureFlagRegistry.scala"), {"total"},
+     "releaseReplacedFailure(domain, provider) *> ZIO.succeed(lastFailed.put(domain, (provider, client)))",
+     "ZIO.unless(ManagedProvider.existing(provider).exists(_.initsInFlightAnywhere > 0))("
+     "releaseReplacedFailure(domain, provider)) *> ZIO.succeed(lastFailed.put(domain, (provider, client)))"),
 ]
 
 
@@ -61,7 +74,9 @@ def replay(behaviours):
     env = dict(os.environ, ZOF_REGISTRY_BEHAVIOURS=behaviours, ZOF_REGISTRY_BEHAVIOURS_REQUIRED="1",
                ZOF_REGISTRY_BEHAVIOURS_MAX=PER_LOCATION)
     run = subprocess.run(
-        ["sbt", "-Dsbt.server.autostart=false", "core/testOnly zio.openfeature.RegistryReplaySpec"],
+        # The behaviours only: the replay's own checks say nothing about a mutant, and cost each one two minutes.
+        ["sbt", "-Dsbt.server.autostart=false",
+         'core/testOnly zio.openfeature.RegistryReplaySpec -- -t "replay through the registry"'],
         cwd=ROOT, env=env, capture_output=True, text=True, timeout=TIMEOUT_SECS)
     # Strip the colours sbt puts around the log line.
     return run.returncode, re.sub(r"\x1b\[[0-9;]*m", "", run.stdout + run.stderr)

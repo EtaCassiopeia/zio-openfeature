@@ -28,8 +28,8 @@ REGISTRY_ACTIONS = {
 }
 
 
-BRANCHES = {action: ("the replay does not drive the model's optional branches", True)
-            for action in ("SdkShutOld", "RollbackRefused", "ApiReuse", "StaleClose")}
+DEFERRED = {action: ("the replay does not hold the SDK's shutdown of a replaced provider back", True)
+            for action in ("SdkShutOld", "RollbackRefused")}
 
 
 class DiscoverNext(unittest.TestCase):
@@ -89,8 +89,9 @@ class ByDesign(unittest.TestCase):
             "OwnerClose": ("a registry's API has no owning instance", True),
             "FailMark": ("only a shared API's build has an init deadline the replay drives", True),
             "FailDecide": ("it follows only FailMark", True),
-            "BuildTimeout": ("the replay does not cut a registry build's wait for readiness short", True),
-            **BRANCHES,
+            "ApiReuse": ("a registry's API is never built on again", True),
+            "StaleClose": ("a registry's API is never built on again", True),
+            **DEFERRED,
         })
 
     def test_the_shared_topology_leaves_out_the_registry_steps(self):
@@ -102,7 +103,7 @@ class ByDesign(unittest.TestCase):
             "RegistryClose": ("a shared API has no registry", True),
             "BuildTimeout": ("a shared API has no registry promise map", True),
             "CreateRefused": ("a shared API has no registry promise map", True),
-            **BRANCHES,
+            **DEFERRED,
         })
 
     # Each topology guard as Generate.tla writes it, and the actions it keeps out of the other topology.
@@ -111,11 +112,14 @@ class ByDesign(unittest.TestCase):
         ("registry", "Shared /\\ swapping = {} /\\ deciding = {} /\\ OwnerRetire", "OwnerRetire"),
         ("registry", "/\\ Shared\n       /\\ OwnerClose", "OwnerClose"),
         ("registry", "Shared /\\ \\E i \\in Instances : phase[i] = \"building\" /\\ Fresh(i) /\\ FailMark", "FailMark"),
+        ("registry", "/\\ Shared\n       /\\ pending = {}", "ApiReuse"),
+        ("registry", "/\\ Shared\n       /\\ apiOpen", "StaleClose"),
         ("shared", "/\\ Reg\n       /\\ \\E i \\in Instances, d \\in Domains :\n            /\\ act # [name |-> \"Lookup\"",
          "Lookup"),
         ("shared", "/\\ Reg\n       /\\ \\E i \\in Instances :\n            /\\ Free(\"BuildFail\", i)", "BuildFail"),
         ("shared", "/\\ Reg\n       /\\ \\E i \\in Instances : Free(\"Evict\", i)", "Evict"),
-        ("shared", "/\\ Reg\n       /\\ \\E i \\in Instances :\n            /\\ \\A j \\in Retry(i)", "ReleaseReplaced"),
+        ("shared", "/\\ Reg\n       /\\ \\E i \\in Instances :\n            /\\ Free(\"ReleaseReplaced\", i)",
+         "ReleaseReplaced"),
         ("shared", "Reg /\\ RegistryClose", "RegistryClose"),
         ("shared", "/\\ Reg\n       /\\ \\E i \\in Instances, p \\in Providers :\n            /\\ Free(\"Create\", i)\n"
                    "            /\\ p \\in pending \\/ RetryRefused", "CreateRefused"),
@@ -149,22 +153,22 @@ class ByDesign(unittest.TestCase):
         self.assertNotEqual(changed, self.registry_tla)
         self.assertEqual(self.table("registry", registry_tla=changed)["FailDecide"], ("it follows only FailMark", False))
 
-    def test_build_timeouts_become_required_once_they_are_generated(self):
-        allowed = self.generate_tla.replace("BuildTimeouts == FALSE", "BuildTimeouts == TRUE")
-        self.assertNotEqual(allowed, self.generate_tla)
-        table = self.table("registry", generate_tla=allowed)
-        self.assertFalse(table["BuildTimeout"][1])
+    def test_the_registry_topology_generates_build_timeouts(self):
+        self.assertNotIn("BuildTimeout", self.table("registry"))
 
-    def test_the_optional_branches_become_required_once_one_is_on_or_their_guard_is_dropped(self):
-        on = self.cfg.replace("Branches = {}", 'Branches = {"deferred"}')
-        unguarded = self.generate_tla.replace("/\\ Branched\n", "/\\ TRUE\n")
+    def test_the_deferred_branch_becomes_required_once_it_is_on_or_its_guard_is_dropped(self):
+        on = self.cfg.replace('Branches = {', 'Branches = {"deferred", ')
+        unguarded = self.generate_tla.replace("/\\ Deferred\n", "/\\ TRUE\n")
         self.assertNotEqual(on, self.cfg)
         self.assertNotEqual(unguarded, self.generate_tla)
         for topology in ("registry", "shared"):
             for table in (self.table(topology, cfg=on), self.table(topology, generate_tla=unguarded)):
-                for action in BRANCHES:
+                for action in DEFERRED:
                     with self.subTest(topology=topology, action=action):
                         self.assertFalse(table[action][1])
+
+    def test_the_configuration_turns_on_reuse_and_retry_timeouts(self):
+        self.assertIn('Branches = {"reuse", "retryTimeout"}', self.cfg)
 
     def test_timeouts_are_generated_in_both_topologies(self):
         self.assertIn("AllowTimeouts = TRUE", self.cfg)
@@ -252,6 +256,34 @@ class CheckShape(unittest.TestCase):
                      dict(retrying, act={"name": "Lookup", "i": "i3", "d": "d1"})]
         self.assertEqual(registry.check_shape(behaviour, "registry", set()),
                          ["state 2: Lookup right after ReleaseReplaced, not BuildFail of i2"])
+
+    @staticmethod
+    def timed_out_retry(*steps):
+        """i1's failed build of p1 evicted, i2's retry with p2 building and timing out, then `steps`."""
+        retrying = dict(INIT, phase={"i1": "evicted", "i2": "building"}, domainOf={"i1": "d1", "i2": "d1"},
+                        builtOn={"i1": "p1", "i2": "p2"}, replaced={"p1": "p2", "p2": "None"}, leftBehind=["p1"])
+        failed = dict(retrying, phase={"i1": "evicted", "i2": "failed"})
+        return [retrying, dict(failed, act={"name": "BuildTimeout", "i": "i2", "shut": True})] + \
+            [dict(failed, act=act) for act in steps]
+
+    def test_a_timed_out_retry_releases_the_replaced_provider_and_is_then_evicted(self):
+        behaviour = self.timed_out_retry({"name": "ReleaseReplaced", "i": "i1"}, {"name": "Evict", "i": "i2"})
+        self.assertEqual(registry.check_shape(behaviour, "registry", set()), [])
+
+    def test_a_step_between_a_retrys_timeout_its_release_and_its_eviction_is_reported(self):
+        lookup = {"name": "Lookup", "i": "i3", "d": "d1"}
+        self.assertEqual(registry.check_shape(self.timed_out_retry(lookup), "registry", set()),
+                         ["state 2: Lookup right after BuildTimeout, not ReleaseReplaced of i1"])
+        self.assertEqual(
+            registry.check_shape(self.timed_out_retry({"name": "ReleaseReplaced", "i": "i1"}, lookup), "registry",
+                                 set()),
+            ["state 3: Lookup right after ReleaseReplaced, not Evict of i2"])
+
+    def test_a_timeout_that_replaced_nothing_is_evicted_next(self):
+        behaviour = self.timed_out_retry({"name": "Evict", "i": "i2"})
+        for state_ in behaviour:
+            state_["leftBehind"] = []
+        self.assertEqual(registry.check_shape(behaviour, "registry", set()), [])
 
     def test_an_action_the_topology_leaves_out_is_reported(self):
         behaviour = [INIT, state({"name": "UserBind", "d": "d1", "p": "p1"})]

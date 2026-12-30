@@ -55,24 +55,20 @@ def _writers(registry_tla, change):
             if change in d and re.match(r"[A-Z][A-Za-z0-9]*", d)}
 
 
-BRANCHES = ("SdkShutOld", "RollbackRefused", "ApiReuse", "StaleClose")
-
-
-def _optional_branches(generate_tla, generate_cfg):
-    """The actions of the model's optional branches, which no topology takes while the configuration turns them off."""
-    off = re.search(r"^\s*Branches = \{\}\s*$", generate_cfg, re.M) is not None
-    return {action: ("the replay does not drive the model's optional branches",
-                     off and _guarded(generate_tla, "Branched", action))
-            for action in BRANCHES}
+def _deferred(generate_tla, generate_cfg):
+    """The actions of the `deferred` branch, which no topology takes while the configuration leaves it off."""
+    branches = re.search(r"^\s*Branches = \{(.*)\}\s*$", generate_cfg, re.M)
+    off = branches is not None and '"deferred"' not in branches.group(1)
+    return {action: ("the replay does not hold the SDK's shutdown of a replaced provider back",
+                     off and _guarded(generate_tla, "Deferred", action))
+            for action in ("SdkShutOld", "RollbackRefused")}
 
 
 def by_design(topology, generate_tla, generate_cfg, registry_tla):
     """The actions `topology` never takes on purpose, each with why and whether that still holds."""
-    branches = _optional_branches(generate_tla, generate_cfg)
+    deferred = _deferred(generate_tla, generate_cfg)
     if topology == "registry":
         fail_mark_shared = _guarded(generate_tla, "Shared", "FailMark")
-        no_build_timeouts = (_guarded(generate_tla, "BuildTimeouts", "BuildTimeout")
-                             and re.search(r"^BuildTimeouts == FALSE$", generate_tla, re.M) is not None)
         return {
             "UserBind": ("only a shared API binds a user's provider", _guarded(generate_tla, "Shared", "UserBind")),
             "OwnerRetire": ("a registry's API has no owning instance", _guarded(generate_tla, "Shared", "OwnerRetire")),
@@ -81,9 +77,10 @@ def by_design(topology, generate_tla, generate_cfg, registry_tla):
             # FailDecide takes an instance out of `deciding`, which only FailMark puts it in.
             "FailDecide": ("it follows only FailMark",
                            fail_mark_shared and _writers(registry_tla, "deciding' = deciding \\cup") == {"FailMark"}),
-            "BuildTimeout": ("the replay does not cut a registry build's wait for readiness short",
-                             no_build_timeouts),
-            **branches,
+            "ApiReuse": ("a registry's API is never built on again", _guarded(generate_tla, "Shared", "ApiReuse")),
+            "StaleClose": ("a registry's API is never built on again",
+                           _guarded(generate_tla, "Shared", "StaleClose")),
+            **deferred,
         }
     if topology == "shared":
         no_map = "a shared API has no registry promise map"
@@ -95,7 +92,7 @@ def by_design(topology, generate_tla, generate_cfg, registry_tla):
             "RegistryClose": ("a shared API has no registry", _guarded(generate_tla, "Reg", "RegistryClose")),
             "BuildTimeout": (no_map, _guarded(generate_tla, "Reg", "BuildTimeout")),
             "CreateRefused": (no_map, _guarded(generate_tla, "Reg", "CreateRefused")),
-            **branches,
+            **deferred,
         }
     sys.exit(f"--topology: expected one of {sorted(TOPOLOGIES)}, got {topology!r}")
 
@@ -105,8 +102,9 @@ def check_shape(behaviour, topology, absent, default_provider="p1"):
 
     TLC checks Generate.tla's invariants as it walks; this checks what a replay relies on in what it wrote: the ghost
     `total` counts every shutdown, a failed build is evicted next, a release is followed by the retry's failed build,
-    an owner's retirement of the others by its API shutdown, a Check by its Create (or the build's refusal), no Lookup repeats, the registry's default slot is built from
-    `default_provider`, no rollback (SwapFail) goes back to a provider whose initialize() is in flight, and no action
+    a retry's timeout by the release of what it replaced and then its eviction, an owner's retirement of the others by
+    its API shutdown, a Check by its Create (or the build's refusal), no Lookup repeats, the registry's default slot is
+    built from `default_provider`, no rollback (SwapFail) goes back to a provider whose initialize() is in flight, and no action
     `absent` from the topology occurs."""
     problems = []
     for k in range(1, len(behaviour)):
@@ -150,6 +148,16 @@ def _retry(state, i):
     return None
 
 
+def _released(state, j):
+    """The evicted instance whose failed provider j's retry replaced, and the registry still has to release."""
+    for i, phase in state["phase"].items():
+        built = state["builtOn"][i]
+        if phase == "evicted" and state["domainOf"][i] == state["domainOf"][j] and built in state["leftBehind"] \
+                and state["replaced"][built] == state["builtOn"][j]:
+            return i
+    return None
+
+
 def _held_as(name):
     """The step `name` takes the place of: a build refused before it binds is the Create its Check is held to."""
     return "Create" if name == "CreateRefused" else name
@@ -161,11 +169,17 @@ def _follower(behaviour, k):
     act = behaviour[k]["act"]
     if act["name"] == "Check":
         return "Create", act["i"]
-    if act["name"] in ("BuildFail", "BuildTimeout", "CreateRefused"):
+    if act["name"] == "BuildTimeout":
+        released = _released(behaviour[k], act["i"])
+        return ("ReleaseReplaced", released) if released else ("Evict", act["i"])
+    if act["name"] in ("BuildFail", "CreateRefused"):
         return "Evict", act["i"]
     if act["name"] == "OwnerRetire":
         return "OwnerClose", "None"
     if act["name"] == "ReleaseReplaced" and k >= 1:
+        before = behaviour[k - 1]["act"]
+        if before["name"] == "BuildTimeout":
+            return "Evict", before["i"]
         retry = _retry(behaviour[k - 1], act["i"])
         return ("BuildFail", retry) if retry else None
     return None

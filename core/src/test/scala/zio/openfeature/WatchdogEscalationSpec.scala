@@ -115,6 +115,41 @@ object WatchdogEscalationSpec extends ZIOSpecDefault {
           }
         }
       } yield out
-    }
+    },
+    test("a provider that initialized before and hangs when it is initialized again is still escalated to Fatal") {
+      // Its first initialize() returns; a later one waits for its shutdown().
+      val provider = new SharedApiFixtures.Gated {
+        private val inits                                       = new AtomicInteger(0)
+        override def initialize(ctx: OFEvaluationContext): Unit =
+          if (inits.incrementAndGet() > 1) super.initialize(ctx)
+      }
+      val replacement = new SharedApiFixtures.Gated(failure = Some("boom"))
+      val api         = OpenFeatureAPI.createIsolated()
+      val latch       = new CountDownLatch(1)
+      ZIO.scoped {
+        for {
+          first <- SharedApiFixtures.syncBuild(api, provider, Some("first"), 300.millis)
+          // The swap times out, and its provider then fails: nothing shuts `provider` down, and no slot holds it.
+          swap <- first.setProvider(replacement).either
+          _    <- ZIO.succeed(replacement.gate.countDown())
+          _    <- ZIO
+            .succeed(ManagedProvider.existing(replacement).forall(_.initsInFlightAnywhere == 0))
+            .repeatUntil(identity)
+          left = provider.shutdowns.get()
+          // Refused until the library has noted that the replacement's call ended.
+          second <- SharedApiFixtures
+            .asyncBuild(api, provider, "second", 300.millis, onReady = Some(latch))
+            .retry(Schedule.spaced(20.millis) && Schedule.recurs(250))
+          status <- second.awaitReady(10.seconds)
+          shut   <- ZIO.succeed(provider.shutdowns.get()).repeatUntil(_ > 0).timeout(5.seconds)
+        } yield assertTrue(
+          swap.isLeft,
+          left == 0,
+          status == ProviderStatus.Fatal,
+          latch.getCount == 0L,
+          shut == Some(1)
+        )
+      }
+    } @@ TestAspect.withLiveClock @@ TestAspect.timeout(60.seconds)
   ) @@ TestAspect.sequential
 }

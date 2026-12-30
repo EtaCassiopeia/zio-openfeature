@@ -510,10 +510,21 @@ object Runner {
     case Spec.Multi(_, cs) => 1 + cs.map(depth).maxOption.getOrElse(0)
   }
 
-  /** Wait (bounded, live clock) until every leaf of `b` is shut down; `Some(problem)` if one is not, or twice. */
+  /** Whether `leaf` of `b` was shut down more often than it may be: once, or, in a stack whose `initialize()` fails,
+    * once for each time it was initialized. A swap whose rollback is refused leaves such a stack in the slot, so a
+    * later failed swap rolls back to it: it starts and fails again, and is shut down again.
+    */
+  def shutDownTooOften(b: Built, leaf: SimLeaf): Boolean = {
+    val allowed = if (Spec.initOutcome(b.spec) == InitOutcome.Fails) math.max(1, leaf.inits.get()) else 1
+    leaf.shutdowns.get() > allowed
+  }
+
+  /** Wait (bounded, live clock) until every leaf of `b` is shut down; `Some(problem)` if one is not, or too often
+    * ([[shutDownTooOften]]).
+    */
   def awaitShutdown(b: Built): UIO[Option[String]] = {
     val check = ZIO.succeed {
-      val bad = b.leaves.values.filter(_.shutdowns.get() != 1)
+      val bad = b.leaves.values.filter(l => l.shutdowns.get() < 1 || shutDownTooOften(b, l))
       if (bad.isEmpty) None else Some(bad.map(l => s"${l.name} shutdowns=${l.shutdowns.get()}").mkString(", "))
     }
     def loop(n: Int): UIO[Option[String]] =

@@ -17,7 +17,8 @@ name: Formal model
 # mutants; on every run, the runs fromAcquireAsync's test suites record are checked against it, and must take every
 # action of the model between them.
 # The evaluation models (formal/evaluation) check one instance's evaluations with transactions, forked fibers and hook
-# stages, and its timed provider call, with their mutants.
+# stages, and its timed provider call, with their mutants; on every run, the runs the two evaluation specs record are
+# checked against them, and must take every action of both between them.
 # The multi-provider model (formal/multiprovider) checks one chain's overlapping initialize() and shutdown() calls, its
 # members' events and their re-emission, with its mutants; on every run, the runs the chain's test suites record are
 # checked against it, and must take every action of the model between them but the two closes of the lanes that no
@@ -92,6 +93,10 @@ on:
       - 'testkit/src/test/scala/zio/openfeature/testkit/ProviderNameSpec.scala'
       - 'extras/src/main/scala/zio/openfeature/extras/CachingProvider.scala'
       - 'core/src/test/scala/zio/openfeature/RegistryRecording.scala'
+      - 'testkit/src/test/scala/zio/openfeature/testkit/EvaluationRecording.scala'
+      - 'testkit/src/test/scala/zio/openfeature/testkit/EvaluationBranchesSpec.scala'
+      - 'testkit/src/test/scala/zio/openfeature/testkit/EvaluationInterruptionSpec.scala'
+      - 'core/src/main/scala/zio/openfeature/internal/EvaluationProbe.scala'
       - 'core/src/test/scala/zio/openfeature/RegistryReplaySpec.scala'
       - 'core/src/test/resources/registry-replay/**'
       - 'core/src/test/scala/zio/openfeature/ProviderOwnershipShutdownSpec.scala'
@@ -177,6 +182,10 @@ on:
       - 'testkit/src/test/scala/zio/openfeature/testkit/ProviderNameSpec.scala'
       - 'extras/src/main/scala/zio/openfeature/extras/CachingProvider.scala'
       - 'core/src/test/scala/zio/openfeature/RegistryRecording.scala'
+      - 'testkit/src/test/scala/zio/openfeature/testkit/EvaluationRecording.scala'
+      - 'testkit/src/test/scala/zio/openfeature/testkit/EvaluationBranchesSpec.scala'
+      - 'testkit/src/test/scala/zio/openfeature/testkit/EvaluationInterruptionSpec.scala'
+      - 'core/src/main/scala/zio/openfeature/internal/EvaluationProbe.scala'
       - 'core/src/test/scala/zio/openfeature/RegistryReplaySpec.scala'
       - 'core/src/test/resources/registry-replay/**'
       - 'core/src/test/scala/zio/openfeature/ProviderOwnershipShutdownSpec.scala'
@@ -424,6 +433,59 @@ jobs:
           done
           java -XX:+UseParallelGC -cp ../../tla2tools.jar tlc2.TLC -workers auto -deadlock -config TimedCall.cfg TimedCall.tla
           python3 mutants.py ../../tla2tools.jar
+
+  # The runs of one instance's evaluations that the two evaluation specs record, checked against both evaluation
+  # models, with the checker's own fixtures and its guards (formal/evaluation/README.md).
+  evaluation-traces:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+      # Read-only: the Scala 3 test job of ci.yml saves it.
+      - name: Restore the sbt dependency cache
+        uses: ./.github/actions/sbt-cache
+        with:
+          scope: test-3.x
+          restore-only: 'true'
+      - name: Set up sbt
+        uses: sbt/setup-sbt@v1
+      - name: Download the TLA+ tools and community modules
+        run: |
+          scripts/fetch-asset.sh "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TLA_TOOLS_RELEASE}/tla2tools.jar" "${TLA_TOOLS_SHA256}" tla2tools.jar
+          scripts/fetch-asset.sh "https://github.com/tlaplus/CommunityModules/releases/download/${COMMUNITY_MODULES_VERSION}/CommunityModules-deps.jar" "${COMMUNITY_MODULES_SHA256}" CommunityModules-deps.jar
+      - name: Check that the checker accepts and rejects its fixtures, and that each guard is exercised by one
+        working-directory: formal/evaluation
+        run: |
+          python3 validate.py ../../tla2tools.jar ../../CommunityModules-deps.jar --selftest traces
+          python3 preconditions.py ../../tla2tools.jar ../../CommunityModules-deps.jar
+      - name: Record the evaluation specs' runs
+        env:
+          ZOF_TRACE: '1'
+          ZOF_TRACE_DIR: ${{ github.workspace }}/traces
+        run: sbt "testkit/testOnly zio.openfeature.testkit.EvaluationBranchesSpec zio.openfeature.testkit.EvaluationInterruptionSpec"
+      - name: Check every recorded run is a behaviour of the models, and that the runs take every action
+        working-directory: formal/evaluation
+        # tee must not hide the validator's exit status.
+        run: |
+          set -o pipefail
+          python3 validate.py ../../tla2tools.jar ../../CommunityModules-deps.jar "${GITHUB_WORKSPACE}/traces/evaluation" \
+            --coverage | tee "${RUNNER_TEMP}/evaluation-coverage.txt"
+      - name: Report evaluation coverage
+        if: success() || failure()
+        run: |
+          scripts/formal-coverage-summary.sh "Evaluation models: transitions the recorded runs take" "${RUNNER_TEMP}/evaluation-coverage.txt"
+      - name: Keep the recorded runs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: evaluation-traces
+          path: traces/
+          retention-days: 14
 
   # The multi-provider chain (formal/multiprovider): overlapping initialize() and shutdown() calls, member events and
   # the chain's re-emission, then each fix taken back out (mutants.py).

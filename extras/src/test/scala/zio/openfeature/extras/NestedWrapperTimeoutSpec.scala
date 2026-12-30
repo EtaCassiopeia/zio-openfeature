@@ -8,9 +8,8 @@ import dev.openfeature.sdk.ImmutableContext
 import zio._
 import zio.test._
 
-// Since ZIO 2.1.24, interrupting a thread blocked in Runtime.unsafe.run interrupts the fiber and rethrows
-// InterruptedException. A CachingProvider (which calls unsafe.run) nested in a CircuitBreakerProvider whose evaluation
-// timeout interrupts its blocking thread must still fail that call cleanly and keep serving afterwards.
+// A CachingProvider nested in a CircuitBreakerProvider whose evaluation timeout interrupts its blocking thread must
+// still fail that call cleanly and keep serving afterwards.
 object NestedWrapperTimeoutSpec extends ZIOSpecDefault {
 
   private val ctx = new ImmutableContext("user-1")

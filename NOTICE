@@ -27,10 +27,6 @@ This product includes software developed by the following projects:
     Copyright ZIO Authors
     Licensed under the Apache License, Version 2.0.
 
-  * ZIO Cache (https://github.com/zio/zio-cache)
-    Copyright ZIO Authors
-    Licensed under the Apache License, Version 2.0.
-
   * Typesafe Config (https://github.com/lightbend/config)
     Copyright Lightbend Inc.
     Licensed under the Apache License, Version 2.0.

@@ -7,33 +7,23 @@ verdict; a limit that became unreachable means the code or the model changed, an
 import os
 import sys
 
-from cachingcheck import BUMP_THEN_CLEAR, config, edit, spec, tlc
+from cachingcheck import config, spec, tlc
 
 jar = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else 'tla2tools.jar')
-# Clear, then bump, with the invalidation complete only after its last step.
-clear_then_bump = [(BUMP_THEN_CLEAR, '''  IClear:
-    covers := pv;
-    map := [k \\in Epochs |-> Absent];
-  IBump:
-    epoch := epoch + 1;
-    invalidatedAt := Max(invalidatedAt, covers);''')]
 cases = [
-    # A caller in flight across an invalidation may return its own lookup's older value.
+    # A caller in flight across an invalidation may return its own call's older value.
     ('a caller in flight may return a value older than the invalidation', spec, config(['InFlightNeverStale']),
      'InFlightNeverStale'),
-    # zio-cache writes the result back before the caller's invalidation removes it.
-    ('the map holds a failed or DEFAULT result until its writer next steps', spec, config(['MapNeverHoldsBad']),
-     'MapNeverHoldsBad'),
-    # The write a lookup in flight makes across an invalidation is stranded under its old epoch, not prevented.
-    ('a lookup in flight strands its write under the old epoch', spec, config(['NoStrandedWrite']), 'NoStrandedWrite'),
+    # OnlyGoodAnswersKept is not vacuous: a call whose entry was cleared does finish.
+    ('a lookup the cache was cleared under still finishes', spec, config(['NoClearedLookupFinishes']),
+     'NoClearedLookupFinishes'),
+    ('a waiter can give up', spec, config(['NoWaiterGivesUp']), 'NoWaiterGivesUp'),
     # JoinersGetARun is not vacuous: a joiner does reach its retry.
     ('a caller can reach its retry', spec, config(['NoJoinerRetries']), 'NoJoinerRetries'),
-    # The order does not matter once both steps have run: the old epoch's keys are unreachable after the bump.
-    ('clear-then-bump keeps the contract for a caller that starts after both steps',
-     edit(spec, clear_then_bump, 'clear-then-bump'), config(['NoStaleAfterInvalidate']), 'ok'),
     # Two handlers overlapping, which three callers and one change cannot show.
     ('two changes, with overlapping handlers, and two callers', spec,
-     config(['NoStaleAfterInvalidate', 'NoCachedFailure', 'JoinersGetARun'], callers=2, changes=2), 'ok'),
+     config(['NoStaleAfterInvalidate', 'OnlyGoodAnswersKept', 'OneLookupPerKey', 'JoinersGetARun'], callers=2,
+            changes=2), 'ok'),
 ]
 failed = False
 for name, module, cfg, expected in cases:

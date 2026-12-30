@@ -17,8 +17,8 @@ import zio.test._
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.{AtomicInteger, AtomicReference}
 
-// `zio-cache` writes a lookup's result unconditionally when it completes, so a miss in flight across
-// `invalidateAll` used to write the pre-invalidation value back and serve it as CACHED for the whole TTL.
+// A miss in flight across `invalidateAll` must not put the pre-invalidation value back and serve it as CACHED for the
+// whole TTL.
 object CachingInvalidationRaceSpec extends ZIOSpecDefault {
 
   /** Answers `current`; while `gate` is armed, the first call parks inside the delegate until released. */
